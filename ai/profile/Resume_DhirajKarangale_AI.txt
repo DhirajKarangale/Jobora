@@ -117,7 +117,7 @@ AI-focused Software Engineer with 2+ years of experience architecting enterprise
     \item \textbf{Google Buildathon Winner} -- Awarded \textbf{Best GenAI Solution} and \textbf{Infosys Cohere Award} for universal multimodal document intelligence; solution featured on \textbf{Google Marketplace}.
     \item \textbf{Anthropic's Flagship Claude Hackathon (Push to Prod 2026)} -- Selected as \textbf{1 of 150 elite builders globally} from 5,000+ applicants to architect production agentic workflows with Claude.
     \item Achieved \href{https://leetcode.com/u/DhirajKarangale/}{\underline{\textbf{LeetCode Knight}}} (2,012 Rating), ranking in the top \textbf{2.45\% globally} with \textbf{1,000+ problems solved} across data structures and algorithms.
-    \item Published open-source \href{https://www.npmjs.com/~dhirajkarangale}{\underline{\textbf{npm libraries}}} with \textbf{5K+ cumulative downloads}, including \textbf{satyamark-react} (4K+ downloads) for real-time AI claim verification.
+    \item Published open-source \href{https://www.npmjs.com/~dhirajkarangale}{\underline{\textbf{npm libraries}}} with \textbf{5K+ cumulative downloads} (\textbf{satyamark-react}, 4K+); shipped Android applications with \textbf{1.5M+ Google Play Store downloads}.
 \end{itemize}
 
 % --- PROJECTS ---

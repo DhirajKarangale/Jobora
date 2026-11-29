@@ -7,9 +7,8 @@ async function run() {
   console.log("Starting browser connection...");
   const browser = await edge();
   const jobIds = [
-    "4494630965",
-    "4495260741",
-    "4495289358"
+    "4495618031",
+    "4495356929"
   ];
 
   for (const jobId of jobIds) {

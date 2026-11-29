@@ -116,7 +116,7 @@ Full-Stack Software Engineer with 2+ years of experience building scalable web a
     \item \textbf{Google Buildathon Winner} -- Honored with \textbf{Best Solution Award} and \textbf{Infosys Cohere Award} for universal multimodal data intelligence; solution featured on \textbf{Google Marketplace}.
     \item \textbf{Anthropic's Flagship Claude Hackathon (Push to Prod 2026)} -- Selected as \textbf{1 of 150 elite builders globally} from 5,000+ applicants; recognized as a \textbf{HackWithInfy Finalist} in Infosys' national contest.
     \item Achieved \href{https://leetcode.com/u/DhirajKarangale/}{\underline{\textbf{LeetCode Knight}}} (2,012 Rating), ranking in the top \textbf{2.45\% globally} with \textbf{1,000+ problems solved} across data structures, graph theory, and system design.
-    \item Published open-source \href{https://www.npmjs.com/~dhirajkarangale}{\underline{\textbf{npm libraries}}} with \textbf{5K+ cumulative downloads} (\texttt{satyamark-react}, \texttt{pdf-ppt-export-react}); shipped Android applications exceeding \textbf{1.5M+} Play Store downloads.
+    \item Published open-source \href{https://www.npmjs.com/~dhirajkarangale}{\underline{\textbf{npm libraries}}} with \textbf{5K+ cumulative downloads} (\texttt{satyamark-react}, \texttt{pdf-ppt-export-react}); shipped Android applications with \textbf{1.5M+ Google Play Store downloads}.
 \end{itemize}
 
 % --- PROJECTS ---

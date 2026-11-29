@@ -4,7 +4,7 @@ export const JOB_PORTAL_PAGINATATION = 2;
 export const MAX_CONCURRENT_PORTALS = 5;
 
 export const LINKEDIN_URL_JOB = "https://www.linkedin.com/jobs/view/";
-export const LINKEDIN_URL_JOB_SEARCH = "https://www.linkedin.com/jobs/search-results/?currentJobId=4474248810&keywords=software%20engineer&origin=JOB_SEARCH_PAGE_JOB_FILTER&referralSearchId=P9wi13uwVf24uQsmGd0Y%2BA%3D%3D&f_TPR=r604800";
+export const LINKEDIN_URL_JOB_SEARCH = "https://www.linkedin.com/jobs/search-results/?currentJobId=4474248810&keywords=software%20engineer&origin=JOB_SEARCH_PAGE_JOB_FILTER&referralSearchId=P9wi13uwVf24uQsmGd0Y%2BA%3D%3D&f_TPR=86400";
 // export const LINKEDIN_URL_JOB_SEARCH = "https://www.linkedin.com/jobs/search-results/?currentJobId=4474248810&keywords=software%20engineer&origin=JOB_SEARCH_PAGE_JOB_FILTER&referralSearchId=P9wi13uwVf24uQsmGd0Y%2BA%3D%3D&f_TPR=r604800&f_AL=true";
 export const LINKEDIN_URL_JOB_SEARCH_EASY_APPLY = "https://www.linkedin.com/jobs/search-results/?currentJobId=4474248810&keywords=software%20engineer&origin=JOB_SEARCH_PAGE_JOB_FILTER&referralSearchId=P9wi13uwVf24uQsmGd0Y%2BA%3D%3D&f_TPR=r604800&f_AL=true";
 
