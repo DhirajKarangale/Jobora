@@ -28,99 +28,165 @@ export async function handleEasyApply(page: Page, jobId: string, targetResumeNam
   // If safety reminder modal is already showing, click Continue applying
   await handleSafetyReminderModal(page);
 
-  try {
-    await page.waitForSelector(
-      '.jobs-apply-button, [aria-label="LinkedIn Apply to this job"], [aria-label="Easy Apply to this job"], [data-sdui-screen*="PreApplySafetyTipsModal"], dialog[open]',
-      { timeout: 10000 }
-    );
-  } catch (e) {
-    if (await handleSafetyReminderModal(page)) {
-      await delay(WAIT_TIME_AUTO_APPLY);
-    } else {
-      return false;
-    }
-  }
-
-  await handleSafetyReminderModal(page);
-
-  const easyApplyBtnHandle = await page.evaluateHandle(() => {
-    // Check if safety modal continue button is present first
-    const continueBtn = Array.from(document.querySelectorAll('a, button')).find(el => {
-      const text = (el.textContent || '').trim().toLowerCase();
-      return text === 'continue applying' || text === 'continue apply' || text.includes('continue applying');
-    });
-    if (continueBtn && (continueBtn as HTMLElement).offsetParent !== null) return continueBtn;
-
-    const btns = Array.from(document.querySelectorAll('.jobs-apply-button, [aria-label="LinkedIn Apply to this job"], [aria-label="Easy Apply to this job"]'));
-    return btns.find(b => (b as HTMLElement).offsetParent !== null) || btns[0] || null;
-  });
-
-  const easyApplyBtn = easyApplyBtnHandle.asElement() as import('puppeteer-core').ElementHandle<Element> | null;
-
-  if (!easyApplyBtn) {
-    return false;
-  }
-
-  const isExternal = await easyApplyBtn.evaluate(b => {
-    const text = (b.textContent || '').toLowerCase();
-    const href = b.getAttribute('href') || '';
-    const ariaLabel = (b.getAttribute('aria-label') || '').toLowerCase();
-    const target = b.getAttribute('target');
-
-    // "Continue applying" on safety modal should not be skipped as external
-    if (text.includes('continue applying') || text.includes('continue apply')) {
-      return false;
-    }
-
-    return (
-      target === '_blank' ||
-      href.includes('/safety/go/') ||
-      text.includes('company website') ||
-      text.includes('company site') ||
-      text.includes('off linkedin') ||
-      ariaLabel.includes('company website')
-    );
-  });
-
-  if (isExternal) {
-    console.log(`[LinkedIn AutoApply] Job ${jobId} requires applying on company website. Skipping Easy Apply.`);
-    return false;
-  }
-
-  const href = await easyApplyBtn.evaluate(b => b.getAttribute('href'));
-
-  if (href && href.includes('apply')) {
-    const fullUrl = href.startsWith('http') ? href : `https://www.linkedin.com${href}`;
+  const isEasyApplyDialogAlreadyOpen = async (): Promise<boolean> => {
     try {
-      await page.goto(fullUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    } catch (navErr: any) {
-      console.warn(`[LinkedIn AutoApply] Navigation error for job ${jobId}:`, navErr.message);
+      return await page.evaluate(() => {
+        const dialogs = Array.from(document.querySelectorAll('.jobs-easy-apply-modal, [role="dialog"], dialog[open]'));
+        return dialogs.some(d => {
+          const t = (d.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+          if (t.includes('job search safety reminder') && t.includes('continue applying')) return false;
+          return d.querySelector('input, select, textarea, fieldset') !== null ||
+            Array.from(d.querySelectorAll('button, a')).some(b => {
+              const bt = (b.textContent || '').trim().toLowerCase();
+              return bt === 'next' || bt === 'review' || bt === 'submit application';
+            });
+        });
+      });
+    } catch {
       return false;
     }
-  } else {
-    const popupRes = await trackAndClosePopups(page.browser(), page, async () => {
-      await easyApplyBtn.evaluate(b => {
-        if (b.tagName.toLowerCase() === 'a') b.removeAttribute('target');
-        (b as HTMLElement).click();
+  };
+
+  if (!(await isEasyApplyDialogAlreadyOpen())) {
+    try {
+      await page.waitForSelector(
+        '.jobs-apply-button, [aria-label="LinkedIn Apply to this job"], [aria-label="Easy Apply to this job"], [aria-label*="Easy Apply" i], a[href*="/jobs/view/"][href*="/apply/"], [data-sdui-screen*="PreApplySafetyTipsModal"], dialog[open]',
+        { timeout: 10000 }
+      );
+    } catch (e) {
+      if (await handleSafetyReminderModal(page)) {
+        await delay(WAIT_TIME_AUTO_APPLY);
+      } else {
+        return false;
+      }
+    }
+
+    await handleSafetyReminderModal(page);
+  }
+
+  if (!(await isEasyApplyDialogAlreadyOpen())) {
+    const easyApplyBtnHandle = await page.evaluateHandle(() => {
+      const excluded = 'aside, .jobs-similar-jobs, .artdeco-dropdown, footer, #compactfooter-current-year, nav, a[href*="JOB_DETAILS_SIMILAR_JOBS_CARD"], a[href*="/jobs/search-results/"]';
+      // Check if safety modal continue button is present first
+      const continueBtn = Array.from(document.querySelectorAll('a, button')).find(el => {
+        if (el.closest(excluded)) return false;
+        const text = (el.textContent || '').trim().toLowerCase();
+        return text === 'continue applying' || text === 'continue apply' || text.includes('continue applying');
       });
+      if (continueBtn && (continueBtn as HTMLElement).offsetParent !== null) return continueBtn;
+
+      const btns = Array.from(document.querySelectorAll(
+        '.jobs-apply-button, [aria-label="LinkedIn Apply to this job"], [aria-label="Easy Apply to this job"], [aria-label*="Easy Apply" i], a[href*="/jobs/view/"][href*="/apply/"]'
+      )).filter(el => !el.closest(excluded));
+      return btns.find(b => (b as HTMLElement).offsetParent !== null) || btns[0] || null;
     });
 
-    if (popupRes.openedNewTab) {
-      console.log(`[LinkedIn AutoApply] Job ${jobId} requires applying on company website. Closed external tab.`);
+    const easyApplyBtn = easyApplyBtnHandle.asElement() as import('puppeteer-core').ElementHandle<Element> | null;
+
+    if (!easyApplyBtn) {
       return false;
+    }
+
+    const isExternal = await easyApplyBtn.evaluate(b => {
+      const text = (b.textContent || '').toLowerCase();
+      const href = b.getAttribute('href') || '';
+      const ariaLabel = (b.getAttribute('aria-label') || '').toLowerCase();
+      const target = b.getAttribute('target');
+
+      // "Continue applying" on safety modal should not be skipped as external
+      if (text.includes('continue applying') || text.includes('continue apply')) {
+        return false;
+      }
+
+      return (
+        target === '_blank' ||
+        href.includes('/safety/go/') ||
+        text.includes('company website') ||
+        text.includes('company site') ||
+        text.includes('off linkedin') ||
+        ariaLabel.includes('company website')
+      );
+    });
+
+    if (isExternal) {
+      console.log(`[LinkedIn AutoApply] Job ${jobId} requires applying on company website. Skipping Easy Apply.`);
+      return false;
+    }
+
+    const href = await easyApplyBtn.evaluate(b => b.getAttribute('href'));
+
+    if (href && href.includes('apply')) {
+      const fullUrl = href.startsWith('http') ? href : `https://www.linkedin.com${href}`;
+      try {
+        await page.goto(fullUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      } catch (navErr: any) {
+        console.warn(`[LinkedIn AutoApply] Navigation error for job ${jobId}:`, navErr.message);
+        return false;
+      }
+    } else {
+      const popupRes = await trackAndClosePopups(page.browser(), page, async () => {
+        await easyApplyBtn.evaluate(b => {
+          if (b.tagName.toLowerCase() === 'a') b.removeAttribute('target');
+          (b as HTMLElement).click();
+        });
+      });
+
+      if (popupRes.openedNewTab) {
+        console.log(`[LinkedIn AutoApply] Job ${jobId} requires applying on company website. Closed external tab.`);
+        return false;
+      }
+    }
+
+    await delay(1000);
+    await handleSafetyReminderModal(page);
+
+    try {
+      await page.waitForSelector('.jobs-easy-apply-modal, [role="dialog"], dialog[open]', { timeout: 15000 });
+      await delay(WAIT_TIME_AUTO_APPLY);
+    } catch (e) {
+    }
+
+    await handleSafetyReminderModal(page);
+    if (!(await isEasyApplyDialogAlreadyOpen())) {
+      // Wait briefly in case Easy Apply modal is still mounting after Safety Reminder
+      await delay(WAIT_TIME_AUTO_APPLY);
+      await handleSafetyReminderModal(page);
     }
   }
 
-  await delay(1000);
-  await handleSafetyReminderModal(page);
+  const captureStepSignature = async (): Promise<string> => {
+    return await page.evaluate(() => {
+      const isVis = (el: Element): boolean => {
+        const h = el as HTMLElement;
+        return h.offsetParent !== null || h.offsetWidth > 0 || h.offsetHeight > 0 || h.getClientRects().length > 0;
+      };
+      const dialogs = Array.from(document.querySelectorAll('.jobs-easy-apply-modal, dialog[open], [role="dialog"]'));
+      const root =
+        dialogs.find(el => el.classList.contains('jobs-easy-apply-modal') && isVis(el)) ||
+        dialogs.find(el => isVis(el) && (((el as HTMLElement).innerText || el.textContent || '').toLowerCase().includes('apply to'))) ||
+        dialogs.find(el => isVis(el)) ||
+        document;
 
-  try {
-    await page.waitForSelector('.jobs-easy-apply-modal, [role="dialog"], dialog[open]', { timeout: 15000 });
-    await delay(WAIT_TIME_AUTO_APPLY);
-  } catch (e) {
-  }
+      const headings = Array.from(root.querySelectorAll('h1, h2, h3, [aria-valuemax]'))
+        .filter(isVis)
+        .map(el => (el.textContent || el.getAttribute('aria-valuenow') || '').replace(/\s+/g, ' ').trim())
+        .join(',');
 
-  await handleSafetyReminderModal(page);
+      const controls = Array.from(root.querySelectorAll('input, select, textarea, label, legend, button[aria-haspopup="listbox"], button[role="combobox"]'))
+        .map(el => {
+          const inp = el as HTMLInputElement;
+          const key = inp.name || el.id || (el.textContent || '').replace(/\s+/g, ' ').trim();
+          const val = (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)
+            ? (inp.type === 'checkbox' || inp.type === 'radio' ? String(inp.checked) : inp.value)
+            : '';
+          const inv = el.getAttribute('aria-invalid') || '';
+          return `${key}=${val}:${inv}`;
+        })
+        .join('|');
+
+      return `${headings}##${controls}`;
+    });
+  };
 
   let previousFields = "";
   let stuckCounter = 0;
@@ -131,14 +197,14 @@ export async function handleEasyApply(page: Page, jobId: string, targetResumeNam
     // Check for safety reminder modal on each iteration
     if (await handleSafetyReminderModal(page)) {
       stuckCounter = 0;
+      previousFields = "";
       await delay(WAIT_TIME_AUTO_APPLY);
+      continue;
     }
 
     let currentFields = "";
     try {
-      currentFields = await page.evaluate(() => {
-        return Array.from(document.querySelectorAll('input, select, textarea, label, legend')).map(el => (el as any).name || el.id || el.textContent?.trim() || '').join('|');
-      });
+      currentFields = await captureStepSignature();
     } catch (err: any) {
       if (err?.message?.includes("detached") || err?.message?.includes("Target closed")) {
         console.warn(`[LinkedIn AutoApply] Target or frame unavailable during evaluation for job ${jobId}:`, err.message);
@@ -167,7 +233,16 @@ export async function handleEasyApply(page: Page, jobId: string, targetResumeNam
       console.log(`[LinkedIn AutoApply] Detected open/invalid Work Experience form. Resolving...`);
       const expRes = await handleWorkExperienceErrors(page);
       if (expRes.isSubmit) return true;
+      if (!expRes.success) {
+        console.log(`[LinkedIn AutoApply] Failed to resolve Work Experience errors for job ${jobId}`);
+        return false;
+      }
       stuckCounter = 0;
+      const postExpSig = await captureStepSignature().catch(() => "");
+      if (postExpSig && postExpSig !== currentFields) {
+        previousFields = "";
+        continue;
+      }
     }
 
     // Pre-check for education errors if form is already expanded with missing fields
@@ -175,7 +250,16 @@ export async function handleEasyApply(page: Page, jobId: string, targetResumeNam
       console.log(`[LinkedIn AutoApply] Detected open/invalid Education form. Resolving...`);
       const eduRes = await handleEducationErrors(page);
       if (eduRes.isSubmit) return true;
+      if (!eduRes.success) {
+        console.log(`[LinkedIn AutoApply] Failed to resolve Education errors for job ${jobId}`);
+        return false;
+      }
       stuckCounter = 0;
+      const postEduSig = await captureStepSignature().catch(() => "");
+      if (postEduSig && postEduSig !== currentFields) {
+        previousFields = "";
+        continue;
+      }
     }
 
     // 3. User requirement: "if something is auto filled, hit next if gives error then only edit it"
@@ -188,9 +272,7 @@ export async function handleEasyApply(page: Page, jobId: string, targetResumeNam
 
       // Verify if the step advanced
       await delay(WAIT_TIME_AUTO_APPLY);
-      const newFields = await page.evaluate(() => {
-        return Array.from(document.querySelectorAll('input, select, textarea, label, legend')).map(el => (el as any).name || el.id || el.textContent?.trim() || '').join('|');
-      }).catch(() => "");
+      const newFields = await captureStepSignature().catch(() => "");
 
       if (newFields && newFields !== currentFields) {
         console.log(`[LinkedIn AutoApply] Step advanced successfully using auto-filled data.`);

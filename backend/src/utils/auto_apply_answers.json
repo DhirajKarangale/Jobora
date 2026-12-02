@@ -1,56 +1,54 @@
 [
   {
-    "pattern": "interview\\s+link|within\\s+24\\s+hours|external\\s+help|assessment",
-    "numericValue": "Yes",
-    "textValue": "Yes",
-    "dropdownValue": "Yes",
+    "pattern": "\\bhow\\s+many\\s+years\\b",
+    "numericValue": "2",
+    "fallbackNumericValue": "2",
+    "textValue": "2",
+    "fallbackTextValue": "2",
+    "dropdownValue": "2",
     "preferredOptions": [
-      "Yes"
+      "2 years and 0 month",
+      "2 years and 0 months",
+      "2 years",
+      "2",
+      "2+",
+      "2-3",
+      "2-4",
+      "2 to 4",
+      "1-3",
+      "1 to 3"
     ]
   },
   {
-    "pattern": "llm|shipped|bayesian|hierarchical|sparse|rare-event",
-    "numericValue": "Yes",
-    "textValue": "Yes",
-    "dropdownValue": "Yes",
-    "preferredOptions": [
-      "Yes"
-    ]
-  },
-  {
-    "pattern": "kerala",
+    "pattern": "\\bex[\\s-]+(?:[\\w.&'-]+\\s+){0,3}(?:employee|employees|staff|worker|associate|intern|contractor)s?\\b|\\b(?:former|past|previous)\\s+(?:[\\w.&'-]+\\s+){0,3}(?:employee|employees|staff|worker|associate|intern|contractor)s?\\b|(?:previously|ever|before)\\s+(?:employed\\b|worked\\s+(?:by|for|at)\\b)|(?:worked|employed)\\s+(?:by|for|at)\\s+.*\\b(?:before|previously|in\\s+the\\s+past)\\b|have\\s+you\\s+(?:ever|previously)\\s+(?:been\\s+employed|worked\\s+(?:by|for|at))|\\balumni\\s+of\\b",
     "numericValue": "No",
     "textValue": "No",
     "dropdownValue": "No",
     "preferredOptions": [
-      "No"
+      "No",
+      "No, I am not",
+      "Not an ex-employee",
+      "Never"
     ]
   },
   {
-    "pattern": "kochi|ernakulam",
-    "numericValue": "Yes",
-    "textValue": "Yes",
-    "dropdownValue": "Yes",
-    "preferredOptions": [
-      "Yes"
-    ]
+    "pattern": "(?:who\\s+referred|name\\s+(?:of\\s+)?(?:the\\s+)?(?:person|employee).*refer|referral\\s+(?:name|email|id|code)|referrer'?s?\\s+(?:name|email))",
+    "numericValue": "NA",
+    "textValue": "NA",
+    "dropdownValue": "NA"
   },
   {
-    "pattern": "fast-paced",
-    "numericValue": "Yes",
-    "textValue": "Yes",
-    "dropdownValue": "Yes",
+    "pattern": "\\b(?:referred|referral)\\b|(?:know\\s+(?:anyone|anybody|someone|any\\s+(?:employee|person|people))|anyone\\s+you\\s+know).*?(?:company|organization|organisation|team|firm|here|working|employed|at\\b|from\\b|in\\b)|(?:relatives?|family\\s+members?|friends?|spouse|partner|acquaintances?|connections?|siblings?|parents?)\\b.*?(?:work(?:ing)?|employed|associated|affiliated|here|company|organization|organisation|firm)|related\\s+to\\s+(?:anyone|anybody|someone|an\\s+employee|a\\s+current)|(?:are\\s+you\\s+(?:a\\s+|an\\s+)?stakeholder|(?:any|have\\s+a|has\\s+a)\\s+stakeholder\\s+(?:relationship|interest|tie|connection|in\\s+(?:the|this|our))|\\bstakeholders?\\s+(?:in|of)\\s+(?:this|the|our)\\s+(?:company|organization|organisation|business|firm))|\\b(?:shareholders?|own\\s+shares|board\\s+members?|conflict\\s+of\\s+interest|related\\s+part(?:y|ies)|close\\s+personal\\s+relationship)\\b",
+    "numericValue": "No",
+    "textValue": "No",
+    "dropdownValue": "No",
     "preferredOptions": [
-      "Yes"
-    ]
-  },
-  {
-    "pattern": "budgeted\\s+range",
-    "numericValue": "Yes",
-    "textValue": "Yes",
-    "dropdownValue": "Yes",
-    "preferredOptions": [
-      "Yes"
+      "No",
+      "No, I do not",
+      "No, I was not referred",
+      "Not referred",
+      "None",
+      "Not applicable"
     ]
   },
   {
@@ -202,13 +200,19 @@
     "dropdownValue": "Infosys"
   },
   {
-    "pattern": "postal\\s+code|zip\\s+code|pin\\s+code",
+    "pattern": "\\b(?:postal(?:\\s+code)?|zip(?:\\s+code)?|pin\\s*code|pincode)\\b",
     "numericValue": "411057",
     "textValue": "411057",
     "dropdownValue": "411057"
   },
   {
-    "pattern": "relocat(?:e|ing|ion)|(?:comfortable|willing|open|able|will\\s+you|available|ready).*?(?:commute|commuting|relocate|relocating|hybrid|on-site|onsite|in-person|in\\s+office|office|work\\s+from)",
+    "pattern": "^(?!.*(?:email|e-mail|where\\s+are\\s+you|currently\\s+based|address\\s+line\\s*2|\\bip\\b|\\bmac\\b|\\burl\\b|website|linkedin|github|leetcode|portfolio)).*(?:street\\s+address|home\\s+address|residential\\s+address|mailing\\s+address|current\\s+address|permanent\\s+address|address\\s+line\\s*1|\\baddress\\b)",
+    "numericValue": "Hinjewadi phase 1",
+    "textValue": "Hinjewadi phase 1",
+    "dropdownValue": "Hinjewadi phase 1"
+  },
+  {
+    "pattern": "relocat(?:e|ing|ion)|(?:comfortable|willing|open|able|will\\s+you|available|ready).*?(?:commute|commuting|relocate|relocating|hybrid|on-site|onsite|in-person|in\\s+office|office|work\\s+from|\\brto\\b|return\\s+to\\s+office)",
     "numericValue": "Yes",
     "textValue": "Yes",
     "dropdownValue": "Yes",
@@ -232,7 +236,7 @@
     ]
   },
   {
-    "pattern": "(?:in\\s+)?how\\s+many\\s+days.*?(?:join|start|available|begin|fill)|(?:join|start).*?(?:in\\s+)?how\\s+many\\s+days|number\\s+of\\s+days.*?(?:join|start|available)|how\\s+soon.*?(?:join|fill|start|begin)|notice\\s*period|in\\s+days",
+    "pattern": "(?:(?:in|within)\\s+)?how\\s+many\\s+days.*?(?:join|start|available|begin|fill|onboard|report)|(?:join|start).*?(?:(?:in|within)\\s+)?how\\s+many\\s+days|number\\s+of\\s+days.*?(?:join|start|available|notice)|how\\s+soon.*?(?:join|fill|start|begin)|notice\\s*period|in\\s+days",
     "numericValue": "30",
     "fallbackNumericValue": "30",
     "textValue": "30",
@@ -318,7 +322,7 @@
     ]
   },
   {
-    "pattern": "(?:bachelor|degree|secondary|ged|high\\s+school|graduation|graduate|equivalent|education|\\bbe\\b|\\bb\\.e\\.?\\b|\\bbtech\\b|\\bb\\.tech\\b)",
+    "pattern": "(?:bachelor|degree|secondary|ged|high\\s+school|graduation|graduate|equivalent|education|b\\.e\\.?|btech|b\\.tech)",
     "numericValue": "Yes",
     "textValue": "Yes",
     "dropdownValue": "Yes",
@@ -368,7 +372,7 @@
     "dropdownValue": "No"
   },
   {
-    "pattern": "which\\s+location.*applying|preferred.*location|work\\s+location|select.*location",
+    "pattern": "which\\s+location.*applying|preferred.*location|work\\s+location|select.*location|choose.*location|location.*prefer|office\\s+location|job\\s+location",
     "numericValue": "Pune City, Maharashtra, India",
     "textValue": "Pune City, Maharashtra, India",
     "dropdownValue": "Pune City, Maharashtra, India",
@@ -378,10 +382,11 @@
       "Pune Division, Maharashtra, India",
       "Pune",
       "Maharashtra",
-      "Bangalore",
-      "Bengaluru",
       "Hyderabad",
+      "Bengaluru",
+      "Bangalore",
       "Mumbai",
+      "India",
       "Any"
     ]
   },
@@ -395,7 +400,7 @@
     ]
   },
   {
-    "pattern": "^(?:state|province|state\\s*\\/?\\s*province)\\s*\\*?$|state.*residence|current.*state",
+    "pattern": "^(?!.*(?:united\\s+states|state\\s+(?:why|your|the|any|if|how|what)|please\\s+state)).*(?:\\bstate\\b|\\bprovince\\b|state\\s*\\/?\\s*province|state\\s*\\/?\\s*region|state.*residence|current.*state)",
     "numericValue": "Maharashtra",
     "textValue": "Maharashtra",
     "dropdownValue": "Maharashtra",
@@ -419,18 +424,6 @@
     "numericValue": "Yes",
     "textValue": "Yes",
     "dropdownValue": "Yes"
-  },
-  {
-    "pattern": "(?:who\\s+referred|name\\s+(?:of\\s+)?(?:the\\s+)?person.*refer|referral\\s+name)",
-    "numericValue": "NA",
-    "textValue": "NA",
-    "dropdownValue": "NA"
-  },
-  {
-    "pattern": "\\b(?:referred|referral)\\b",
-    "numericValue": "No",
-    "textValue": "No",
-    "dropdownValue": "No"
   },
   {
     "pattern": "portfolio|website|blog|link\\s+to.*work",
@@ -472,10 +465,16 @@
     "dropdownValue": "Yes"
   },
   {
-    "pattern": "(?:previously|ever)\\s+(?:employed|worked)\\s+(?:by|for|at)|former\\s+employee",
+    "pattern": "(?:previously|ever)\\s+(?:employed|worked)\\s+(?:by|for|at)|former\\s+employee|ex[\\s-]+employee",
     "numericValue": "No",
     "textValue": "No",
-    "dropdownValue": "No"
+    "dropdownValue": "No",
+    "preferredOptions": [
+      "No",
+      "No, I am not",
+      "Not an ex-employee",
+      "Never"
+    ]
   },
   {
     "pattern": "security\\s+clearance",
@@ -600,18 +599,6 @@
     "dropdownValue": "No"
   },
   {
-    "pattern": "(?:relatives|family\\s+members?|friends?)\\s+(?:working|employed)\\s+(?:here|by|for|at)",
-    "numericValue": "No",
-    "textValue": "No",
-    "dropdownValue": "No"
-  },
-  {
-    "pattern": "(?:shares|shareholders|conflict\\s+of\\s+interest)",
-    "numericValue": "No",
-    "textValue": "No",
-    "dropdownValue": "No"
-  },
-  {
     "pattern": "(?:work\\s+outside|continue\\s+working\\s+outside|other\\s+project|own\\s+(?:a\\s+)?business|outside\\s+employment)",
     "numericValue": "No",
     "textValue": "No",
@@ -672,7 +659,7 @@
     ]
   },
   {
-    "pattern": "start\\s+date|when\\s+can\\s+you\\s+start|available\\s+to\\s+start|within\\s+how\\s+many\\s+days\\s+will\\s+you\\s+be\\s+able\\s+to\\s+join",
+    "pattern": "start\\s+date|when\\s+can\\s+you\\s+start|available\\s+to\\s+start",
     "numericValue": "30",
     "fallbackNumericValue": "DYNAMIC_DATE_30_DAYS",
     "textValue": "DYNAMIC_DATE_30_DAYS",
@@ -888,6 +875,60 @@
     "numericValue": "Satyamark: Built an open-source multi-modal content verification platform combining LLM-based fact-checking, RAG, web search, and AI image detection. Designed LangGraph multi-stage workflows for claim extraction, evidence retrieval, scoring, re-evaluation, and grounded verdict generation. Implemented Map-Reduce fact-checking to extract relevant evidence and produce evidence-based verification results. Built asynchronous AI processing using Redis Streams, worker architecture, retries, abandoned-job handling, and API failover. Published a reusable React SDK with 3.6K+ downloads for streaming live verification results into applications.",
     "textValue": "Satyamark: Built an open-source multi-modal content verification platform combining LLM-based fact-checking, RAG, web search, and AI image detection. Designed LangGraph multi-stage workflows for claim extraction, evidence retrieval, scoring, re-evaluation, and grounded verdict generation. Implemented Map-Reduce fact-checking to extract relevant evidence and produce evidence-based verification results. Built asynchronous AI processing using Redis Streams, worker architecture, retries, abandoned-job handling, and API failover. Published a reusable React SDK with 3.6K+ downloads for streaming live verification results into applications.",
     "dropdownValue": "Satyamark: Built an open-source multi-modal content verification platform combining LLM-based fact-checking, RAG, web search, and AI image detection. Designed LangGraph multi-stage workflows for claim extraction, evidence retrieval, scoring, re-evaluation, and grounded verdict generation. Implemented Map-Reduce fact-checking to extract relevant evidence and produce evidence-based verification results. Built asynchronous AI processing using Redis Streams, worker architecture, retries, abandoned-job handling, and API failover. Published a reusable React SDK with 3.6K+ downloads for streaming live verification results into applications."
+  },
+  {
+    "pattern": "interview\\s+link|within\\s+24\\s+hours|external\\s+help|assessment",
+    "numericValue": "Yes",
+    "textValue": "Yes",
+    "dropdownValue": "Yes",
+    "preferredOptions": [
+      "Yes"
+    ]
+  },
+  {
+    "pattern": "llm|shipped|bayesian|hierarchical|sparse|rare-event",
+    "numericValue": "Yes",
+    "textValue": "Yes",
+    "dropdownValue": "Yes",
+    "preferredOptions": [
+      "Yes"
+    ]
+  },
+  {
+    "pattern": "kerala",
+    "numericValue": "No",
+    "textValue": "No",
+    "dropdownValue": "No",
+    "preferredOptions": [
+      "No"
+    ]
+  },
+  {
+    "pattern": "kochi|ernakulam",
+    "numericValue": "Yes",
+    "textValue": "Yes",
+    "dropdownValue": "Yes",
+    "preferredOptions": [
+      "Yes"
+    ]
+  },
+  {
+    "pattern": "fast-paced",
+    "numericValue": "Yes",
+    "textValue": "Yes",
+    "dropdownValue": "Yes",
+    "preferredOptions": [
+      "Yes"
+    ]
+  },
+  {
+    "pattern": "budgeted\\s+range",
+    "numericValue": "Yes",
+    "textValue": "Yes",
+    "dropdownValue": "Yes",
+    "preferredOptions": [
+      "Yes"
+    ]
   },
   {
     "pattern": "hands-on\\s+experience|hands\\s+on\\s+experience",

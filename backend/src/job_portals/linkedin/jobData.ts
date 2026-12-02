@@ -10,10 +10,26 @@ import { safeClosePage } from "../../utils/popupManager.ts";
 
 const SELECTORS = {
   description: '[data-sdui-component="com.linkedin.sdui.generated.jobseeker.dsl.impl.aboutTheJob"], .show-more-less-html__markup, .description__text, .jobs-description__content, #job-details, div[class*="description"]',
-  applyLink: 'a[href*="/jobs/view/"][href*="/apply/"], a[href*="/safety/go/"], a[aria-label="Apply on company website"]',
+  applyLink: 'a[href*="/jobs/view/"][href*="/apply/"], a[aria-label="Apply on company website"], a[aria-label*="Apply on company" i], a.jobs-apply-button[href*="/safety/go/"]',
   companyName: '[aria-label^="Company,"]',
   role: 'div[data-display-contents="true"] p',
 };
+
+const EXCLUDED_LINK_CONTAINERS = [
+  'aside',
+  '.jobs-similar-jobs',
+  '.artdeco-dropdown',
+  'footer',
+  '#compactfooter-current-year',
+  'nav',
+  '[data-sdui-component*="aboutTheJob"]',
+  '.jobs-description__content',
+  '.show-more-less-html__markup',
+  '#job-details',
+  '[data-testid="expandable-text-box"]',
+  'a[href*="JOB_DETAILS_SIMILAR_JOBS_CARD"]',
+  'a[href*="/jobs/search-results/"]',
+].join(', ');
 
 async function extractDescription(page: Page) {
   try {
@@ -45,24 +61,55 @@ async function extractDescription(page: Page) {
   });
 }
 
-async function extractLink(page: Page, jobId: string) {
-  const element = await page.$(SELECTORS.applyLink);
+export async function extractLink(page: Page, jobId: string) {
+  const result = await page.evaluate((excludedContainers, baseJobUrl, id) => {
+    const normalize = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+    const isApplyCta = (el: Element): boolean => {
+      const text = normalize(el.textContent || "");
+      const aria = normalize(el.getAttribute("aria-label") || "");
+      if (el.classList.contains("jobs-apply-button")) return true;
+      if (aria.includes("apply on company") || aria.includes("apply to this job") || aria === "apply") return true;
+      return (
+        text === "apply" ||
+        text === "apply now" ||
+        text === "apply on company website" ||
+        text === "apply on company site" ||
+        text.includes("company website") ||
+        text.includes("company site")
+      );
+    };
 
-  if (!element) return null;
+    const candidates = Array.from(
+      document.querySelectorAll<HTMLAnchorElement>(
+        'a[href*="/jobs/view/"][href*="/apply/"], a[aria-label="Apply on company website"], a[aria-label*="Apply on company" i], a.jobs-apply-button, a[href*="/safety/go/"]'
+      )
+    ).filter(el => !el.closest(excludedContainers));
 
-  const href = await element.evaluate(
-    el => (el as HTMLAnchorElement).href.trim()
-  );
+    for (const el of candidates) {
+      const href = (el.href || el.getAttribute("href") || "").trim();
+      if (!href) continue;
 
-  if (href.includes("/jobs/view/") && href.includes("/apply/")) {
-    return `${LINKEDIN_URL_JOB}${jobId}/apply`;
-  }
+      if (href.includes("/jobs/view/") && href.includes("/apply/")) {
+        return `${baseJobUrl}${id}/apply`;
+      }
 
-  const urlObj = new URL(href);
-  const encodedUrl = urlObj.searchParams.get("url");
-  if (!encodedUrl) return href;
+      if (href.includes("/safety/go/") && !isApplyCta(el)) {
+        continue;
+      }
 
-  return encodedUrl.trim();
+      try {
+        const urlObj = new URL(href, window.location.origin);
+        const encodedUrl = urlObj.searchParams.get("url");
+        return encodedUrl ? encodedUrl.trim() : href;
+      } catch {
+        return href;
+      }
+    }
+
+    return null;
+  }, EXCLUDED_LINK_CONTAINERS, LINKEDIN_URL_JOB, jobId);
+
+  return result;
 }
 
 async function extractCompanyName(page: Page) {
@@ -301,7 +348,7 @@ async function extractRole(page: Page, companyName?: string | null) {
   }, companyName);
 }
 
-async function checkLinkedInApplyStatus(page: Page): Promise<{
+export async function checkLinkedInApplyStatus(page: Page): Promise<{
   isAlreadyApplied: boolean;
   isExpired: boolean;
   hasApplyButton: boolean;
@@ -309,14 +356,49 @@ async function checkLinkedInApplyStatus(page: Page): Promise<{
   isExternalApply: boolean;
   externalLink: string | null;
 }> {
-  return await page.evaluate(() => {
+  return await page.evaluate((excludeSelectors) => {
+    const normalize = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
     const textAll = (document.body.innerText || '').toLowerCase();
 
-    // 1. Check if already applied
+    const decodeExternalHref = (rawHref: string): string => {
+      if (!rawHref) return rawHref;
+      try {
+        const urlObj = new URL(rawHref, window.location.origin);
+        const encodedUrl = urlObj.searchParams.get('url');
+        return encodedUrl ? decodeURIComponent(encodedUrl).trim() : rawHref.trim();
+      } catch {
+        return rawHref.trim();
+      }
+    };
+
+    const isApplyCta = (el: Element): boolean => {
+      const text = normalize(el.textContent || '');
+      const aria = normalize(el.getAttribute('aria-label') || '');
+      if (el.classList.contains('jobs-apply-button')) return true;
+      if (
+        aria.includes('apply on company') ||
+        aria.includes('off linkedin') ||
+        aria.includes('apply to this job') ||
+        aria === 'apply'
+      ) {
+        return true;
+      }
+      return (
+        text === 'apply' ||
+        text === 'apply now' ||
+        text === 'apply on company website' ||
+        text === 'apply on company site' ||
+        text.includes('company website') ||
+        text.includes('company site') ||
+        text.includes('off linkedin')
+      );
+    };
+
+    // 1. Check if already applied (exclude sidebars/similar jobs/description)
     const alreadyAppliedTexts = ['applied', 'application submitted', 'applied on'];
     const isAlreadyApplied = Array.from(document.querySelectorAll('span, button, p, div')).some(node => {
-      if (node.children.length > 0) return false;
-      const t = (node.textContent || '').trim().toLowerCase();
+      if (node.children.length > 0 || node.closest(excludeSelectors)) return false;
+      const t = normalize(node.textContent || '');
       return alreadyAppliedTexts.includes(t);
     });
 
@@ -343,13 +425,17 @@ async function checkLinkedInApplyStatus(page: Page): Promise<{
     );
 
     // 3. Look for apply buttons strictly within the job details / top card action area
-    // (Explicitly exclude sidebar recommendations, similar jobs, footer, etc.)
-    const excludeSelectors = 'aside, .jobs-similar-jobs, .artdeco-dropdown, footer, #compactfooter-current-year, nav';
-
-    // A. External Apply ("Apply on company website" or "/safety/go/")
+    // (Explicitly exclude job descriptions, company website links, similar jobs, sidebars, footer, etc.)
     const externalLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>(
-      'a[aria-label="Apply on company website"], a[href*="/safety/go/"], a.jobs-apply-button[target="_blank"]'
-    )).filter(el => !el.closest(excludeSelectors));
+      'a[aria-label="Apply on company website"], a[aria-label*="Apply on company" i], a.jobs-apply-button[target="_blank"], a[href*="/safety/go/"]'
+    )).filter(el => {
+      if (el.closest(excludeSelectors)) return false;
+      const href = el.getAttribute('href') || '';
+      if (href.includes('/safety/go/')) {
+        return isApplyCta(el);
+      }
+      return true;
+    });
 
     let externalLink: string | null = null;
     let isExternalApply = false;
@@ -357,24 +443,18 @@ async function checkLinkedInApplyStatus(page: Page): Promise<{
     if (externalLinks.length > 0) {
       isExternalApply = true;
       const rawHref = externalLinks[0].href || externalLinks[0].getAttribute('href') || '';
-      try {
-        const urlObj = new URL(rawHref, window.location.origin);
-        const encodedUrl = urlObj.searchParams.get('url');
-        externalLink = encodedUrl ? decodeURIComponent(encodedUrl) : rawHref;
-      } catch {
-        externalLink = rawHref;
-      }
+      externalLink = decodeExternalHref(rawHref);
     }
 
     // B. Easy Apply
     let isEasyApply = false;
     const easyApplyCandidates = Array.from(document.querySelectorAll<HTMLElement>(
-      '[aria-label="Easy Apply to this job"], [aria-label="LinkedIn Apply to this job"], button.jobs-apply-button'
+      '[aria-label="Easy Apply to this job"], [aria-label="LinkedIn Apply to this job"], [aria-label*="Easy Apply" i], button.jobs-apply-button, a[href*="/jobs/view/"][href*="/apply/"]'
     )).filter(el => !el.closest(excludeSelectors));
 
     for (const btn of easyApplyCandidates) {
-      const text = (btn.textContent || '').trim().toLowerCase();
-      const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
+      const text = normalize(btn.textContent || '');
+      const aria = normalize(btn.getAttribute('aria-label') || '');
       const href = btn.getAttribute('href') || '';
 
       if (
@@ -382,13 +462,17 @@ async function checkLinkedInApplyStatus(page: Page): Promise<{
         text.includes('company site') ||
         text.includes('off linkedin') ||
         aria.includes('company website') ||
+        aria.includes('company site') ||
         href.includes('/safety/go/')
       ) {
-        isExternalApply = true;
-        if (!externalLink && href) externalLink = href;
+        if (isApplyCta(btn)) {
+          isExternalApply = true;
+          if (!externalLink && href) externalLink = decodeExternalHref(href);
+        }
       } else if (
         text.includes('easy apply') ||
         aria.includes('easy apply') ||
+        (href.includes('/jobs/view/') && href.includes('/apply/')) ||
         btn.querySelector('svg#linkedin-bug-medium, svg[data-test-icon*="linkedin"]')
       ) {
         isEasyApply = true;
@@ -400,13 +484,13 @@ async function checkLinkedInApplyStatus(page: Page): Promise<{
     const topCardContainer = document.querySelector(
       '.jobs-unified-top-card, .job-details-jobs-unified-top-card__container--two-pane, .jobs-details__main-content, div[data-display-contents="true"]'
     );
-    
+
     let hasGeneralApply = false;
     if (topCardContainer) {
       const btns = Array.from(topCardContainer.querySelectorAll<HTMLElement>('button, a')).filter(el => !el.closest(excludeSelectors));
       for (const b of btns) {
-        const t = (b.textContent || '').trim().toLowerCase();
-        const aria = (b.getAttribute('aria-label') || '').toLowerCase();
+        const t = normalize(b.textContent || '');
+        const aria = normalize(b.getAttribute('aria-label') || '');
         if (
           b.classList.contains('jobs-apply-button') ||
           t === 'apply' ||
@@ -414,9 +498,11 @@ async function checkLinkedInApplyStatus(page: Page): Promise<{
           aria.includes('apply to this job')
         ) {
           hasGeneralApply = true;
-          if (b.getAttribute('target') === '_blank' || (b as HTMLAnchorElement).href?.includes('/safety/go/')) {
+          if (t === 'easy apply' || aria.includes('easy apply')) {
+            isEasyApply = true;
+          } else if (b.getAttribute('target') === '_blank' || (b as HTMLAnchorElement).href?.includes('/safety/go/')) {
             isExternalApply = true;
-            if (!externalLink) externalLink = (b as HTMLAnchorElement).href;
+            if (!externalLink) externalLink = decodeExternalHref((b as HTMLAnchorElement).href);
           }
           break;
         }
@@ -431,10 +517,10 @@ async function checkLinkedInApplyStatus(page: Page): Promise<{
       isExpired,
       hasApplyButton,
       isEasyApply: isEasyApply && !isClosedBanner,
-      isExternalApply: isExternalApply && !isClosedBanner,
-      externalLink
+      isExternalApply: isExternalApply && !isEasyApply && !isClosedBanner,
+      externalLink: isEasyApply ? null : externalLink
     };
-  });
+  }, EXCLUDED_LINK_CONTAINERS);
 }
 
 async function extractData(browser: ResilientBrowser, jobId: string) {
@@ -452,6 +538,30 @@ async function extractData(browser: ResilientBrowser, jobId: string) {
       console.log(`[LinkedIn] Navigation timeout for job ${jobId}. Skipping.`);
       return null;
     }
+
+    // Wait for apply controls, applied badge, or closed banner to finish hydrating under concurrent runs
+    await page.waitForFunction((excluded) => {
+      const textAll = (document.body.innerText || '').toLowerCase();
+      if (
+        textAll.includes('no longer accepting applications') ||
+        textAll.includes('this job is closed') ||
+        textAll.includes('applications are no longer being accepted') ||
+        textAll.includes('this job has expired')
+      ) {
+        return true;
+      }
+
+      const applyEl = document.querySelector(
+        '[aria-label="Easy Apply to this job"], [aria-label="LinkedIn Apply to this job"], [aria-label*="Easy Apply" i], a[aria-label="Apply on company website"], a[aria-label*="Apply on company" i], button.jobs-apply-button, a.jobs-apply-button, a[href*="/jobs/view/"][href*="/apply/"], [data-test-job-expired-banner], .jobs-details__top-card--closed'
+      );
+      if (applyEl && !applyEl.closest(excluded)) return true;
+
+      return Array.from(document.querySelectorAll('span, button, p, div')).some(node => {
+        if (node.children.length > 0 || node.closest(excluded)) return false;
+        const t = (node.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        return t === 'applied' || t === 'application submitted' || t === 'applied on';
+      });
+    }, { timeout: 8000 }, EXCLUDED_LINK_CONTAINERS).catch(() => {});
 
     await delay(WAIT_TIME);
 
@@ -484,7 +594,9 @@ async function extractData(browser: ResilientBrowser, jobId: string) {
       return null;
     }
 
-    let link = status.externalLink || (await extractLink(page, jobId))?.trim() || applicationLink;
+    let link = status.isEasyApply
+      ? applicationLink
+      : status.externalLink || (await extractLink(page, jobId))?.trim() || applicationLink;
 
     let autoApplySuccess = false;
     if (status.isEasyApply) {

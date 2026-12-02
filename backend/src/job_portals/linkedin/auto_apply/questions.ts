@@ -40,11 +40,25 @@ export async function handleTypeaheadSelection(
       'li[data-test-typeahead-result]'
     ];
     const stdOptions = Array.from(document.querySelectorAll<HTMLElement>(standardSelectors.join(', ')));
-    for (const opt of stdOptions) {
-      const text = (opt.textContent || '').toLowerCase().trim();
-      if (text.includes(q)) {
-        opt.click();
-        return true;
+    const escapedQ = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const boundaryRe = new RegExp(`(?:^|[\\s(,/+_-])${escapedQ}(?=$|[\\s),/+_-])`, 'i');
+    const exactOpt = stdOptions.find(opt => (opt.textContent || '').toLowerCase().trim() === q);
+    if (exactOpt) {
+      exactOpt.click();
+      return true;
+    }
+    const wordOpt = stdOptions.find(opt => boundaryRe.test((opt.textContent || '').toLowerCase().trim()));
+    if (wordOpt) {
+      wordOpt.click();
+      return true;
+    }
+    if (q.length > 3) {
+      for (const opt of stdOptions) {
+        const text = (opt.textContent || '').toLowerCase().trim();
+        if (text.includes(q)) {
+          opt.click();
+          return true;
+        }
       }
     }
     if (stdOptions.length > 0) {
@@ -52,9 +66,9 @@ export async function handleTypeaheadSelection(
       return true;
     }
 
-    // Strategy 2: Floating dropdown / listbox containers (including SDUI)
+    // Strategy 2: Floating dropdown / listbox containers (including SDUI, excluding the form dialog itself)
     const popupContainers = Array.from(document.querySelectorAll<HTMLElement>(
-      '[role="listbox"], .artdeco-typeahead__results-list, div[data-testid*="typeahead"], div[data-testid*="dropdown"], div[data-testid*="menu"], dialog, [data-testid="dialog"]'
+      '[role="listbox"], .artdeco-typeahead__results-list, div[data-testid*="typeahead"], div[data-testid*="dropdown"], div[data-testid*="menu"]'
     ));
     for (const container of popupContainers) {
       const items = Array.from(container.querySelectorAll<HTMLElement>('div, li, p, span, button'));
@@ -105,11 +119,139 @@ export async function handleTypeaheadSelection(
   return false;
 }
 
+export async function fillTextInput(
+  page: Page,
+  field: import('puppeteer-core').ElementHandle<Element>,
+  valToType: string,
+  info: { isCombobox: boolean; id: string; type: string }
+): Promise<void> {
+  await field.evaluate((el, val) => {
+    const input = el as HTMLInputElement | HTMLTextAreaElement;
+    input.scrollIntoView({ behavior: 'instant', block: 'center' });
+    input.focus();
+    const nativeSetter = Object.getOwnPropertyDescriptor(
+      input instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype,
+      'value'
+    )?.set;
+    if (nativeSetter) {
+      nativeSetter.call(input, val);
+    } else {
+      input.value = val;
+    }
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }, valToType);
+
+  if (info.type !== 'date') {
+    try {
+      await field.focus();
+      await field.evaluate(el => (el as HTMLInputElement | HTMLTextAreaElement).select());
+      await field.press('Backspace');
+      await field.type(valToType);
+    } catch {}
+  }
+
+  await field.evaluate((el, val) => {
+    const input = el as HTMLInputElement | HTMLTextAreaElement;
+    if (input.value !== val) {
+      const nativeSetter = Object.getOwnPropertyDescriptor(
+        input instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      if (nativeSetter) {
+        nativeSetter.call(input, val);
+      } else {
+        input.value = val;
+      }
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }, valToType);
+
+  await delay(350);
+
+  const dropdownOpened = await page.evaluate(() => {
+    const popups = document.querySelectorAll(
+      '[role="listbox"], [role="option"], .artdeco-typeahead__results-list, .artdeco-typeahead__result, .basic-typeahead__selectable, div[data-testid*="typeahead"]'
+    );
+    return Array.from(popups).some(el => (el as HTMLElement).offsetParent !== null);
+  });
+
+  if (info.isCombobox || info.id.toLowerCase().includes('typeahead') || dropdownOpened) {
+    await handleTypeaheadSelection(page, field, valToType);
+  }
+
+  await field.evaluate(el => {
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.dispatchEvent(new Event('blur', { bubbles: true }));
+  });
+
+  await delay(WAIT_TIME_AUTO_APPLY);
+}
+
+async function selectCustomDropdownOption(
+  page: Page,
+  field: import('puppeteer-core').ElementHandle<Element>,
+  textToMatch: string,
+  fallbackToMatch?: string,
+  preferredOptions?: string[]
+): Promise<void> {
+  await field.evaluate(el => (el as HTMLElement).scrollIntoView({ behavior: 'instant', block: 'center' }));
+  try {
+    await field.click();
+  } catch {
+    await field.evaluate(el => (el as HTMLElement).click());
+  }
+  await delay(400);
+
+  await page.evaluate((textMatch, fallbackMatch, prefs) => {
+    const candidates = Array.from(document.querySelectorAll<HTMLElement>(
+      '[role="option"], [role="listbox"] li, [role="listbox"] button, [role="listbox"] [role="menuitem"]'
+    )).filter(opt => opt.offsetParent !== null || opt.getClientRects().length > 0);
+
+    const matchTarget = (tgtRaw: string) => {
+      const tgt = tgtRaw.trim().toLowerCase();
+      if (!tgt) return undefined;
+      const exact = candidates.find(o => (o.textContent || '').trim().toLowerCase() === tgt);
+      if (exact) return exact;
+      const escaped = tgt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const boundaryRe = new RegExp(`(?:^|[\\s(,/+_-])${escaped}(?=$|[\\s),/+_-])`, 'i');
+      const word = candidates.find(o => boundaryRe.test((o.textContent || '').trim()));
+      if (word) return word;
+      if (tgt.length > 3) {
+        return candidates.find(o => (o.textContent || '').trim().toLowerCase().includes(tgt));
+      }
+      return undefined;
+    };
+
+    let targetOpt: HTMLElement | undefined;
+    if (prefs && prefs.length > 0) {
+      for (const pref of prefs) {
+        targetOpt = matchTarget(pref);
+        if (targetOpt) break;
+      }
+    }
+    if (!targetOpt && textMatch) targetOpt = matchTarget(textMatch);
+    if (!targetOpt && fallbackMatch) targetOpt = matchTarget(fallbackMatch);
+    if (!targetOpt && candidates.length > 0) targetOpt = candidates[0];
+    if (targetOpt) targetOpt.click();
+  }, textToMatch, fallbackToMatch, preferredOptions);
+
+  await delay(WAIT_TIME_AUTO_APPLY);
+}
+
 export async function handleQuestions(page: Page): Promise<boolean> {
   try {
-    const formFields = await page.$$(
-      'fieldset, div[role="radiogroup"], [data-testid*="radio-group"], select, textarea, input:not([type="hidden"])'
-    );
+    await page.evaluate(() => {
+      if (typeof (window as any).__name === "undefined") {
+        (window as any).__name = (target: any) => target;
+      }
+    }).catch(() => {});
+
+    const dialog = await page.$('.jobs-easy-apply-modal, [role="dialog"], dialog[open]');
+    const fieldSelector = 'fieldset, [role="radiogroup"], [data-testid*="radio-group"], select, textarea, input:not([type="hidden"]), button[role="combobox"], div[role="combobox"], button[aria-haspopup="listbox"]';
+    const formFields = dialog ? await dialog.$$(fieldSelector) : await page.$$(fieldSelector);
 
     for (const field of formFields) {
       // 1. Inspect control status and extract question text in a single evaluated pass
@@ -117,16 +259,50 @@ export async function handleQuestions(page: Page): Promise<boolean> {
         const normalize = (s: string) => s.replace(/\s+/g, ' ').trim();
         const tagName = el.tagName.toLowerCase();
         const role = el.getAttribute('role') || '';
-        const isFieldsetOrGroup = tagName === 'fieldset' || role === 'radiogroup' || el.hasAttribute('data-test-checkbox-form-component');
+        const isFieldsetOrGroup = (
+          tagName === 'fieldset' ||
+          role === 'radiogroup' ||
+          el.hasAttribute('data-test-checkbox-form-component') ||
+          (el.getAttribute('data-testid') || '').includes('radio-group')
+        );
+        const isCustomDropdown = (
+          !isFieldsetOrGroup &&
+          tagName !== 'input' &&
+          tagName !== 'select' &&
+          tagName !== 'textarea' &&
+          (role === 'combobox' || el.getAttribute('aria-haspopup') === 'listbox') &&
+          !el.querySelector('input, select, textarea')
+        );
+
+        // Skip wrapper elements like div[role="combobox"] that contain an actual <input>/<select>
+        const isWrapperWithInnerControl = (
+          !isFieldsetOrGroup &&
+          tagName !== 'input' &&
+          tagName !== 'select' &&
+          tagName !== 'textarea' &&
+          !isCustomDropdown
+        );
 
         // Check if field is already filled or selected
         let alreadyFilled = false;
         let currentValue = '';
 
         if (isFieldsetOrGroup) {
-          const checked = el.querySelectorAll<HTMLInputElement>('input[type="radio"]:checked, input[type="checkbox"]:checked');
-          alreadyFilled = checked.length > 0;
-          if (alreadyFilled) currentValue = `${checked.length} option(s) checked`;
+          const checkedInputs = el.querySelectorAll<HTMLInputElement>('input[type="radio"]:checked, input[type="checkbox"]:checked');
+          const checkedAria = el.querySelectorAll('[role="radio"][aria-checked="true"], [role="checkbox"][aria-checked="true"]');
+          alreadyFilled = checkedInputs.length > 0 || checkedAria.length > 0;
+          if (alreadyFilled) currentValue = `${checkedInputs.length + checkedAria.length} option(s) checked`;
+        } else if (isCustomDropdown) {
+          const btnText = normalize(el.textContent || '');
+          const lower = btnText.toLowerCase();
+          alreadyFilled = (
+            lower !== '' &&
+            lower !== 'select' &&
+            lower !== 'select an option' &&
+            lower !== 'choose' &&
+            lower !== 'choose an option'
+          );
+          currentValue = btnText;
         } else if (tagName === 'select') {
           const sel = el as HTMLSelectElement;
           if (sel.selectedIndex >= 0 && sel.options[sel.selectedIndex]) {
@@ -143,7 +319,15 @@ export async function handleQuestions(page: Page): Promise<boolean> {
           }
         } else if (tagName === 'input' || tagName === 'textarea') {
           if (el instanceof HTMLInputElement && (el.type === 'radio' || el.type === 'checkbox')) {
-            alreadyFilled = el.checked;
+            if (el.type === 'radio') {
+              const parentGroup = el.closest('fieldset, [role="radiogroup"]');
+              const siblingChecked = parentGroup
+                ? parentGroup.querySelector('input[type="radio"]:checked') !== null
+                : (el.name ? document.querySelector(`input[type="radio"][name="${CSS.escape(el.name)}"]:checked`) !== null : false);
+              alreadyFilled = el.checked || siblingChecked;
+            } else {
+              alreadyFilled = el.checked;
+            }
             currentValue = el.checked ? 'checked' : '';
           } else {
             const input = el as HTMLInputElement | HTMLTextAreaElement;
@@ -174,9 +358,22 @@ export async function handleQuestions(page: Page): Promise<boolean> {
         const parentLabel = el.closest('label');
         if (parentLabel?.textContent) texts.push(parentLabel.textContent);
 
-        if (tagName === 'fieldset') {
+        if (isFieldsetOrGroup) {
           const legend = el.querySelector('legend');
           if (legend?.textContent) texts.push(legend.textContent);
+          const groupPrompts = Array.from(el.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, span'));
+          for (const item of groupPrompts) {
+            if (item.closest('label, [role="radio"], [data-test-radio-button]')) continue;
+            const t = normalize(item.textContent || '');
+            if (
+              t.length > 2 &&
+              !t.includes('characters') &&
+              !/^\d+\/\d+/.test(t) &&
+              !texts.some(existing => existing.includes(t))
+            ) {
+              texts.push(t);
+            }
+          }
         }
 
         // Ascend to the single question container; stop before containers with multiple inputs or dialog root
@@ -194,6 +391,13 @@ export async function handleQuestions(page: Page): Promise<boolean> {
           const controlsInside = curr.querySelectorAll('input:not([type="hidden"]), select, textarea');
           if (controlsInside.length > 1 && !isFieldsetOrGroup) {
             break;
+          }
+          if (isFieldsetOrGroup) {
+            const groupCount = curr.querySelectorAll('fieldset, [role="radiogroup"]').length;
+            const otherControls = curr.querySelectorAll('select, textarea, input[type="text"], input[type="tel"], input[type="number"], input[type="email"]').length;
+            if (groupCount > 1 || otherControls > 0) {
+              break;
+            }
           }
 
           const items = Array.from(curr.querySelectorAll<HTMLElement>('p, span, label, legend, h2, h3, h4'));
@@ -246,14 +450,22 @@ export async function handleQuestions(page: Page): Promise<boolean> {
 
         if (!hasError) {
           const container = el.closest(
-            '.fb-dash-form-element, .jobs-easy-apply-form-element, [data-test-form-element], .artdeco-text-input--error'
+            '.fb-dash-form-element, .jobs-easy-apply-form-element, [data-test-form-element], [componentkey*="easyApplyFieldFocus"], .artdeco-text-input--error'
           );
           if (container) {
             const errorFeedback = container.querySelector(
-              '.artdeco-inline-feedback--error, [data-test-form-element-error]'
+              '.artdeco-inline-feedback--error, [data-test-form-element-error], [role="alert"]'
             );
             if (errorFeedback && (errorFeedback.textContent || '').trim().length > 0) {
               hasError = true;
+            }
+            if (!hasError) {
+              const errMsg = Array.from(container.querySelectorAll('p, span, div')).find(node => {
+                if (node.querySelector('input, select, textarea, label')) return false;
+                const t = (node.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                return /^(?:invalid\b|please enter\b|this field is required|enter a\b|must be\b|select a valid)/.test(t);
+              });
+              if (errMsg) hasError = true;
             }
           }
         }
@@ -264,6 +476,8 @@ export async function handleQuestions(page: Page): Promise<boolean> {
           id: el.id || '',
           isCombobox: el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') === 'list',
           isFieldsetOrGroup,
+          isCustomDropdown,
+          isWrapperWithInnerControl,
           alreadyFilled,
           hasError,
           currentValue,
@@ -272,6 +486,10 @@ export async function handleQuestions(page: Page): Promise<boolean> {
           placeholder: inputEl.placeholder?.toLowerCase() || ''
         };
       }, field);
+
+      if (info.isWrapperWithInnerControl) {
+        continue;
+      }
 
       // Rule 1: Never overwrite or re-select pre-filled fields UNLESS they have an error!
       if (info.alreadyFilled && !info.hasError) {
@@ -282,51 +500,114 @@ export async function handleQuestions(page: Page): Promise<boolean> {
         continue;
       }
 
+      if (info.questionText.includes('follow ') && info.questionText.includes('stay up to date')) {
+        continue;
+      }
+
       // Rule 2: Match against answersConfig
-      const matchedConfig = answersConfig.find(c => new RegExp(c.pattern, 'i').test(info.questionText));
+      const isPreferredLocation =
+        /(?:which\s+location.*applying|preferred.*location|work\s+location|select.*location|choose.*location|location.*prefer|office\s+location|job\s+location)/i.test(info.questionText) &&
+        !/(?:authorized|eligible|legally|sponsorship|visa|require|able\s+to\s+work|willing\s+to\s+work|relocat)/i.test(info.questionText);
+      const isHowManyYears = /\bhow\s+many\s+years\b/i.test(info.questionText);
+      const matchedConfig = isHowManyYears
+        ? {
+            pattern: '\\bhow\\s+many\\s+years\\b',
+            numericValue: '2',
+            textValue: '2',
+            dropdownValue: '2',
+            preferredOptions: [
+              '2 years and 0 month',
+              '2 years and 0 months',
+              '2 years',
+              '2',
+              '2+',
+              '2-3',
+              '2-4',
+              '2 to 4',
+              '1-3',
+              '1 to 3'
+            ]
+          }
+        : answersConfig.find(c => new RegExp(c.pattern, 'i').test(info.questionText));
 
       if (matchedConfig) {
         if (!info.isFieldsetOrGroup) {
           if (info.tagName === 'select') {
-            const selectedVal = await page.evaluate((select, textToMatch, fallbackToMatch, preferredOptions) => {
+            const selectedVal = await page.evaluate((select, textToMatch, fallbackToMatch, preferredOptions, preferIndiaLocation) => {
               const opts = Array.from((select as HTMLSelectElement).options);
+              const isNegativeLocation = (raw: string): boolean => {
+                const t = raw.replace(/\s+/g, ' ').trim().toLowerCase();
+                if (!t || t === 'select an option' || t === 'select' || t === 'choose an option') return true;
+                return (
+                  t.includes('not willing') ||
+                  t.includes('unwilling') ||
+                  t.includes('not open') ||
+                  t.includes('unable to relocate') ||
+                  t.includes('cannot relocate') ||
+                  t.includes("can't relocate") ||
+                  t.includes('no relocation') ||
+                  t.includes('do not wish') ||
+                  t.includes("don't wish") ||
+                  t.includes('not interested') ||
+                  t.includes('none of the above') ||
+                  t === 'none' ||
+                  t === 'no' ||
+                  t.startsWith('no,') ||
+                  t.startsWith('no ') ||
+                  t.includes('prefer not') ||
+                  t.includes('decline')
+                );
+              };
+              const isIndiaLocation = (raw: string): boolean => {
+                const t = raw.replace(/\s+/g, ' ').trim().toLowerCase();
+                return (
+                  /\bindia\b/i.test(t) ||
+                  /,\s*in\b|\(in\)/i.test(t) ||
+                  /\b(pune|hyderabad|bengaluru|bangalore|mumbai|navi mumbai|thane|delhi|new delhi|ncr|gurgaon|gurugram|noida|greater noida|faridabad|ghaziabad|chennai|kolkata|ahmedabad|gandhinagar|kochi|ernakulam|thiruvananthapuram|trivandrum|jaipur|indore|chandigarh|mohali|panchkula|nagpur|coimbatore|mysore|mysuru|bhubaneswar|visakhapatnam|vizag|vadodara|surat|lucknow|kanpur|patna|bhopal|ludhiana|guwahati|maharashtra|karnataka|telangana|andhra pradesh|tamil nadu|haryana|uttar pradesh|kerala|gujarat|rajasthan|west bengal|madhya pradesh|odisha|punjab|pan india)\b/i.test(t)
+                );
+              };
+
               let match: HTMLOptionElement | undefined = undefined;
 
-              if (preferredOptions && preferredOptions.length > 0) {
-                for (const pref of preferredOptions) {
-                  match = opts.find(o => {
-                    const t = o.text.trim().toLowerCase();
-                    const v = o.value.trim().toLowerCase();
-                    const tgt = pref.trim().toLowerCase();
-                    if (t === tgt || v === tgt) return true;
-                    if (tgt.length > 3) return t.includes(tgt) || v.includes(tgt);
-                    return new RegExp('\\b' + tgt + '\\b').test(t) || new RegExp('\\b' + tgt + '\\b').test(v);
-                  });
-                  if (match) break;
+              if (preferIndiaLocation) {
+                const validOpts = opts.filter(o => {
+                  const t = o.text.trim().toLowerCase();
+                  const v = o.value.trim().toLowerCase();
+                  return !o.disabled && v !== '' && t !== 'select an option' && t !== 'select' && t !== 'choose an option';
+                });
+                const nonNegativeOpts = validOpts.filter(o => !isNegativeLocation(o.text));
+                // First preference: first item in list that is a location in India
+                match = nonNegativeOpts.find(o => isIndiaLocation(o.text)) || nonNegativeOpts[0] || validOpts[0];
+                return match ? match.value : null;
+              }
+
+              const findBestMatch = (targets: (string | undefined)[]): HTMLOptionElement | undefined => {
+                const cleanTargets = targets
+                  .filter((x): x is string => Boolean(x && x.trim()))
+                  .map(x => x.trim().toLowerCase());
+                for (const tgt of cleanTargets) {
+                  const escaped = tgt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                  const boundaryRe = new RegExp(`(?:^|[\\s(,/+_-])${escaped}(?=$|[\\s),/+_-])`, 'i');
+
+                  const exact = opts.find(o => o.text.trim().toLowerCase() === tgt || o.value.trim().toLowerCase() === tgt);
+                  if (exact) return exact;
+
+                  const boundary = opts.find(o => boundaryRe.test(o.text.trim().toLowerCase()) || boundaryRe.test(o.value.trim().toLowerCase()));
+                  if (boundary) return boundary;
+
+                  if (tgt.length > 3) {
+                    const partial = opts.find(o => o.text.trim().toLowerCase().includes(tgt) || o.value.trim().toLowerCase().includes(tgt));
+                    if (partial) return partial;
+                  }
                 }
-              }
+                return undefined;
+              };
 
-              if (!match) {
-                match = opts.find(o => {
-                  const t = o.text.trim().toLowerCase();
-                  const v = o.value.trim().toLowerCase();
-                  const tgt = textToMatch.trim().toLowerCase();
-                  if (t === tgt || v === tgt) return true;
-                  if (tgt.length > 3) return t.includes(tgt) || v.includes(tgt);
-                  return new RegExp('\\b' + tgt + '\\b').test(t) || new RegExp('\\b' + tgt + '\\b').test(v);
-                });
-              }
-
-              if (!match && fallbackToMatch) {
-                match = opts.find(o => {
-                  const t = o.text.trim().toLowerCase();
-                  const v = o.value.trim().toLowerCase();
-                  const tgt = fallbackToMatch.trim().toLowerCase();
-                  if (t === tgt || v === tgt) return true;
-                  if (tgt.length > 3) return t.includes(tgt) || v.includes(tgt);
-                  return new RegExp('\\b' + tgt + '\\b').test(t) || new RegExp('\\b' + tgt + '\\b').test(v);
-                });
-              }
+              match = findBestMatch([
+                ...(preferredOptions || []),
+                textToMatch,
+                fallbackToMatch,
+              ]);
 
               // Safe selection fallback: choose "Yes" or first option (never the last item / Zimbabwe)
               if (!match) {
@@ -338,7 +619,7 @@ export async function handleQuestions(page: Page): Promise<boolean> {
               }
 
               return match ? match.value : null;
-            }, field, matchedConfig.textValue, (matchedConfig as any).dropdownValue, (matchedConfig as any).preferredOptions);
+            }, field, matchedConfig.textValue, (matchedConfig as any).dropdownValue, (matchedConfig as any).preferredOptions, isPreferredLocation);
 
             if (selectedVal) {
               await page.evaluate((select, val) => {
@@ -374,9 +655,11 @@ export async function handleQuestions(page: Page): Promise<boolean> {
               }
             }
 
-            // Sanity check: Ensure questions asking for number of days or scale ratings do not send non-numeric values
+            // Sanity check: Ensure "how many years", number of days, or scale ratings do not send non-numeric values
             const qLower = info.questionText.toLowerCase();
-            if (qLower.includes('how many days') || (qLower.includes('days') && (qLower.includes('join') || qLower.includes('start') || qLower.includes('notice')))) {
+            if (/\bhow\s+many\s+years\b/i.test(qLower)) {
+              valToType = '2';
+            } else if (qLower.includes('how many days') || (qLower.includes('days') && (qLower.includes('join') || qLower.includes('start') || qLower.includes('notice')))) {
               if (!/^\d+$/.test(valToType)) {
                 valToType = '30';
               }
@@ -390,104 +673,121 @@ export async function handleQuestions(page: Page): Promise<boolean> {
               }
             }
 
-            // Set natively for React form state
-            await field.evaluate((el, val) => {
-              const input = el as HTMLInputElement | HTMLTextAreaElement;
-              input.focus();
-              const nativeSetter = Object.getOwnPropertyDescriptor(
-                input instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype,
-                'value'
-              )?.set;
-              if (nativeSetter) {
-                nativeSetter.call(input, val);
-              } else {
-                input.value = val;
-              }
-              input.dispatchEvent(new Event('input', { bubbles: true }));
-              input.dispatchEvent(new Event('change', { bubbles: true }));
-            }, valToType);
-
-            // Keyboard entry
-            await field.evaluate(el => (el as HTMLInputElement | HTMLTextAreaElement).select());
-            await field.press('Backspace');
-            await field.type(valToType);
-
-            // Check if this input is a combobox, typeahead, or location/city field
-            const isTypeaheadOrLocation = (
-              info.isCombobox ||
-              info.questionText.includes('location') ||
-              info.questionText.includes('city') ||
-              info.id.toLowerCase().includes('location') ||
-              info.id.toLowerCase().includes('city') ||
-              info.id.toLowerCase().includes('typeahead') ||
-              info.questionText.includes('state') ||
-              info.questionText.includes('country')
+            await fillTextInput(page, field, valToType, info);
+          } else if (info.isCustomDropdown) {
+            await selectCustomDropdownOption(
+              page,
+              field,
+              matchedConfig.textValue,
+              (matchedConfig as any).dropdownValue,
+              (matchedConfig as any).preferredOptions
             );
-
-            const dropdownOpened = await page.evaluate(() => {
-              const popups = document.querySelectorAll(
-                '[role="listbox"], [role="option"], .artdeco-typeahead__results-list, .artdeco-typeahead__result'
-              );
-              return Array.from(popups).some(el => (el as HTMLElement).offsetParent !== null);
-            });
-
-            if (isTypeaheadOrLocation || dropdownOpened) {
-              await handleTypeaheadSelection(page, field, valToType);
-            }
-
-            await field.evaluate(el => {
-              el.dispatchEvent(new Event('input', { bubbles: true }));
-              el.dispatchEvent(new Event('change', { bubbles: true }));
-              el.dispatchEvent(new Event('blur', { bubbles: true }));
-            });
-
-            await delay(WAIT_TIME_AUTO_APPLY);
           } else if (info.type === 'radio') {
-            await field.evaluate(el => {
+            const clickedRadio = await field.evaluate((el, textToMatch, fallbackToMatch, preferredOptions) => {
               const r = el as HTMLInputElement;
-              const label = r.closest('label') || document.querySelector(`label[for="${r.id}"]`);
+              const label = r.closest('label') || (r.id ? document.querySelector(`label[for="${r.id}"]`) : null);
+              const optText = (label?.textContent || r.value || '').trim().toLowerCase();
+              const targets = [
+                ...(preferredOptions || []),
+                textToMatch,
+                fallbackToMatch
+              ].filter(Boolean).map((s: string) => s.trim().toLowerCase());
+
+              const matchesOption = targets.some(tgt => {
+                if (optText === tgt) return true;
+                const escaped = tgt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                if (new RegExp('\\b' + escaped + '\\b', 'i').test(optText)) return true;
+                return tgt.length > 3 && optText.includes(tgt);
+              });
+
+              if (!matchesOption) return false;
               if (label) (label as HTMLElement).click();
               else r.click();
-            });
-            await delay(WAIT_TIME_AUTO_APPLY);
+              return true;
+            }, matchedConfig.textValue, (matchedConfig as any).dropdownValue, (matchedConfig as any).preferredOptions);
+            if (clickedRadio) await delay(WAIT_TIME_AUTO_APPLY);
+          } else if (info.type === 'checkbox') {
+            const ansLower = (matchedConfig.textValue || matchedConfig.preferredOptions?.[0] || '').trim().toLowerCase();
+            if (ansLower !== 'no' && ansLower !== 'false') {
+              const clickedCb = await field.evaluate(el => {
+                const cb = el as HTMLInputElement;
+                if (cb.checked) return false;
+                const label = cb.closest('label') || (cb.id ? document.querySelector(`label[for="${CSS.escape(cb.id)}"]`) : null);
+                if (label) (label as HTMLElement).click();
+                else cb.click();
+                return true;
+              });
+              if (clickedCb) await delay(WAIT_TIME_AUTO_APPLY);
+            }
           }
         } else {
           // Fieldset / radiogroup handling
-          const clicked = await page.evaluate((fs, textToMatch, fallbackToMatch, preferredOptions) => {
+          const clicked = await page.evaluate((fs, textToMatch, fallbackToMatch, preferredOptions, preferIndiaLocation) => {
             const radioLabels = Array.from(fs.querySelectorAll('label, [role="radio"], [data-test-radio-button]'));
             let targetLabel: HTMLElement | undefined = undefined;
 
-            if (preferredOptions && preferredOptions.length > 0) {
-              for (const pref of preferredOptions) {
-                targetLabel = radioLabels.find(l => {
-                  const t = (l.textContent || '').trim().toLowerCase();
-                  const tgt = pref.trim().toLowerCase();
-                  if (t === tgt) return true;
-                  if (tgt.length > 3) return t.includes(tgt);
-                  return new RegExp('\\b' + tgt + '\\b').test(t);
-                }) as HTMLElement | undefined;
+            const isNegativeLocation = (raw: string): boolean => {
+              const t = raw.replace(/\s+/g, ' ').trim().toLowerCase();
+              if (!t) return true;
+              return (
+                t.includes('not willing') ||
+                t.includes('unwilling') ||
+                t.includes('not open') ||
+                t.includes('unable to relocate') ||
+                t.includes('cannot relocate') ||
+                t.includes("can't relocate") ||
+                t.includes('no relocation') ||
+                t.includes('do not wish') ||
+                t.includes("don't wish") ||
+                t.includes('not interested') ||
+                t.includes('none of the above') ||
+                t === 'none' ||
+                t === 'no' ||
+                t.startsWith('no,') ||
+                t.startsWith('no ') ||
+                t.includes('prefer not') ||
+                t.includes('decline')
+              );
+            };
+            const isIndiaLocation = (raw: string): boolean => {
+              const t = raw.replace(/\s+/g, ' ').trim().toLowerCase();
+              return (
+                /\bindia\b/i.test(t) ||
+                /,\s*in\b|\(in\)/i.test(t) ||
+                /\b(pune|hyderabad|bengaluru|bangalore|mumbai|navi mumbai|thane|delhi|new delhi|ncr|gurgaon|gurugram|noida|greater noida|faridabad|ghaziabad|chennai|kolkata|ahmedabad|gandhinagar|kochi|ernakulam|thiruvananthapuram|trivandrum|jaipur|indore|chandigarh|mohali|panchkula|nagpur|coimbatore|mysore|mysuru|bhubaneswar|visakhapatnam|vizag|vadodara|surat|lucknow|kanpur|patna|bhopal|ludhiana|guwahati|maharashtra|karnataka|telangana|andhra pradesh|tamil nadu|haryana|uttar pradesh|kerala|gujarat|rajasthan|west bengal|madhya pradesh|odisha|punjab|pan india)\b/i.test(t)
+              );
+            };
+
+            if (preferIndiaLocation && radioLabels.length > 0) {
+              const nonNegativeLabels = radioLabels.filter(l => !isNegativeLocation(l.textContent || ''));
+              // First preference: first item in list that is a location in India
+              targetLabel = (nonNegativeLabels.find(l => isIndiaLocation(l.textContent || '')) || nonNegativeLabels[0] || radioLabels[0]) as HTMLElement | undefined;
+            }
+
+            if (!targetLabel && !preferIndiaLocation) {
+              const cleanTargets = [
+                ...(preferredOptions || []),
+                textToMatch,
+                fallbackToMatch,
+              ]
+                .filter((x): x is string => Boolean(x && x.trim()))
+                .map(x => x.trim().toLowerCase());
+
+              for (const tgt of cleanTargets) {
+                const escaped = tgt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const boundaryRe = new RegExp(`(?:^|[\\s(,/+_-])${escaped}(?=$|[\\s),/+_-])`, 'i');
+
+                targetLabel = radioLabels.find(l => (l.textContent || '').trim().toLowerCase() === tgt) as HTMLElement | undefined;
                 if (targetLabel) break;
+
+                targetLabel = radioLabels.find(l => boundaryRe.test((l.textContent || '').trim().toLowerCase())) as HTMLElement | undefined;
+                if (targetLabel) break;
+
+                if (tgt.length > 3) {
+                  targetLabel = radioLabels.find(l => (l.textContent || '').trim().toLowerCase().includes(tgt)) as HTMLElement | undefined;
+                  if (targetLabel) break;
+                }
               }
-            }
-
-            if (!targetLabel) {
-              targetLabel = radioLabels.find(l => {
-                const t = (l.textContent || '').trim().toLowerCase();
-                const tgt = textToMatch.trim().toLowerCase();
-                if (t === tgt) return true;
-                if (tgt.length > 3) return t.includes(tgt);
-                return new RegExp('\\b' + tgt + '\\b').test(t);
-              }) as HTMLElement | undefined;
-            }
-
-            if (!targetLabel && fallbackToMatch) {
-              targetLabel = radioLabels.find(l => {
-                const t = (l.textContent || '').trim().toLowerCase();
-                const tgt = fallbackToMatch.trim().toLowerCase();
-                if (t === tgt) return true;
-                if (tgt.length > 3) return t.includes(tgt);
-                return new RegExp('\\b' + tgt + '\\b').test(t);
-              }) as HTMLElement | undefined;
             }
 
             if (!targetLabel && radioLabels.length > 0) {
@@ -507,6 +807,9 @@ export async function handleQuestions(page: Page): Promise<boolean> {
               if (input && (input as HTMLInputElement).checked) {
                 return false;
               }
+              if (targetLabel.getAttribute('aria-checked') === 'true') {
+                return false;
+              }
               targetLabel.click();
               if (input && !(input as HTMLInputElement).checked) {
                 input.click();
@@ -514,7 +817,7 @@ export async function handleQuestions(page: Page): Promise<boolean> {
               return true;
             }
             return false;
-          }, field, matchedConfig.textValue, (matchedConfig as any).dropdownValue, (matchedConfig as any).preferredOptions);
+          }, field, matchedConfig.textValue, (matchedConfig as any).dropdownValue, (matchedConfig as any).preferredOptions, isPreferredLocation);
 
           if (clicked) await delay(WAIT_TIME_AUTO_APPLY);
         }
@@ -548,6 +851,18 @@ export async function handleQuestions(page: Page): Promise<boolean> {
             }
           }, field);
           await delay(WAIT_TIME_AUTO_APPLY);
+        } else if (info.isCustomDropdown) {
+          await selectCustomDropdownOption(page, field, 'Yes');
+        } else if (info.type === 'checkbox') {
+          const clickedCb = await field.evaluate(el => {
+            const cb = el as HTMLInputElement;
+            if (cb.checked) return false;
+            const label = cb.closest('label') || (cb.id ? document.querySelector(`label[for="${CSS.escape(cb.id)}"]`) : null);
+            if (label) (label as HTMLElement).click();
+            else cb.click();
+            return true;
+          });
+          if (clickedCb) await delay(WAIT_TIME_AUTO_APPLY);
         } else if (['text', 'tel', 'number', 'email', 'url', 'date', ''].includes(info.type) || info.tagName === 'textarea') {
           let fallbackVal = 'NA';
           const q = info.questionText;
@@ -559,42 +874,21 @@ export async function handleQuestions(page: Page): Promise<boolean> {
           else if (q.includes('experience') || q.includes('years')) fallbackVal = '2';
           else if (q.includes('linkedin')) fallbackVal = 'https://www.linkedin.com/in/dhiraj-karangale-464ab91bb';
           else if (q.includes('portfolio') || q.includes('url') || q.includes('website')) fallbackVal = 'https://dhirajkarangale.vercel.app';
+          else if (q.includes('postal') || q.includes('zip') || q.includes('pin code') || q.includes('pincode')) fallbackVal = '411057';
+          else if ((q.includes('address') && !q.includes('email')) || q.includes('street')) fallbackVal = 'Hinjewadi phase 1';
+          else if (q.includes('state') && !q.includes('united states')) fallbackVal = 'Maharashtra';
           else if (q.includes('city') || q.includes('location')) fallbackVal = 'Pune';
           else if (info.type === 'number' || info.type === 'tel') fallbackVal = '1';
 
-          await field.evaluate((el, val) => {
-            const input = el as HTMLInputElement | HTMLTextAreaElement;
-            const nativeSetter = Object.getOwnPropertyDescriptor(
-              input instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype,
-              'value'
-            )?.set;
-            if (nativeSetter) nativeSetter.call(input, val);
-            else input.value = val;
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-          }, fallbackVal);
-
-          await field.evaluate(el => (el as HTMLInputElement | HTMLTextAreaElement).select());
-          await field.press('Backspace');
-          await field.type(fallbackVal);
-
-          if (q.includes('city') || q.includes('location') || info.isCombobox) {
-            await handleTypeaheadSelection(page, field, fallbackVal);
-          }
-
-          await field.evaluate(el => {
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-            el.dispatchEvent(new Event('blur', { bubbles: true }));
-          });
-          await delay(WAIT_TIME_AUTO_APPLY);
+          await fillTextInput(page, field, fallbackVal, info);
         }
       }
     }
 
-    // 4. Final verification: ensure no required text input remains empty
+    // 4. Final verification: ensure no required text input remains empty inside the modal
     const stillEmpty = await page.evaluate(() => {
-      const inputs = Array.from(document.querySelectorAll('input[type="text"][required], input[type="text"][aria-required="true"]'));
+      const root = document.querySelector('.jobs-easy-apply-modal, [role="dialog"], dialog[open]') || document;
+      const inputs = Array.from(root.querySelectorAll('input[type="text"][required], input[type="text"][aria-required="true"]'));
       return inputs.some(input => !(input as HTMLInputElement).value?.trim());
     });
 

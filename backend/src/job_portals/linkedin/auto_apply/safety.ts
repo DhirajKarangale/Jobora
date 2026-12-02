@@ -4,30 +4,74 @@ import { WAIT_TIME_AUTO_APPLY } from "../../../utils/constants.ts";
 import { trackAndClosePopups } from "../../../utils/popupManager.ts";
 
 /**
- * Checks if the "Job search safety reminder" modal is currently open.
+ * Checks if the "Job search safety reminder" modal (including its loading shell) is currently open.
  */
 export async function isSafetyReminderModal(page: Page): Promise<boolean> {
   try {
     return await page.evaluate(() => {
       const normalize = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
-      const allText = (document.body.innerText || '').toLowerCase();
+      const isVisible = (el: Element) => {
+        const h = el as HTMLElement;
+        return h.offsetParent !== null || h.offsetWidth > 0 || h.offsetHeight > 0 || h.getClientRects().length > 0;
+      };
 
-      const hasTitle = (
-        allText.includes('job search safety reminder') ||
-        allText.includes('preapplysafetytipsmodal') ||
-        document.querySelector('[data-sdui-screen*="PreApplySafetyTipsModal"]') !== null ||
-        document.querySelector('dialog[open]') !== null
-      );
+      const sduiModal = document.querySelector('[data-sdui-screen*="PreApplySafetyTipsModal"]');
+      if (sduiModal && isVisible(sduiModal)) return true;
 
-      const hasContinueBtn = Array.from(document.querySelectorAll('a, button')).some(el => {
-        const t = normalize(el.textContent || '');
-        return t === 'continue applying' || t === 'continue apply' || t.includes('continue applying');
-      });
+      const dialogs = Array.from(document.querySelectorAll('dialog[open], [role="dialog"]')).filter(isVisible);
+      for (const dialog of dialogs) {
+        const text = normalize(((dialog as HTMLElement).innerText ?? dialog.textContent) || '');
+        if (text.includes('job search safety reminder') || text.includes('preapplysafetytipsmodal')) {
+          return true;
+        }
+        const hasContinueBtn = Array.from(dialog.querySelectorAll('a, button, [role="button"]')).some(el => {
+          if (!isVisible(el)) return false;
+          const t = normalize(el.textContent || '');
+          const aria = normalize(el.getAttribute('aria-label') || '');
+          return t === 'continue applying' || t === 'continue apply' || t.includes('continue applying') || aria.includes('continue applying');
+        });
+        if (hasContinueBtn) return true;
+      }
 
-      return hasTitle && hasContinueBtn;
+      return false;
     });
   } catch {
     return false;
+  }
+}
+
+/**
+ * Waits after clicking "Continue applying" for either navigation/transition to complete
+ * and the Easy Apply modal to mount (or the safety modal to close).
+ */
+async function waitAfterSafetyContinue(page: Page, timeoutMs: number = 8000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (page.isClosed()) return;
+    try {
+      const ready = await page.evaluate(() => {
+        const normalize = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+        const dialogs = Array.from(document.querySelectorAll('.jobs-easy-apply-modal, [role="dialog"], dialog[open]'));
+        for (const d of dialogs) {
+          const text = normalize(d.textContent || '');
+          if (text.includes('job search safety reminder') || text.includes('continue applying')) {
+            return false;
+          }
+          const hasFormOrProceed =
+            d.querySelector('input, select, textarea, fieldset') !== null ||
+            Array.from(d.querySelectorAll('button, a')).some(b => {
+              const bt = normalize(b.textContent || '');
+              return bt === 'next' || bt === 'review' || bt === 'submit application' || bt === 'continue to next step' || bt === 'review your application';
+            });
+          if (hasFormOrProceed) return true;
+        }
+        return false;
+      });
+      if (ready) return;
+    } catch {
+      // Navigation or context swap in progress; retry until timeout
+    }
+    await delay(300);
   }
 }
 
@@ -40,40 +84,73 @@ export async function handleSafetyReminderModal(page: Page): Promise<boolean> {
     const isPresent = await isSafetyReminderModal(page);
     if (!isPresent) return false;
 
-    console.log("[LinkedIn AutoApply] Detected 'Job search safety reminder' modal. Clicking 'Continue applying'...");
+    console.log("[LinkedIn AutoApply] Detected 'Job search safety reminder' modal. Waiting for 'Continue applying'...");
+
+    // Wait up to 5s for the "Continue applying" button/link to finish hydrating inside the modal
+    let continueEl: import('puppeteer-core').ElementHandle<HTMLElement> | null = null;
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const continueHandle = await page.evaluateHandle(() => {
+        const normalize = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+        const isVisible = (el: Element) => {
+          const h = el as HTMLElement;
+          return h.offsetParent !== null || h.offsetWidth > 0 || h.offsetHeight > 0 || h.getClientRects().length > 0;
+        };
+
+        const dialogs = Array.from(document.querySelectorAll('dialog[open], [role="dialog"], [data-sdui-screen*="PreApplySafetyTipsModal"]')).filter(isVisible);
+        const scopes = dialogs.length > 0 ? dialogs : [document];
+        for (const scope of scopes) {
+          const candidates = Array.from(scope.querySelectorAll<HTMLElement>('a, button, [role="button"]'));
+          const found = candidates.find(el => {
+            if (!isVisible(el) || el.getAttribute('aria-disabled') === 'true') return false;
+            const text = normalize(el.textContent || '');
+            const ariaLabel = normalize(el.getAttribute('aria-label') || '');
+            return (
+              text === 'continue applying' ||
+              text === 'continue apply' ||
+              text.includes('continue applying') ||
+              ariaLabel.includes('continue applying')
+            );
+          });
+          if (found) return found;
+        }
+        return null;
+      });
+      continueEl = continueHandle.asElement() as import('puppeteer-core').ElementHandle<HTMLElement> | null;
+      if (continueEl) break;
+      await delay(250);
+    }
+
+    if (!continueEl) return false;
 
     const popupRes = await trackAndClosePopups(page.browser(), page, async () => {
-      await page.evaluate(() => {
-        const normalize = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+      const href = await continueEl.evaluate(el => el.getAttribute('href') || '');
+      const isExternalHref = href.includes('/safety/go/') || (href.startsWith('http') && !href.includes('linkedin.com'));
 
-        const candidates = Array.from(document.querySelectorAll<HTMLElement>('a, button, [role="button"]'));
-        const continueBtn = candidates.find(el => {
-          const text = normalize(el.textContent || '');
-          const ariaLabel = normalize(el.getAttribute('aria-label') || '');
-          return (
-            text === 'continue applying' ||
-            text === 'continue apply' ||
-            text.includes('continue applying') ||
-            ariaLabel.includes('continue applying')
-          );
-        });
-
-        if (continueBtn) {
-          if (continueBtn.tagName.toLowerCase() === 'a') {
-            continueBtn.removeAttribute('target');
-          }
-          continueBtn.scrollIntoView({ behavior: 'instant', block: 'center' });
-          continueBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-          continueBtn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
-          continueBtn.click();
+      await continueEl.evaluate((el, keepSameTab) => {
+        if (keepSameTab && el.tagName.toLowerCase() === 'a') {
+          el.removeAttribute('target');
         }
-      });
+        el.scrollIntoView({ behavior: 'instant', block: 'center' });
+      }, !isExternalHref);
+
+      try {
+        await continueEl.click();
+      } catch {
+        await continueEl.evaluate(el => {
+          el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+          el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+          el.click();
+        });
+      }
     });
 
     if (popupRes.openedNewTab) {
       console.log(`[LinkedIn AutoApply] Safety reminder opened external site. Closed external tab: ${popupRes.finalUrl || 'new tab'}`);
+      return true;
     }
 
+    await waitAfterSafetyContinue(page);
     await delay(WAIT_TIME_AUTO_APPLY);
     return true;
   } catch (error) {

@@ -13,7 +13,8 @@ export async function handleResume(page: Page, targetResumeName: string = "Dhira
     }
 
     const genericShowMore = await page.evaluateHandle(() => {
-      const btns = Array.from(document.querySelectorAll('button'));
+      const root = document.querySelector('.jobs-easy-apply-modal, [role="dialog"], dialog[open]') || document;
+      const btns = Array.from(root.querySelectorAll('button'));
       return btns.find(b => b.textContent?.toLowerCase().includes('show more resumes')) || null;
     });
     const genericShowMoreEl = genericShowMore.asElement() as import('puppeteer-core').ElementHandle<Element> | null;
@@ -25,11 +26,12 @@ export async function handleResume(page: Page, targetResumeName: string = "Dhira
   }
 
   const isSelected = await page.evaluate((targetName) => {
+    const root = document.querySelector('.jobs-easy-apply-modal, [role="dialog"], dialog[open]') || document;
     const target = targetName.toLowerCase();
     const targetNoExt = target.replace(/\.pdf$/, '').replace(/\.docx$/, '');
 
     // Old UI approach
-    const containers = Array.from(document.querySelectorAll('.jobs-document-upload-redesign-card__container'));
+    const containers = Array.from(root.querySelectorAll('.jobs-document-upload-redesign-card__container'));
     for (const container of containers) {
       const fileNameEl = container.querySelector('.jobs-document-upload-redesign-card__file-name');
       if (fileNameEl) {
@@ -48,8 +50,49 @@ export async function handleResume(page: Page, targetResumeName: string = "Dhira
       }
     }
 
+    // SDUI native <input type="radio"> approach (e.g. aria-label="DhirajKarangale.pdf")
+    const inputRadios = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
+    const getRadioCandidateTexts = (radio: HTMLInputElement): string[] => {
+      const texts: string[] = [];
+      const aria = (radio.getAttribute('aria-label') || '').trim().toLowerCase();
+      if (aria) texts.push(aria);
+      if (radio.id) {
+        const labelFor = document.querySelector(`label[for="${radio.id}"]`);
+        const lblText = (labelFor?.textContent || '').trim().toLowerCase();
+        if (lblText) texts.push(lblText);
+      }
+      const parentLabel = radio.closest('label');
+      const parentLblText = (parentLabel?.textContent || '').trim().toLowerCase();
+      if (parentLblText) texts.push(parentLblText);
+      return texts;
+    };
+
+    const clickInputRadio = (radio: HTMLInputElement): boolean => {
+      if (radio.checked) return true;
+      const label = (radio.id ? document.querySelector(`label[for="${radio.id}"]`) : null) || radio.closest('label');
+      if (label) (label as HTMLElement).click();
+      if (!radio.checked) radio.click();
+      return radio.checked;
+    };
+
+    // First pass: exact match on native <input type="radio">
+    for (const radio of inputRadios) {
+      const texts = getRadioCandidateTexts(radio);
+      if (texts.some(t => t === target || t === targetNoExt)) {
+        return clickInputRadio(radio);
+      }
+    }
+
+    // Second pass: partial match on native <input type="radio">
+    for (const radio of inputRadios) {
+      const texts = getRadioCandidateTexts(radio);
+      if (texts.some(t => t.includes(target) || t.includes(targetNoExt))) {
+        return clickInputRadio(radio);
+      }
+    }
+
     // New UI approach using div[role="radio"]
-    const radios = Array.from(document.querySelectorAll('div[role="radio"]'));
+    const radios = Array.from(root.querySelectorAll('div[role="radio"]'));
     
     // First pass: look for an exact match to avoid matching "DhirajKarangale_Java.pdf" when looking for "DhirajKarangale.pdf"
     for (const radio of radios) {
