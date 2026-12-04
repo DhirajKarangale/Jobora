@@ -250,7 +250,7 @@ export async function handleQuestions(page: Page): Promise<boolean> {
     }).catch(() => {});
 
     const dialog = await page.$('.jobs-easy-apply-modal, [role="dialog"], dialog[open]');
-    const fieldSelector = 'fieldset, [role="radiogroup"], [data-testid*="radio-group"], select, textarea, input:not([type="hidden"]), button[role="combobox"], div[role="combobox"], button[aria-haspopup="listbox"]';
+    const fieldSelector = 'fieldset, [role="radiogroup"], [data-testid*="radio-group"], select, textarea, input:not([type="hidden"]), button[role="combobox"], div[role="combobox"], button[aria-haspopup="listbox"], div[aria-haspopup="listbox"], [role="button"][aria-haspopup="listbox"]';
     const formFields = dialog ? await dialog.$$(fieldSelector) : await page.$$(fieldSelector);
 
     for (const field of formFields) {
@@ -351,7 +351,7 @@ export async function handleQuestions(page: Page): Promise<boolean> {
         }
 
         if (el.id) {
-          const labelFor = document.querySelector(`label[for="${el.id}"]`);
+          const labelFor = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
           if (labelFor?.textContent) texts.push(labelFor.textContent);
         }
 
@@ -388,8 +388,14 @@ export async function handleQuestions(page: Page): Promise<boolean> {
           );
           if (isStopBoundary) break;
 
-          const controlsInside = curr.querySelectorAll('input:not([type="hidden"]), select, textarea');
-          if (controlsInside.length > 1 && !isFieldsetOrGroup) {
+          const controlsInside = Array.from(curr.querySelectorAll('input:not([type="hidden"]), select, textarea'));
+          const selfRadio = el as HTMLInputElement;
+          const allSameRadioGroup =
+            controlsInside.length > 1 &&
+            selfRadio.type === 'radio' &&
+            Boolean(selfRadio.name) &&
+            controlsInside.every(c => c instanceof HTMLInputElement && c.type === 'radio' && c.name === selfRadio.name);
+          if (controlsInside.length > 1 && !isFieldsetOrGroup && !allSameRadioGroup) {
             break;
           }
           if (isFieldsetOrGroup) {
@@ -507,11 +513,11 @@ export async function handleQuestions(page: Page): Promise<boolean> {
       // Rule 2: Match against answersConfig
       const isPreferredLocation =
         /(?:which\s+location.*applying|preferred.*location|work\s+location|select.*location|choose.*location|location.*prefer|office\s+location|job\s+location)/i.test(info.questionText) &&
-        !/(?:authorized|eligible|legally|sponsorship|visa|require|able\s+to\s+work|willing\s+to\s+work|relocat)/i.test(info.questionText);
-      const isHowManyYears = /\bhow\s+many\s+years\b/i.test(info.questionText);
+        !/(?:authorized|eligible|legally|sponsorship|visa|require|able\s+to\s+work|willing\s+to\s+work|relocat|comfortable|open\s+to|commut|work\s+from|ok\s+with)/i.test(info.questionText);
+      const isHowManyYears = /\bhow\s+many\s+(?:years?|yrs?)(?:\s*\(s\))?\b/i.test(info.questionText);
       const matchedConfig = isHowManyYears
         ? {
-            pattern: '\\bhow\\s+many\\s+years\\b',
+            pattern: '\\bhow\\s+many\\s+(?:years?|yrs?)(?:\\s*\\(s\\))?\\b',
             numericValue: '2',
             textValue: '2',
             dropdownValue: '2',
@@ -642,8 +648,8 @@ export async function handleQuestions(page: Page): Promise<boolean> {
                 : (matchedConfig.textValue || matchedConfig.numericValue)
             );
 
-            // Special date formatting for Last Working Day (3 Feb 2027)
-            if (matchedConfig.pattern.includes('last\\s+working') || matchedConfig.pattern.includes('lwd') || info.questionText.includes('last working') || info.questionText.includes('lwd')) {
+            // Special date formatting for Last Working Day or date-type start inputs
+            if (matchedConfig.textValue === '03/02/2027' || /\blast\s+working\b|\blwd\b/i.test(info.questionText)) {
               if (info.type === 'date' || info.placeholder.includes('yyyy') || info.id.toLowerCase().includes('date')) {
                 valToType = '2027-02-03';
               } else if (info.placeholder.includes('mm/dd') || info.placeholder.includes('mm-dd')) {
@@ -653,21 +659,56 @@ export async function handleQuestions(page: Page): Promise<boolean> {
               } else {
                 valToType = '03/02/2027';
               }
+            } else if (
+              matchedConfig.textValue === 'DYNAMIC_DATE_30_DAYS' ||
+              (matchedConfig.textValue === '30 days' && (info.type === 'date' || info.placeholder.includes('yyyy') || info.placeholder.includes('mm/dd') || info.placeholder.includes('dd/mm')))
+            ) {
+              const targetDate = new Date();
+              targetDate.setDate(targetDate.getDate() + 30);
+              const mm = String(targetDate.getMonth() + 1).padStart(2, '0');
+              const dd = String(targetDate.getDate()).padStart(2, '0');
+              const yyyy = targetDate.getFullYear();
+              if (info.type === 'date' || info.placeholder.includes('yyyy')) {
+                valToType = `${yyyy}-${mm}-${dd}`;
+              } else if (info.placeholder.includes('dd/mm') || info.placeholder.includes('dd-mm')) {
+                valToType = `${dd}/${mm}/${yyyy}`;
+              } else {
+                valToType = `${mm}/${dd}/${yyyy}`;
+              }
             }
 
-            // Sanity check: Ensure "how many years", number of days, or scale ratings do not send non-numeric values
+            // Sanity check: Ensure "how many years", months, number of days, or scale ratings do not send non-numeric values
             const qLower = info.questionText.toLowerCase();
-            if (/\bhow\s+many\s+years\b/i.test(qLower)) {
+            if (/\bhow\s+many\s+(?:years?|yrs?)(?:\s*\(s\))?\b/i.test(qLower)) {
               valToType = '2';
-            } else if (qLower.includes('how many days') || (qLower.includes('days') && (qLower.includes('join') || qLower.includes('start') || qLower.includes('notice')))) {
+            } else if (/\bhow\s+many\s+months\b/i.test(qLower)) {
+              if (!/^\d+$/.test(valToType)) {
+                valToType = qLower.includes('additional') ? '1' : '24';
+              }
+            } else if (matchedConfig.textValue === '30 days') {
+              const expectsIntegerDays =
+                info.type === 'number' ||
+                info.id.toLowerCase().includes('numeric') ||
+                (info.hasError && info.currentValue.toLowerCase().includes('30 days')) ||
+                /\b(?:how\s+many\s+days|number\s+of\s+days|no\.?\s*of\s+days|\bin\s+days\b|\(\s*days\s*\)|days\s+remaining|example:\s*\d+)\b/i.test(qLower);
+              if (expectsIntegerDays) {
+                valToType = '30';
+              }
+            } else if (
+              !qLower.includes('a week') &&
+              !qLower.includes('per week') &&
+              !/\b(?:im(?:me|mi|e|m)?d(?:i|e)?at(?:e|ely)?|urgent(?:ly)?|joiner|\basap\b)\b/i.test(qLower) &&
+              !/^(?:can|are|will|would)\s+you\b/i.test(qLower) &&
+              (qLower.includes('how many days') || (qLower.includes('days') && (qLower.includes('join') || qLower.includes('start') || qLower.includes('notice'))))
+            ) {
               if (!/^\d+$/.test(valToType)) {
                 valToType = '30';
               }
-            } else if (qLower.includes('scale of 1-10') || qLower.includes('scale of 1–10') || qLower.includes('scale of 1 to 10') || qLower.includes('1-10') || qLower.includes('1–10') || qLower.includes('1 to 10')) {
+            } else if (/\bscale\s+(?:of\s+)?1\s*(?:[-–—]|to)\s*10\b|\b1\s*(?:[-–—]|to)\s*10\b/i.test(qLower)) {
               if (!/^\d+$/.test(valToType)) {
                 valToType = '8';
               }
-            } else if (qLower.includes('scale of 1-5') || qLower.includes('scale of 1–5') || qLower.includes('scale of 1 to 5') || qLower.includes('1-5') || qLower.includes('1–5') || qLower.includes('1 to 5')) {
+            } else if (/\bscale\s+(?:of\s+)?1\s*(?:[-–—]|to)\s*5\b|\b1\s*(?:[-–—]|to)\s*5\b/i.test(qLower)) {
               if (!/^\d+$/.test(valToType)) {
                 valToType = '4';
               }
@@ -683,10 +724,10 @@ export async function handleQuestions(page: Page): Promise<boolean> {
               (matchedConfig as any).preferredOptions
             );
           } else if (info.type === 'radio') {
-            const clickedRadio = await field.evaluate((el, textToMatch, fallbackToMatch, preferredOptions) => {
+              const clickedRadio = await field.evaluate((el, textToMatch, fallbackToMatch, preferredOptions) => {
               const r = el as HTMLInputElement;
-              const label = r.closest('label') || (r.id ? document.querySelector(`label[for="${r.id}"]`) : null);
-              const optText = (label?.textContent || r.value || '').trim().toLowerCase();
+              const label = r.closest('label') || (r.id ? document.querySelector(`label[for="${CSS.escape(r.id)}"]`) : null);
+              const optText = (label?.textContent || r.value || '').replace(/\s+/g, ' ').trim().toLowerCase();
               const targets = [
                 ...(preferredOptions || []),
                 textToMatch,
@@ -777,14 +818,14 @@ export async function handleQuestions(page: Page): Promise<boolean> {
                 const escaped = tgt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
                 const boundaryRe = new RegExp(`(?:^|[\\s(,/+_-])${escaped}(?=$|[\\s),/+_-])`, 'i');
 
-                targetLabel = radioLabels.find(l => (l.textContent || '').trim().toLowerCase() === tgt) as HTMLElement | undefined;
+                targetLabel = radioLabels.find(l => (l.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase() === tgt) as HTMLElement | undefined;
                 if (targetLabel) break;
 
-                targetLabel = radioLabels.find(l => boundaryRe.test((l.textContent || '').trim().toLowerCase())) as HTMLElement | undefined;
+                targetLabel = radioLabels.find(l => boundaryRe.test((l.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase())) as HTMLElement | undefined;
                 if (targetLabel) break;
 
                 if (tgt.length > 3) {
-                  targetLabel = radioLabels.find(l => (l.textContent || '').trim().toLowerCase().includes(tgt)) as HTMLElement | undefined;
+                  targetLabel = radioLabels.find(l => (l.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase().includes(tgt)) as HTMLElement | undefined;
                   if (targetLabel) break;
                 }
               }
@@ -867,10 +908,15 @@ export async function handleQuestions(page: Page): Promise<boolean> {
           let fallbackVal = 'NA';
           const q = info.questionText;
           if (q.includes('last working') || q.includes('lwd')) fallbackVal = '03/02/2027';
-          else if (q.includes('notice') || q.includes('days') || q.includes('join')) fallbackVal = '30';
-          else if (q.includes('scale of 1-10') || q.includes('scale of 1–10') || q.includes('scale of 1 to 10') || q.includes('1-10') || q.includes('1–10') || q.includes('rate') || q.includes('rating')) fallbackVal = '8';
-          else if (q.includes('scale of 1-5') || q.includes('scale of 1–5') || q.includes('scale of 1 to 5') || q.includes('1-5') || q.includes('1–5')) fallbackVal = '4';
+          else if (/\b(?:im(?:me|mi|e|m)?d(?:i|e)?at(?:e|ely)?|urgent(?:ly)?|joiner|\basap\b)\b/i.test(q)) fallbackVal = 'Yes';
+          else if (q.includes('serving') && q.includes('notice') && !q.includes('days')) fallbackVal = 'Yes';
+          else if (!q.includes('a week') && !q.includes('per week') && !/^(?:can|are|will|would)\s+you\b/i.test(q) && /\b(?:how\s+many\s+days|number\s+of\s+days|no\.?\s*of\s+days|\bin\s+days\b)\b/i.test(q)) fallbackVal = '30';
+          else if (!q.includes('a week') && !q.includes('per week') && !/^(?:can|are|will|would)\s+you\b/i.test(q) && (q.includes('notice') || q.includes('join') || q.includes('availab') || q.includes('avaialb') || q.includes('earliest'))) fallbackVal = '30 days';
+          else if (/^(?:can|are|will|would)\s+you\b.*?\bjoin\b/i.test(q)) fallbackVal = 'Yes';
+          else if (/\b1\s*(?:[-–—]|to)\s*10\b/i.test(q) || q.includes('rate') || q.includes('rating')) fallbackVal = '8';
+          else if (/\b1\s*(?:[-–—]|to)\s*5\b/i.test(q)) fallbackVal = '4';
           else if (q.includes('ctc') || q.includes('salary') || q.includes('compensation') || q.includes('inr')) fallbackVal = '1048000';
+          else if (q.includes('months')) fallbackVal = '24';
           else if (q.includes('experience') || q.includes('years')) fallbackVal = '2';
           else if (q.includes('linkedin')) fallbackVal = 'https://www.linkedin.com/in/dhiraj-karangale-464ab91bb';
           else if (q.includes('portfolio') || q.includes('url') || q.includes('website')) fallbackVal = 'https://dhirajkarangale.vercel.app';

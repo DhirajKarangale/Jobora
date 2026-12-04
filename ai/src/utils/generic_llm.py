@@ -1,16 +1,68 @@
+import json
+import logging
 import os
 import sys
-import logging
+from typing import Any, Optional
+
 from dotenv import load_dotenv
 
-# Load environment variables from .env in the ai/ directory
-env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
-load_dotenv(env_path)
+# Ensure ai/src is importable when running generic_llm.py directly as a script.
+_SRC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+from utils.parser import clean_text, extract_json
+
+# Load environment variables from .env in the ai/ directory
+_ENV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
+load_dotenv(_ENV_PATH)
+
+_LLMS_JSON_PATH = os.path.join(os.path.dirname(__file__), "LLMs.json")
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
-def _parse_keys(env_var_name: str) -> list:
+_DEFAULT_HF_MODELS = ["qwen2_5", "llama3_3_70b", "deepseek_v3", "llama3"]
+_PERMANENT_KEY_ERROR_MARKERS = (
+    "401 unauthorized",
+    "402 payment required",
+    "error code: 401",
+    "error code: 402",
+    "invalid_api_key",
+    "invalid api key",
+    "api_key_invalid",
+    "api key not valid",
+    "payment required",
+    "purchase pre-paid credits",
+    "pre-paid credits",
+    "depleted",
+)
+_HF_MODEL_ERROR_MARKERS = (
+    "not supported by any provider",
+    "model_not_found",
+    "does not exist",
+    "is not a chat model",
+    "404 not found",
+    "stopiteration",
+)
+
+_permanent_exhausted_keys: dict[str, set[int]] = {
+    "groq": set(),
+    "gemini": set(),
+    "hf": set(),
+}
+_key_cursors: dict[str, int] = {
+    "groq": 0,
+    "gemini": 0,
+    "hf": 0,
+}
+
+
+class AllTokensExhaustedException(Exception):
+    """Raised when all LLM providers and tokens are exhausted."""
+
+
+def _parse_keys(env_var_name: str) -> list[str]:
     """Parses comma or newline separated keys from environment variables."""
     val = os.getenv(env_var_name)
     if not val:
@@ -18,121 +70,296 @@ def _parse_keys(env_var_name: str) -> list:
     cleaned = val.replace("\n", ",").replace('"', "").replace("'", "")
     return [k.strip() for k in cleaned.split(",") if k.strip()]
 
-def get_llm_response(query: str, temperature: float = 0.0) -> str:
+
+def _load_llm_configs() -> dict[str, dict[str, Any]]:
+    """Loads HuggingFace model definitions from LLMs.json keyed by name."""
+    if not os.path.exists(_LLMS_JSON_PATH):
+        return {}
+    with open(_LLMS_JSON_PATH, "r", encoding="utf-8") as f:
+        items = json.load(f)
+    return {item["name"]: item for item in items if isinstance(item, dict) and "name" in item}
+
+
+def _extract_message_text(response: Any) -> str:
+    """Extracts plain string text from a LangChain message or raw provider response."""
+    content = response.content if hasattr(response, "content") else response
+    if isinstance(content, list):
+        parts = []
+        for part in content:
+            if isinstance(part, dict) and "text" in part:
+                parts.append(str(part.get("text", "")))
+            elif isinstance(part, str):
+                parts.append(part)
+        text = "".join(parts)
+    else:
+        text = "" if content is None else str(content)
+    return text
+
+
+def _get_http_status_code(err: Exception) -> Optional[int]:
+    """Extracts an HTTP status code from SDK exceptions when available."""
+    status = getattr(err, "status_code", None)
+    if isinstance(status, int):
+        return status
+    resp = getattr(err, "response", None)
+    resp_status = getattr(resp, "status_code", None)
+    return resp_status if isinstance(resp_status, int) else None
+
+
+def _is_permanent_key_error(err: Exception) -> bool:
+    """Returns True if an error indicates an invalid or credit-depleted key."""
+    if _get_http_status_code(err) in (401, 402):
+        return True
+    msg = str(err).lower()
+    return any(marker in msg for marker in _PERMANENT_KEY_ERROR_MARKERS)
+
+
+def _is_hf_model_error(err: Exception) -> bool:
+    """Returns True if an error indicates the HF model/provider itself is unavailable."""
+    if _get_http_status_code(err) == 404:
+        return True
+    msg = f"{type(err).__name__}: {err}".lower()
+    return any(marker in msg for marker in _HF_MODEL_ERROR_MARKERS)
+
+
+def _iter_active_key_indices(provider: str, total_keys: int) -> list[int]:
+    """Returns active key indices in round-robin order starting from the provider cursor."""
+    if total_keys <= 0:
+        return []
+    start = _key_cursors.get(provider, 0) % total_keys
+    exhausted = _permanent_exhausted_keys.setdefault(provider, set())
+    ordered = [(start + offset) % total_keys for offset in range(total_keys)]
+    return [idx for idx in ordered if idx not in exhausted]
+
+
+def _resolve_hf_models(model_names: Optional[list[str]]) -> list[dict[str, Any]]:
+    """Resolves requested model names (or defaults) to HF model configs."""
+    configs = _load_llm_configs()
+    requested = model_names if model_names else _DEFAULT_HF_MODELS
+    resolved: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    for name in requested:
+        if name in configs:
+            cfg = configs[name]
+            model_id = cfg["model_id"]
+            if model_id not in seen_ids:
+                seen_ids.add(model_id)
+                resolved.append(cfg)
+        elif "/" in name and name not in seen_ids:
+            seen_ids.add(name)
+            resolved.append({"name": name, "model_id": name, "task": "conversational", "provider": "auto"})
+
+    # Append known reliable defaults if none of the requested names matched or as tail fallback
+    for fallback_name in _DEFAULT_HF_MODELS:
+        cfg = configs.get(fallback_name)
+        if cfg and cfg["model_id"] not in seen_ids:
+            seen_ids.add(cfg["model_id"])
+            resolved.append(cfg)
+
+    return resolved
+
+
+def _try_groq(query: str, temperature: float) -> Optional[str]:
+    """Attempts completion via Groq keys."""
+    groq_keys = _parse_keys("GROQ_API_KEY")
+    active_indices = _iter_active_key_indices("groq", len(groq_keys))
+    if not active_indices:
+        return None
+
+    logger.info("Trying Groq provider...")
+    try:
+        from langchain_groq import ChatGroq
+    except ImportError:
+        logger.warning("langchain_groq is not installed, skipping Groq.")
+        return None
+
+    model_name = "openai/gpt-oss-120b"
+    for idx in active_indices:
+        logger.info(f"Trying Groq key {idx + 1}/{len(groq_keys)}")
+        try:
+            llm = ChatGroq(model_name=model_name, groq_api_key=groq_keys[idx], temperature=temperature)
+            text = _extract_message_text(llm.invoke(query))
+            if not text.strip():
+                raise ValueError("Empty response returned by Groq.")
+            _key_cursors["groq"] = idx
+            return text
+        except Exception as e:
+            logger.info(f"Error with Groq key {idx + 1}: {e}")
+            if _is_permanent_key_error(e):
+                _permanent_exhausted_keys["groq"].add(idx)
+            _key_cursors["groq"] = (idx + 1) % len(groq_keys)
+    return None
+
+
+def _try_gemini(query: str, temperature: float) -> Optional[str]:
+    """Attempts completion via Gemini keys."""
+    gemini_keys = _parse_keys("GEMINI_API_KEY")
+    active_indices = _iter_active_key_indices("gemini", len(gemini_keys))
+    if not active_indices:
+        return None
+
+    logger.info("Trying Gemini provider...")
+    try:
+        from langchain_google_genai import ChatGoogleGenerativeAI
+    except ImportError:
+        logger.warning("langchain_google_genai is not installed, skipping Gemini.")
+        return None
+
+    model_name = "gemini-3.5-flash-lite"
+    for idx in active_indices:
+        logger.info(f"Trying Gemini key {idx + 1}/{len(gemini_keys)}")
+        try:
+            llm = ChatGoogleGenerativeAI(
+                model=model_name, google_api_key=gemini_keys[idx], temperature=temperature
+            )
+            text = _extract_message_text(llm.invoke(query))
+            if not text.strip():
+                raise ValueError("Empty response returned by Gemini.")
+            _key_cursors["gemini"] = idx
+            return text
+        except Exception as e:
+            logger.info(f"Error with Gemini key {idx + 1}: {e}")
+            if _is_permanent_key_error(e):
+                _permanent_exhausted_keys["gemini"].add(idx)
+            _key_cursors["gemini"] = (idx + 1) % len(gemini_keys)
+    return None
+
+
+def _invoke_hf_with_langchain(cfg: dict[str, Any], token: str, query: str, temperature: float) -> str:
+    """Invokes a HuggingFace model using ChatHuggingFace + HuggingFaceEndpoint."""
+    from langchain_huggingface import ChatHuggingFace, HuggingFaceEndpoint
+
+    task = cfg.get("task", "conversational")
+    provider = cfg.get("provider")
+    max_new_tokens = max(int(cfg.get("max_new_tokens", 512)), 2048)
+
+    endpoint_kwargs: dict[str, Any] = {
+        "repo_id": cfg["model_id"],
+        "huggingfacehub_api_token": token,
+        "temperature": temperature,
+        "max_new_tokens": max_new_tokens,
+        "task": task,
+    }
+    if provider and provider not in ("auto", "huggingface"):
+        endpoint_kwargs["provider"] = provider
+
+    endpoint = HuggingFaceEndpoint(**endpoint_kwargs)
+    if task == "conversational":
+        # Conversational HF Inference Providers require ChatHuggingFace (chat_completion API);
+        # omitting repetition_penalty prevents ChatHuggingFace from mapping it to frequency_penalty.
+        llm = ChatHuggingFace(llm=endpoint, temperature=temperature)
+        return _extract_message_text(llm.invoke(query))
+    return _extract_message_text(endpoint.invoke(query))
+
+
+def _invoke_hf_with_hub_client(cfg: dict[str, Any], token: str, query: str, temperature: float) -> str:
+    """Fallback invocation using huggingface_hub.InferenceClient directly."""
+    from huggingface_hub import InferenceClient
+
+    provider = cfg.get("provider") or "auto"
+    max_tokens = max(int(cfg.get("max_new_tokens", 512)), 2048)
+    client = InferenceClient(api_key=token, provider=provider)
+    completion = client.chat_completion(
+        model=cfg["model_id"],
+        messages=[{"role": "user", "content": query}],
+        temperature=temperature,
+        max_tokens=max_tokens,
+    )
+    return completion.choices[0].message.content or ""
+
+
+def _try_huggingface(
+    query: str, temperature: float, model_names: Optional[list[str]] = None
+) -> Optional[str]:
+    """Attempts completion via HuggingFace Inference Providers across configured models and tokens."""
+    hf_keys = _parse_keys("HF_TOKENS")
+    if not _iter_active_key_indices("hf", len(hf_keys)):
+        return None
+
+    try:
+        import langchain_huggingface  # noqa: F401
+        invoker = _invoke_hf_with_langchain
+    except ImportError:
+        try:
+            import huggingface_hub  # noqa: F401
+            invoker = _invoke_hf_with_hub_client
+        except ImportError:
+            logger.warning("langchain_huggingface and huggingface_hub not installed, skipping HuggingFace.")
+            return None
+
+    logger.info("Trying HuggingFace provider...")
+    models = _resolve_hf_models(model_names)
+
+    for cfg in models:
+        active_indices = _iter_active_key_indices("hf", len(hf_keys))
+        if not active_indices:
+            break
+
+        model_id = cfg["model_id"]
+        logger.info(f"Trying HuggingFace model '{model_id}'")
+
+        for idx in active_indices:
+            logger.info(f"Trying HuggingFace key {idx + 1}/{len(hf_keys)} on '{model_id}'")
+            try:
+                text = invoker(cfg, hf_keys[idx], query, temperature)
+                if not text.strip():
+                    raise ValueError("Empty response returned by HuggingFace.")
+                _key_cursors["hf"] = idx
+                return text
+            except Exception as e:
+                logger.info(f"Error with HuggingFace key {idx + 1} on '{model_id}': {e}")
+                if _is_hf_model_error(e):
+                    # Model/provider unavailable: try the next model without penalizing this token.
+                    break
+                if _is_permanent_key_error(e):
+                    _permanent_exhausted_keys["hf"].add(idx)
+                _key_cursors["hf"] = (idx + 1) % len(hf_keys)
+
+    return None
+
+
+def get_llm_response(
+    query: str, temperature: float = 0.0, model_names: Optional[list[str]] = None
+) -> str:
     """
     Tries to get a response from an LLM by cycling through providers and their keys.
     Priority: 1. Groq, 2. Gemini, 3. HuggingFace.
     If all keys for a provider fail, it moves to the next provider.
     """
-    
-    # 1. Groq
-    groq_keys = _parse_keys("GROQ_API_KEY")
-    if groq_keys:
-        logger.info("Trying Groq provider...")
-        try:
-            from langchain_groq import ChatGroq
-            # Fallback to a standard Groq model if needed, but here is a typical one
-            model_name = "openai/gpt-oss-120b"
-            
-            for idx, key in enumerate(groq_keys, 1):
-                logger.info(f"Trying Groq key {idx}/{len(groq_keys)}")
-                try:
-                    llm = ChatGroq(model_name=model_name, groq_api_key=key, temperature=temperature)
-                    response = llm.invoke(query)
-                    return response.content
-                except Exception as e:
-                    logger.info(f"Error with Groq key {idx}: {e}")
-        except ImportError:
-            logger.warning("langchain_groq is not installed, skipping Groq.")
+    for attempt in (
+        lambda: _try_groq(query, temperature),
+        lambda: _try_gemini(query, temperature),
+        lambda: _try_huggingface(query, temperature, model_names=model_names),
+    ):
+        result = attempt()
+        if result is not None:
+            return result
 
-    # 2. Gemini
-    gemini_keys = _parse_keys("GEMINI_API_KEY")
-    if gemini_keys:
-        logger.info("Trying Gemini provider...")
-        try:
-            from langchain_google_genai import ChatGoogleGenerativeAI
-            model_name = "gemini-3.5-flash-lite"
-            
-            for idx, key in enumerate(gemini_keys, 1):
-                logger.info(f"Trying Gemini key {idx}/{len(gemini_keys)}")
-                try:
-                    llm = ChatGoogleGenerativeAI(model=model_name, google_api_key=key, temperature=temperature)
-                    response = llm.invoke(query)
-                    if isinstance(response.content, list):
-                        return "".join(
-                            [
-                                part.get("text", "")
-                                for part in response.content
-                                if isinstance(part, dict) and "text" in part
-                            ]
-                        )
-                    return str(response.content)
-                except Exception as e:
-                    logger.info(f"Error with Gemini key {idx}: {e}")
-        except ImportError:
-            logger.warning("langchain_google_genai is not installed, skipping Gemini.")
+    raise AllTokensExhaustedException(
+        "All LLM providers and keys exhausted (Groq, Gemini, HuggingFace). Could not get a response."
+    )
 
-    # 3. HuggingFace
-    # Checks HF_TOKENS as present in your .env file
-    hf_keys = _parse_keys("HF_TOKENS") 
-    if hf_keys:
-        logger.info("Trying HuggingFace provider...")
-        
-        def try_hf(endpoint_class, keys):
-            model_name = "HuggingFaceH4/zephyr-7b-beta"
-            for idx, key in enumerate(keys, 1):
-                logger.info(f"Trying HuggingFace key {idx}/{len(keys)}")
-                try:
-                    llm = endpoint_class(repo_id=model_name, huggingfacehub_api_token=key, temperature=0.1, task="conversational")
-                    response = llm.invoke(query)
-                    return response
-                except Exception as e:
-                    logger.info(f"Error with HuggingFace key {idx}: {e}")
-            return None
-
-        # Try langchain_huggingface first, fallback to langchain_community
-        try:
-            from langchain_huggingface import HuggingFaceEndpoint
-            res = try_hf(HuggingFaceEndpoint, hf_keys)
-            if res: return res
-        except ImportError:
-            try:
-                from langchain_community.llms import HuggingFaceEndpoint
-                res = try_hf(HuggingFaceEndpoint, hf_keys)
-                if res: return res
-            except ImportError:
-                logger.warning("langchain_huggingface and langchain_community not installed, skipping HuggingFace.")
-
-    raise Exception("All LLM providers and keys exhausted. Could not get a response.")
-
-class AllTokensExhaustedException(Exception):
-    """Raised when all LLM providers and tokens are exhausted."""
-    pass
 
 def invoke_llm(model_names: list[str], prompt: str, parse_as_json: bool = False):
     """
-    Invokes the LLM using the generic_llm handler. 
-    Note: model_names is accepted for signature compatibility but ignored, 
-    as generic_llm manages provider and model selection.
+    Invokes the LLM using the generic_llm cascade (Groq -> Gemini -> HuggingFace)
+    and parses/cleans the output according to parse_as_json.
     """
-    try:
-        response = get_llm_response(prompt)
-        if parse_as_json:
-            import json, re
-            # Extract json if parse_as_json is requested (inline simple extractor)
-            match = re.search(r'\{.*\}', response.replace('\n', ''), re.DOTALL)
-            if match:
-                return json.loads(match.group(0))
-            return json.loads(response)
-        else:
-            return response
-    except Exception as e:
-        raise AllTokensExhaustedException(f"Failed to generate response using generic LLM logic: {e}")
+    response = get_llm_response(prompt, model_names=model_names)
+    if parse_as_json:
+        return extract_json(response)
+    return clean_text(response)
+
 
 if __name__ == "__main__":
     # If run as a script, take the query from command line args or use a default
-    user_query = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else "Hi, who are you and what model are you based on?"
-    
+    user_query = (
+        " ".join(sys.argv[1:])
+        if len(sys.argv) > 1
+        else "Hi, who are you and what model are you based on?"
+    )
+
     print(f"--- Sending Query --- \n{user_query}\n")
     try:
         final_response = get_llm_response(user_query)
@@ -140,6 +367,6 @@ if __name__ == "__main__":
         try:
             print(final_response)
         except UnicodeEncodeError:
-            print(final_response.encode('ascii', 'replace').decode('ascii'))
+            print(final_response.encode("ascii", "replace").decode("ascii"))
     except Exception as err:
         print(f"\n--- Error --- \n{err}")
