@@ -1,6 +1,7 @@
 import { type Page } from "puppeteer-core";
-import { DataJob } from "../../utils/constants.ts";
-import { saveEligibleAndAppliedJob, isJobExisting } from "../../cloud/db/index.ts";
+import { type DataJob } from "../../utils/constants.ts";
+import { saveEligibleAndAppliedJob } from "../../cloud/db/index.ts";
+import { checkJobDuplicate } from "../../utils/jobDuplicateChecker.ts";
 
 export async function extractJobData(page: Page): Promise<{ companyName: string | null; isAlreadyProcessed?: boolean }> {
   try {
@@ -18,6 +19,9 @@ export async function extractJobData(page: Page): Promise<{ companyName: string 
         || document.querySelector("[id^='opportunity-']")?.id?.replace("opportunity-", "")
         || (companyName && role ? `instahyre-${companyName}-${role}`.toLowerCase().replace(/[^a-z0-9]/g, "-") : "");
 
+      const portalAnchor = document.querySelector('a[href*="/job-"], a[href*="/opportunity/"]') as HTMLAnchorElement | null;
+      const portalLink = portalAnchor?.href || (window.location.href.includes("/job-") ? window.location.href : null);
+
       return {
         companyName,
         location,
@@ -25,14 +29,20 @@ export async function extractJobData(page: Page): Promise<{ companyName: string 
         role,
         description,
         companyLink,
-        opportunityId: oppId
+        opportunityId: oppId,
+        portalLink,
       };
     });
 
     if (!data.companyName) return { companyName: '', isAlreadyProcessed: false };
 
     const cleanJobId = data.opportunityId ? data.opportunityId.trim().toLowerCase() : "";
-    if (cleanJobId && await isJobExisting(cleanJobId)) {
+    const dupCheck = await checkJobDuplicate({
+      jobId: cleanJobId,
+      portalApplyLink: data.portalLink,
+      websiteApplyLink: data.companyLink,
+    });
+    if (dupCheck.exists) {
       return { companyName: data.companyName, isAlreadyProcessed: true };
     }
 
@@ -50,7 +60,7 @@ export async function extractJobData(page: Page): Promise<{ companyName: string 
       jobId: cleanJobId,
       description: fullDescription,
       link: data.companyLink || "",
-      portal_link: null,
+      portal_link: data.portalLink || null,
       role: data.role
     };
 

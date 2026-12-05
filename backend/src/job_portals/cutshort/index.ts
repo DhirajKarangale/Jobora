@@ -1,9 +1,10 @@
 import { type Page } from "puppeteer-core";
 import { ResilientBrowser } from "../../utils/resilientBrowser.ts";
-import { saveJob, saveEligibleAndAppliedJob, isJobExisting } from "../../cloud/db/index.ts";
+import { saveJob, saveEligibleAndAppliedJob } from "../../cloud/db/index.ts";
+import { checkJobDuplicate } from "../../utils/jobDuplicateChecker.ts";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
 import { setTimeout as delay } from "node:timers/promises";
-import { DataJob, CURSHORT_URL_JOB, CURSHORT_URL_JOB_SEARCH, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
+import { type DataJob, CURSHORT_URL_JOB, CURSHORT_URL_JOB_SEARCH, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
 import { incrementJobsScraped, incrementJobsAutoApplied } from "../../utils/automationState.ts";
 import { trackAndClosePopups, safeClosePage } from "../../utils/popupManager.ts";
 
@@ -192,20 +193,36 @@ export default async function cutshort(resilientBrowser: ResilientBrowser): Prom
         const aboutContainer = container.querySelector('.prose');
         const about = aboutContainer ? aboutContainer.textContent?.trim() : '';
 
-        return { jobId, role, company, location, experience, salary, skills, about };
+        const links = Array.from(container.querySelectorAll('a'));
+        const alreadyApplied = links.some(l => l.textContent?.trim() === 'View conversation');
+        const externalLinkEl = links.find(l => {
+          const h = (l.getAttribute('href') || '').trim();
+          const t = (l.textContent || '').trim().toLowerCase();
+          return h.startsWith('http') && !h.includes('cutshort.io') && (t.includes('apply') || t.includes('company') || l.target === '_blank');
+        });
+        const externalHref = externalLinkEl ? (externalLinkEl.getAttribute('href') || '').trim() : null;
+
+        return { jobId, role, company, location, experience, salary, skills, about, alreadyApplied, externalHref };
       }, i);
 
       if (!jobData || !jobData.jobId) continue;
 
       const cleanJobId = jobData.jobId.trim().toLowerCase();
-      if (!cleanJobId || await isJobExisting(cleanJobId)) continue;
+      if (!cleanJobId) continue;
+
+      const portalLink = `${CURSHORT_URL_JOB_SEARCH}${jobData.jobId}`;
+      const preDup = await checkJobDuplicate({
+        jobId: cleanJobId,
+        portalApplyLink: portalLink,
+        websiteApplyLink: jobData.externalHref,
+      });
+      if (preDup.exists) continue;
 
       if (isBlacklistedCompany(jobData.company)) {
         continue;
       }
 
-      const applyLink = `${CURSHORT_URL_JOB_SEARCH}${jobData.jobId}`;
-      const portalLink = applyLink;
+      const applyLink = jobData.externalHref || portalLink;
 
       const fullDescription = [
         jobData.location ? `Location: ${jobData.location}` : "",
@@ -227,37 +244,45 @@ export default async function cutshort(resilientBrowser: ResilientBrowser): Prom
         role: jobData.role
       };
 
-      let applyStatus = 'failed';
-      const popupRes = await trackAndClosePopups(resilientBrowser, page, async () => {
-        applyStatus = await page.evaluate(async (index) => {
-          const titleLinks = document.querySelectorAll('h3 a[href*="/job/"]');
-          const titleLink = titleLinks[index];
-          const container = titleLink.closest('div[display="flex"]') || titleLink.parentElement?.parentElement?.parentElement?.parentElement;
+      let applyStatus = jobData.alreadyApplied ? 'applied' : 'failed';
+      let websiteApplyLink = jobData.externalHref || null;
 
-          if (!container) return 'failed';
+      if (!jobData.alreadyApplied) {
+        const popupRes = await trackAndClosePopups(resilientBrowser, page, async () => {
+          applyStatus = await page.evaluate(async (index) => {
+            const titleLinks = document.querySelectorAll('h3 a[href*="/job/"]');
+            const titleLink = titleLinks[index];
+            const container = titleLink.closest('div[display="flex"]') || titleLink.parentElement?.parentElement?.parentElement?.parentElement;
 
-          const buttons = Array.from(container.querySelectorAll('button'));
-          const applyBtn = buttons.find(b => b.textContent?.trim() === 'Apply now');
-          if (!applyBtn) return 'not_found';
+            if (!container) return 'failed';
 
-          applyBtn.click();
-          await new Promise(r => setTimeout(r, 2000));
+            const buttons = Array.from(container.querySelectorAll('button'));
+            const applyBtn = buttons.find(b => b.textContent?.trim() === 'Apply now');
+            if (!applyBtn) return 'not_found';
 
-          const sendBtns = Array.from(document.querySelectorAll('button'));
-          const sendBtn = sendBtns.find(b => b.textContent?.trim() === 'Send');
-          if (sendBtn) {
-            sendBtn.click();
-            await new Promise(r => setTimeout(r, 3000));
+            applyBtn.click();
+            await new Promise(r => setTimeout(r, 2000));
+
+            const sendBtns = Array.from(document.querySelectorAll('button'));
+            const sendBtn = sendBtns.find(b => b.textContent?.trim() === 'Send');
+            if (sendBtn) {
+              sendBtn.click();
+              await new Promise(r => setTimeout(r, 3000));
+            }
+
+            const links = Array.from(container.querySelectorAll('a'));
+            const viewConvLink = links.find(l => l.textContent?.trim() === 'View conversation');
+            return viewConvLink ? 'applied' : 'failed';
+          }, i);
+        });
+
+        if (popupRes.openedNewTab) {
+          console.log(`[Cutshort] Apply button opened external site. Closed external tab: ${popupRes.finalUrl || 'new tab'}`);
+          if (popupRes.finalUrl && popupRes.finalUrl !== 'about:blank') {
+            websiteApplyLink = popupRes.finalUrl;
+            dataToSave.link = popupRes.finalUrl;
           }
-
-          const links = Array.from(container.querySelectorAll('a'));
-          const viewConvLink = links.find(l => l.textContent?.trim() === 'View conversation');
-          return viewConvLink ? 'applied' : 'failed';
-        }, i);
-      });
-
-      if (popupRes.openedNewTab) {
-        console.log(`[Cutshort] Apply button opened external site. Closed external tab: ${popupRes.finalUrl || 'new tab'}`);
+        }
       }
 
       await delay(WAIT_TIME);
@@ -270,6 +295,12 @@ export default async function cutshort(resilientBrowser: ResilientBrowser): Prom
         incrementJobsAutoApplied();
         incrementJobsScraped();
       } else {
+        const postDup = await checkJobDuplicate({
+          jobId: cleanJobId,
+          portalApplyLink: portalLink,
+          websiteApplyLink,
+        });
+        if (postDup.exists) continue;
         const id = await saveJob(dataToSave);
         if (id) {
           await addToProcessStream({ id });

@@ -1,9 +1,10 @@
 import { type Page } from "puppeteer-core";
 import { ResilientBrowser } from "../../utils/resilientBrowser.ts";
-import { saveJob, saveEligibleAndAppliedJob, isJobExisting } from "../../cloud/db/index.ts";
+import { saveJob, saveEligibleAndAppliedJob } from "../../cloud/db/index.ts";
+import { checkJobDuplicate } from "../../utils/jobDuplicateChecker.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
-import { DataJob, NAUKRI_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
+import { type DataJob, NAUKRI_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
 import { incrementJobsScraped, incrementJobsAutoApplied } from "../../utils/automationState.ts";
 import { trackAndClosePopups, safeClosePage } from "../../utils/popupManager.ts";
 
@@ -172,10 +173,16 @@ export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
     let page: Page | null = null;
     try {
       const cleanJobId = jobId ? jobId.trim().toLowerCase() : "";
-      if (!cleanJobId || await isJobExisting(cleanJobId)) continue;
+      if (!cleanJobId) continue;
+
+      const applicationLink = `${NAUKRI_URL_JOB}${cleanJobId}`;
+      const preDup = await checkJobDuplicate({
+        jobId: cleanJobId,
+        portalApplyLink: applicationLink,
+      });
+      if (preDup.exists) continue;
 
       page = await browser.newPage();
-      const applicationLink = `${NAUKRI_URL_JOB}${cleanJobId}`;
       try {
         await page.goto(applicationLink, { waitUntil: "domcontentloaded", timeout: 45000 });
       } catch (navErr: any) {
@@ -224,7 +231,46 @@ export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
         about ? `About:\n${about}` : ""
       ].filter(Boolean).join("\n\n");
 
+      const preWebsiteLink = await page.evaluate(() => {
+        const btn = document.querySelector('#company-site-button, a.company-site-button, button.company-site-button');
+        if (!btn) return null;
+        const href = btn.getAttribute('href') || (btn as any).dataset?.href || (btn as any).dataset?.url;
+        if (!href) return null;
+        try {
+          const u = new URL(href, window.location.origin);
+          return u.searchParams.get('url') || u.searchParams.get('target') || u.searchParams.get('redirect') || href;
+        } catch {
+          return href;
+        }
+      });
+
+      const pageDup = await checkJobDuplicate({
+        jobId: cleanJobId,
+        portalApplyLink: applicationLink,
+        websiteApplyLink: preWebsiteLink,
+        extraLinks: [page.url()],
+      });
+      if (pageDup.exists) {
+        console.log(`[Naukri] Skipping job ${cleanJobId}: already in DB (${pageDup.matchedBy}: ${pageDup.matchedValue}, applied=${pageDup.isApplied}).`);
+        continue;
+      }
+
       const { applied, applyLink } = await handleApply(browser, page, applicationLink);
+      const resolvedWebsiteLink =
+        applyLink && applyLink !== 'about:blank' && applyLink !== applicationLink ? applyLink : preWebsiteLink;
+
+      if (!applied) {
+        const postDup = await checkJobDuplicate({
+          jobId: cleanJobId,
+          portalApplyLink: applicationLink,
+          websiteApplyLink: resolvedWebsiteLink,
+          extraLinks: [page.url()],
+        });
+        if (postDup.exists) {
+          console.log(`[Naukri] Skipping job ${cleanJobId} after resolving apply link: already in DB (${postDup.matchedBy}: ${postDup.matchedValue}, applied=${postDup.isApplied}).`);
+          continue;
+        }
+      }
 
       const jobData: DataJob = {
         id: null,
@@ -233,7 +279,7 @@ export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
         companyName,
         jobId: null,
         description: fullDescription,
-        link: applyLink && applyLink !== 'about:blank' ? applyLink : applicationLink,
+        link: resolvedWebsiteLink || applicationLink,
         portal_link: applicationLink,
         role
       };

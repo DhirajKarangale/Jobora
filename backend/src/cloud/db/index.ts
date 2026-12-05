@@ -1,44 +1,12 @@
-import { Pool } from "pg";
-import dotenv from "dotenv";
 import { type DataJob, isBlacklistedCompany } from "../../utils/constants.ts";
+import { pool, connectDb } from "./pool.ts";
+import {
+  checkJobDuplicate,
+  type JobDuplicateCheckInput,
+  type JobDuplicateCheckResult,
+} from "../../utils/jobDuplicateChecker.ts";
 
-dotenv.config();
-
-const requiredEnvVars = ["DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME"];
-const missingEnvVars = requiredEnvVars.filter(varName => !process.env[varName]);
-
-if (missingEnvVars.length > 0) {
-  throw new Error(`Missing required database environment variable(s): ${missingEnvVars.join(", ")}`);
-}
-
-export const pool = new Pool({
-  host: process.env.DB_HOST,
-  port: Number(process.env.DB_PORT),
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME,
-  max: 20,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000,
-  ssl: {
-    rejectUnauthorized: true,
-  },
-});
-
-pool.on('error', (err: any, _client) => {
-  if (err.message === 'Connection terminated unexpectedly') return;
-  console.error('Unexpected error on idle database client', err);
-});
-
-export async function connectDb() {
-  try {
-    const client = await pool.connect();
-    client.release();
-    return pool;
-  } catch (error) {
-    throw error;
-  }
-}
+export { pool, connectDb, checkJobDuplicate, type JobDuplicateCheckInput, type JobDuplicateCheckResult };
 
 function isUuid(str: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
@@ -72,19 +40,8 @@ export async function filterExistingJobIds(jobIds: Set<string> | string[]): Prom
 
 export async function isJobExisting(jobId: string): Promise<boolean> {
   if (!jobId) return false;
-  const cleanId = String(jobId).trim().toLowerCase();
-  if (!cleanId) return false;
-
-  const { rows } = await pool.query(
-    `
-    SELECT 1 FROM jobs
-    WHERE LOWER(TRIM(source_job_id)) = $1 OR LOWER(TRIM(external_job_id)) = $1
-    LIMIT 1
-    `,
-    [cleanId]
-  );
-
-  return rows.length > 0;
+  const dup = await checkJobDuplicate({ jobId });
+  return dup.exists;
 }
 
 export async function saveJob(data: DataJob): Promise<string> {
@@ -95,10 +52,13 @@ export async function saveJob(data: DataJob): Promise<string> {
   const cleanSourceJobId = data.sourceJobId ? String(data.sourceJobId).trim().toLowerCase() : "";
   const cleanJobId = data.jobId ? String(data.jobId).trim().toLowerCase() : null;
 
-  if (cleanSourceJobId && await isJobExisting(cleanSourceJobId)) {
-    return "";
-  }
-  if (cleanJobId && await isJobExisting(cleanJobId)) {
+  const dup = await checkJobDuplicate({
+    jobId: cleanSourceJobId,
+    extraIds: [cleanJobId],
+    portalApplyLink: data.portal_link,
+    websiteApplyLink: data.link,
+  });
+  if (dup.exists) {
     return "";
   }
 
@@ -144,29 +104,23 @@ export async function saveEligibleAndAppliedJob(data: DataJob): Promise<string> 
   const cleanSourceJobId = data.sourceJobId ? String(data.sourceJobId).trim().toLowerCase() : "";
   const cleanJobId = data.jobId ? String(data.jobId).trim().toLowerCase() : null;
 
-  if (cleanSourceJobId && await isJobExisting(cleanSourceJobId)) {
+  const dup = await checkJobDuplicate({
+    jobId: cleanSourceJobId,
+    extraIds: [cleanJobId],
+    portalApplyLink: data.portal_link,
+    websiteApplyLink: data.link,
+  });
+  if (dup.exists && dup.existingRowId) {
     const updateQuery = `
       UPDATE jobs
       SET applied_date = COALESCE(applied_date, $1),
           is_auto_apply = true,
           fit_resume = CASE WHEN fit_resume IS NULL OR fit_resume = 'NONE' THEN 'General' ELSE fit_resume END
-      WHERE LOWER(TRIM(source_job_id)) = $2 OR LOWER(TRIM(external_job_id)) = $2
+      WHERE id = $2
       RETURNING id;
     `;
-    const { rows } = await pool.query(updateQuery, [new Date(), cleanSourceJobId]);
-    return rows[0]?.id ? String(rows[0].id) : "";
-  }
-  if (cleanJobId && await isJobExisting(cleanJobId)) {
-    const updateQuery = `
-      UPDATE jobs
-      SET applied_date = COALESCE(applied_date, $1),
-          is_auto_apply = true,
-          fit_resume = CASE WHEN fit_resume IS NULL OR fit_resume = 'NONE' THEN 'General' ELSE fit_resume END
-      WHERE LOWER(TRIM(source_job_id)) = $2 OR LOWER(TRIM(external_job_id)) = $2
-      RETURNING id;
-    `;
-    const { rows } = await pool.query(updateQuery, [new Date(), cleanJobId]);
-    return rows[0]?.id ? String(rows[0].id) : "";
+    const { rows } = await pool.query(updateQuery, [new Date(), dup.existingRowId]);
+    return rows[0]?.id ? String(rows[0].id) : dup.existingRowId;
   }
 
   const query = `

@@ -1,6 +1,37 @@
 import { type Browser, type Page } from "puppeteer-core";
 import { edge } from "./browserManager.ts";
 
+const NAME_POLYFILL_SCRIPT = `
+if (typeof window.__name === "undefined") {
+  window.__name = function(target, value) {
+    try {
+      Object.defineProperty(target, "name", { value: value, configurable: true });
+    } catch {}
+    return target;
+  };
+}
+`;
+
+const nameHelperPages = new WeakSet<Page>();
+
+/**
+ * Ensures esbuild/tsx's `__name` helper exists in the browser page context
+ * (on current documents and every future navigation/frame) so serialized
+ * `page.evaluate(...)` callbacks containing named helper functions do not throw
+ * `ReferenceError: __name is not defined`.
+ */
+export async function ensurePageNameHelper(page: Page): Promise<void> {
+  if (!nameHelperPages.has(page)) {
+    nameHelperPages.add(page);
+    try {
+      await page.evaluateOnNewDocument(NAME_POLYFILL_SCRIPT);
+    } catch {}
+  }
+  try {
+    await page.evaluate(NAME_POLYFILL_SCRIPT);
+  } catch {}
+}
+
 /**
  * A wrapper around Puppeteer's Browser that automatically reconnects
  * if the browser gets disconnected mid-work. All portals should use
@@ -31,7 +62,9 @@ export class ResilientBrowser {
   /** Opens a new page, restarting the browser first if needed. */
   async newPage(): Promise<Page> {
     const browser = await this.getBrowser();
-    return browser.newPage();
+    const page = await browser.newPage();
+    await ensurePageNameHelper(page);
+    return page;
   }
 
   /** Returns all open pages, restarting the browser first if needed. */

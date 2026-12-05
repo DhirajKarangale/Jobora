@@ -1,9 +1,10 @@
 import { type Page } from "puppeteer-core";
 import { ResilientBrowser } from "../../utils/resilientBrowser.ts";
-import { saveJob, isJobExisting, saveEligibleAndAppliedJob } from "../../cloud/db/index.ts";
+import { saveJob, saveEligibleAndAppliedJob } from "../../cloud/db/index.ts";
+import { checkJobDuplicate } from "../../utils/jobDuplicateChecker.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
-import { DataJob, LINKEDIN_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
+import { type DataJob, LINKEDIN_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
 import { incrementJobsScraped, incrementJobsAutoApplied } from "../../utils/automationState.ts";
 import { handleEasyApply } from "./auto_apply/index.ts";
 import { safeClosePage } from "../../utils/popupManager.ts";
@@ -594,9 +595,22 @@ async function extractData(browser: ResilientBrowser, jobId: string) {
       return null;
     }
 
-    let link = status.isEasyApply
-      ? applicationLink
-      : status.externalLink || (await extractLink(page, jobId))?.trim() || applicationLink;
+    const websiteApplyLink = status.isEasyApply
+      ? null
+      : status.externalLink || (await extractLink(page, jobId))?.trim() || null;
+
+    const dupCheck = await checkJobDuplicate({
+      jobId,
+      portalApplyLink: applicationLink,
+      websiteApplyLink,
+      extraLinks: [page.url()],
+    });
+    if (dupCheck.exists) {
+      console.log(`[LinkedIn] Skipping job ${jobId}: already in DB (${dupCheck.matchedBy}: ${dupCheck.matchedValue}, applied=${dupCheck.isApplied}).`);
+      return null;
+    }
+
+    const link = websiteApplyLink || applicationLink;
 
     let autoApplySuccess = false;
     if (status.isEasyApply) {
@@ -638,7 +652,12 @@ export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
     const processJob = async () => {
       try {
         const cleanJobId = jobId ? jobId.trim().toLowerCase() : "";
-        if (!cleanJobId || await isJobExisting(cleanJobId)) return;
+        if (!cleanJobId) return;
+        const preDup = await checkJobDuplicate({
+          jobId: cleanJobId,
+          portalApplyLink: `${LINKEDIN_URL_JOB}${cleanJobId}`,
+        });
+        if (preDup.exists) return;
 
         const result = await extractData(browser, cleanJobId);
         if (result && result.id) {

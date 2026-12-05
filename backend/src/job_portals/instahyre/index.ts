@@ -456,10 +456,14 @@ async function applyJobs(page: Page, onRestartNeeded?: () => Promise<void>): Pro
       // 1. If job is already applied, dismiss modal and continue
       if (await isModalShowingApplied(page)) {
         console.log("[Instahyre] Modal indicates job is already applied.");
-        const { companyName } = await extractJobData(page);
-        console.log(`[Instahyre] Recording ${companyName || "job"} as auto-applied.`);
-        incrementJobsAutoApplied();
-        incrementJobsScraped();
+        const { companyName, isAlreadyProcessed } = await extractJobData(page);
+        if (!isAlreadyProcessed) {
+          console.log(`[Instahyre] Recording ${companyName || "job"} as auto-applied.`);
+          incrementJobsAutoApplied();
+          incrementJobsScraped();
+        } else {
+          console.log(`[Instahyre] Job for ${companyName || "company"} already exists in DB. Skipping duplicate count.`);
+        }
 
         console.log("[Instahyre] Dismissing already-applied modal and moving ahead...");
         await dismissModalAndMoveAhead(page);

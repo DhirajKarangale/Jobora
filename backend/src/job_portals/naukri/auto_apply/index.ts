@@ -3,8 +3,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { WAIT_TIME_AUTO_APPLY, WAIT_TIME } from "../../../utils/constants.ts";
 import { handleNaukriQuestions } from "./questions.ts";
 import { trackAndClosePopups } from "../../../utils/popupManager.ts";
+import { ensurePageNameHelper } from "../../../utils/resilientBrowser.ts";
 
 export async function handleNaukriApply(page: Page, jobId: string): Promise<boolean> {
+  await ensurePageNameHelper(page);
   try {
     await page.goto(`https://www.naukri.com/job-listings-${jobId}`, { waitUntil: "domcontentloaded" });
     await delay(WAIT_TIME); 
