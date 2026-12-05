@@ -1,81 +1,136 @@
 import { Combobox } from "@/components/ui/combobox";
-import { Calendar, Filter, Search, Activity } from "lucide-react";
-import type { AnalyticsFilter } from "@/api/queries";
+import { Badge } from "@/components/ui/badge";
+import { Calendar, Filter, Search, Activity, Clock, Loader2 } from "lucide-react";
+import type { AnalyticsData, AnalyticsFilter } from "@/api/queries";
+import { getAllTimeDateRangeInfo } from "../utils/dateRange";
 
 interface AnalyticsFiltersProps {
   filters: AnalyticsFilter;
   filterOptions: { sources: string[]; companies: string[] };
   onFilterChange: (key: keyof AnalyticsFilter, value: string | number) => void;
+  timeSeries?: AnalyticsData["timeSeries"];
+  isLoadingRange?: boolean;
+  isRangeError?: boolean;
 }
 
-export function AnalyticsFilters({ filters, filterOptions, onFilterChange }: AnalyticsFiltersProps) {
+export function AnalyticsFilters({
+  filters,
+  filterOptions,
+  onFilterChange,
+  timeSeries,
+  isLoadingRange = false,
+  isRangeError = false,
+}: AnalyticsFiltersProps) {
+  const isAllDateRange = !filters.dateRange || filters.dateRange === "all";
+  const rangeInfo = isAllDateRange ? getAllTimeDateRangeInfo(timeSeries) : null;
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-card p-5 rounded-2xl border border-border shadow-xs">
-      <div className="flex flex-col gap-2">
-        <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-          <Calendar className="w-4 h-4" /> Date Range
-        </label>
-        <Combobox
-          options={[
-            { value: 'today', label: 'Today' },
-            { value: '1d', label: 'Yesterday' },
-            { value: '2d', label: 'Last 2 Days' },
-            { value: '3d', label: 'Last 3 Days' },
-            { value: '1w', label: 'Last Week' },
-            { value: '2w', label: 'Last 2 Weeks' },
-            { value: '1m', label: 'Last Month' },
-            { value: '2m', label: 'Last 2 Months' },
-            { value: '3m', label: 'Last 3 Months' },
-            { value: '6m', label: 'Last 6 Months' },
-            { value: '1y', label: 'Last 1 Year' },
-            { value: '1.5y', label: 'Last 1.5 Years' }
-          ]}
-          value={filters.dateRange ?? '1w'}
-          onChange={(val) => onFilterChange('dateRange', val)}
-          placeholder="Select Date Range"
-        />
+    <div className="bg-card p-5 rounded-2xl border border-border shadow-xs space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="flex flex-col gap-2">
+          <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
+            <Calendar className="w-4 h-4" /> Date Range
+          </label>
+          <Combobox
+            options={[
+              { value: 'today', label: 'Today' },
+              { value: '1d', label: 'Yesterday' },
+              { value: '2d', label: 'Last 2 Days' },
+              { value: '3d', label: 'Last 3 Days' },
+              { value: '1w', label: 'Last Week' },
+              { value: '2w', label: 'Last 2 Weeks' },
+              { value: '1m', label: 'Last Month' },
+              { value: '2m', label: 'Last 2 Months' },
+              { value: '3m', label: 'Last 3 Months' },
+              { value: '6m', label: 'Last 6 Months' },
+              { value: '1y', label: 'Last 1 Year' },
+              { value: '1.5y', label: 'Last 1.5 Years' }
+            ]}
+            value={filters.dateRange ?? '1w'}
+            onChange={(val) => onFilterChange('dateRange', val)}
+            placeholder="All"
+          />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
+            <Filter className="w-4 h-4" /> Source Name
+          </label>
+          <Combobox
+            options={filterOptions.sources}
+            value={filters.sourceName || ''}
+            onChange={(val) => onFilterChange('sourceName', val)}
+            placeholder="All Sources"
+          />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
+            <Search className="w-4 h-4" /> Company Name
+          </label>
+          <Combobox
+            options={filterOptions.companies}
+            value={filters.companyName || ''}
+            onChange={(val) => onFilterChange('companyName', val)}
+            placeholder="All Companies"
+          />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
+            <Activity className="w-4 h-4" /> Job Status
+          </label>
+          <Combobox
+            options={[
+              { value: 'applied', label: 'Applied' },
+              { value: 'eligible', label: 'Only Eligible' },
+              { value: 'pending_ai', label: 'Scrapped Not Scanned' },
+              { value: 'expired', label: 'Expired' }
+            ]}
+            value={filters.status || ''}
+            onChange={(val) => onFilterChange('status', val)}
+            placeholder="All Statuses"
+          />
+        </div>
       </div>
 
-      <div className="flex flex-col gap-2">
-        <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-          <Filter className="w-4 h-4" /> Source Name
-        </label>
-        <Combobox
-          options={filterOptions.sources}
-          value={filters.sourceName || ''}
-          onChange={(val) => onFilterChange('sourceName', val)}
-          placeholder="All Sources"
-        />
-      </div>
+      {isAllDateRange && !(isRangeError && !rangeInfo) && (
+        <div className="pt-3.5 border-t border-border/60 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
+          {isLoadingRange ? (
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <Loader2 className="w-4 h-4 animate-spin text-indigo-500 shrink-0" />
+              <span>Calculating date range...</span>
+            </div>
+          ) : rangeInfo ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                <Calendar className="w-4 h-4 text-indigo-500 shrink-0" />
+                <span className="font-medium text-foreground/80">
+                  {rangeInfo.source === "applied"
+                    ? "First Applied – Today:"
+                    : "First Record – Today:"}
+                </span>
+                <span className="font-semibold text-foreground">
+                  {rangeInfo.startDateFormatted} – {rangeInfo.endDateFormatted}
+                </span>
+              </div>
 
-      <div className="flex flex-col gap-2">
-        <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-          <Search className="w-4 h-4" /> Company Name
-        </label>
-        <Combobox
-          options={filterOptions.companies}
-          value={filters.companyName || ''}
-          onChange={(val) => onFilterChange('companyName', val)}
-          placeholder="All Companies"
-        />
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-          <Activity className="w-4 h-4" /> Job Status
-        </label>
-        <Combobox
-          options={[
-            { value: 'applied', label: 'Applied' },
-            { value: 'eligible', label: 'Only Eligible' },
-            { value: 'pending_ai', label: 'Scrapped Not Scanned' },
-            { value: 'expired', label: 'Expired' }
-          ]}
-          value={filters.status || ''}
-          onChange={(val) => onFilterChange('status', val)}
-          placeholder="All Statuses"
-        />
-      </div>
+              <Badge
+                variant="secondary"
+                className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20 px-2.5 py-1 h-auto text-xs font-semibold"
+              >
+                <Clock className="w-3.5 h-3.5 mr-1 shrink-0" />
+                {rangeInfo.durationText}
+              </Badge>
+            </>
+          ) : (
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <Calendar className="w-4 h-4 shrink-0" />
+              <span>No matching jobs found to determine date range.</span>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

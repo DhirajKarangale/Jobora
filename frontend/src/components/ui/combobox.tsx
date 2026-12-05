@@ -36,7 +36,10 @@ export function Combobox({ options, value, onChange, placeholder = "Select...", 
     typeof opt === 'string' ? { value: opt, label: opt } : opt
   );
 
-  const selectedLabel = normalizedOptions.find(opt => opt.value === value)?.label || value;
+  const selectedLabel =
+    value === "all"
+      ? "All"
+      : normalizedOptions.find((opt) => opt.value === value)?.label || value;
 
   return (
     <Popover open={open} onOpenChange={setOpen} modal={false}>

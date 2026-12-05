@@ -32,7 +32,7 @@ export function Analytics() {
     }).catch(() => { });
   }, [filters.sourceName, filters.companyName]);
 
-  const { data, isLoading, isFetching, error } = useAnalytics(filters);
+  const { data, isLoading, isFetching, isPlaceholderData, error } = useAnalytics(filters);
 
   const handleFilterChange = (key: keyof AnalyticsFilter, value: string | number) => {
     if (key === 'page') {
@@ -49,7 +49,10 @@ export function Analytics() {
       <AnalyticsFilters 
         filters={filters} 
         filterOptions={filterOptions} 
-        onFilterChange={handleFilterChange} 
+        onFilterChange={handleFilterChange}
+        timeSeries={!isPlaceholderData ? data?.timeSeries : undefined}
+        isLoadingRange={isLoading || isPlaceholderData}
+        isRangeError={Boolean(error)}
       />
 
       {isLoading && (
