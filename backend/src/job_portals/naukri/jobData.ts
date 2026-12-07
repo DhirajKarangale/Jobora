@@ -6,14 +6,47 @@ import { setTimeout as delay } from "node:timers/promises";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
 import { type DataJob, NAUKRI_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
 import { incrementJobsScraped, incrementJobsAutoApplied } from "../../utils/automationState.ts";
-import { trackAndClosePopups, safeClosePage } from "../../utils/popupManager.ts";
+import { trackAndClosePopups, safeClosePage, closeChildTabs } from "../../utils/popupManager.ts";
+
+async function waitForNaukriJobReady(page: Page): Promise<void> {
+  try {
+    await page.waitForFunction(
+      () => {
+        const bodyLen = (document.body?.innerText || "").trim().length;
+        if (bodyLen === 0) return false;
+
+        const hasDesc = Boolean(
+          document.querySelector(
+            '.styles_JDC__dang-inner-html__h0K4t, [class*="dang-inner-html"], section.styles_job-desc-container__txpYf, section[class*="job-desc-container"], .job-desc'
+          )
+        );
+        const hasStatus = Boolean(
+          document.querySelector('.applied-job-content, .already-applied')
+        );
+        const hasTitleAndHeader = Boolean(
+          document.querySelector('h1.styles_jd-header-title__rZwM1, section[class*="job-header-container"] h1, h1')
+        );
+
+        return hasDesc || hasStatus || hasTitleAndHeader;
+      },
+      { timeout: 12000 }
+    );
+  } catch {
+    // Proceed to extraction anyway so existing fallback/skip logging can inspect whatever loaded
+  }
+}
 
 async function extractData(page: Page, jobId: string) {
   return await page.evaluate(() => {
-    const role = document.querySelector('h1.styles_jd-header-title__rZwM1')?.textContent?.trim() || '';
+    const roleEl =
+      document.querySelector('h1.styles_jd-header-title__rZwM1') ||
+      document.querySelector('section[class*="job-header-container"] h1, h1[class*="jd-header-title"], main h1, h1');
+    const role = ((roleEl as HTMLElement | null)?.innerText || roleEl?.textContent || '').trim();
 
     let companyName = null;
-    const header = document.querySelector('header');
+    const header =
+      document.querySelector('section[class*="job-header-container"] header, .styles_job-header-container___0wLZ header') ||
+      document.querySelector('header');
 
     let primaryCompany = null;
     if (header && header.nextElementSibling) {
@@ -23,12 +56,26 @@ async function extractData(page: Page, jobId: string) {
         const primaryAnchor = header.nextElementSibling.querySelector('a');
         if (primaryAnchor) {
           primaryCompany = primaryAnchor.textContent?.trim() || null;
+        } else {
+          const compNode = header.nextElementSibling.querySelector('[class*="comp-name"], span, div');
+          const candidate = compNode?.textContent?.trim() || '';
+          if (candidate && !/^\d+(?:\.\d+)?$/.test(candidate) && !/reviews?$/i.test(candidate)) {
+            primaryCompany = candidate;
+          }
         }
       }
     }
 
+    if (!primaryCompany) {
+      const compEl = document.querySelector('[class*="jd-header-comp-name"] a, [class*="jd-header-comp-name"]');
+      const candidate = compEl?.textContent?.trim() || '';
+      if (candidate && !/^\d+(?:\.\d+)?$/.test(candidate) && !/reviews?$/i.test(candidate)) {
+        primaryCompany = candidate;
+      }
+    }
+
     let consultantCompany = null;
-    const consultantDiv = document.querySelector('.styles_consultant-posted-by__Vb6Hq a');
+    const consultantDiv = document.querySelector('.styles_consultant-posted-by__Vb6Hq a, [class*="consultant-posted-by"] a');
     if (consultantDiv) {
       consultantCompany = consultantDiv.textContent?.trim() || null;
     }
@@ -51,26 +98,56 @@ async function extractData(page: Page, jobId: string) {
       companyName = companyAnchorFallback.textContent?.trim() || null;
     }
 
-    const expNode = document.querySelector('.styles_jhc__exp__k_giM span');
-    const experience = expNode ? expNode.textContent?.trim() || '' : '';
+    const expNode = document.querySelector('.styles_jhc__exp__k_giM span, [class*="jhc__exp"] span, [class*="jhc__exp"]');
+    const experience = ((expNode as HTMLElement | null)?.innerText || expNode?.textContent || '').trim();
 
-    const salNode = document.querySelector('.styles_jhc__salary__jdfEC span');
-    const salary = salNode ? salNode.textContent?.trim() || '' : '';
+    const salNode = document.querySelector('.styles_jhc__salary__jdfEC span, [class*="jhc__salary"] span, [class*="jhc__salary"]');
+    const salary = ((salNode as HTMLElement | null)?.innerText || salNode?.textContent || '').trim();
 
-    const locNode = document.querySelector('.styles_jhc__location__W_pVs');
-    const location = locNode ? locNode.textContent?.trim() || '' : '';
+    const locNode = document.querySelector('.styles_jhc__location__W_pVs, [class*="jhc__location"]');
+    const location = ((locNode as HTMLElement | null)?.innerText || locNode?.textContent || '').trim();
 
-    const aboutHtml = document.querySelector('.styles_JDC__dang-inner-html__h0K4t');
-    const aboutOther = document.querySelector('.styles_other-details__oEN4O');
-    const aboutEdu = document.querySelector('.styles_education__KXFkO');
+    const descSection = document.querySelector('section.styles_job-desc-container__txpYf, section[class*="job-desc-container"]');
+    const aboutHtml =
+      document.querySelector('.styles_JDC__dang-inner-html__h0K4t, [class*="JDC__dang-inner-html"], [class*="dang-inner-html"], .job-desc') ||
+      descSection?.querySelector('[class*="inner-html"]');
+    const aboutOther = document.querySelector('.styles_other-details__oEN4O, [class*="other-details"]');
+    const aboutEdu = document.querySelector('.styles_education__KXFkO, section[class*="job-desc-container"] [class*="education"]');
+    const jobHighlights = document.querySelector('.styles_JDC__job-highlight-list__QZC12, ul[class*="job-highlight-list"]');
 
-    let about = '';
-    if (aboutHtml) about += aboutHtml.textContent?.trim() + '\n';
-    if (aboutOther) about += aboutOther.textContent?.trim() + '\n';
-    if (aboutEdu) about += aboutEdu.textContent?.trim() + '\n';
+    const aboutParts: string[] = [];
+    const aboutHtmlText = ((aboutHtml as HTMLElement | null)?.innerText || aboutHtml?.textContent || '').trim();
+    if (aboutHtmlText) {
+      aboutParts.push(aboutHtmlText);
+    } else if (descSection) {
+      const clone = descSection.cloneNode(true) as HTMLElement;
+      clone
+        .querySelectorAll(
+          '[class*="MS__"], [class*="match-score"], [class*="JDC__footer"], [class*="report-job"], [class*="key-skill"], [class*="other-details"], [class*="education"]'
+        )
+        .forEach(el => el.remove());
+      const fallbackText = (clone.innerText || clone.textContent || '').trim();
+      if (fallbackText) {
+        aboutParts.push(fallbackText);
+      } else {
+        const highlightsText = ((jobHighlights as HTMLElement | null)?.innerText || jobHighlights?.textContent || '').trim();
+        if (highlightsText) aboutParts.push(highlightsText);
+      }
+    } else {
+      const highlightsText = ((jobHighlights as HTMLElement | null)?.innerText || jobHighlights?.textContent || '').trim();
+      if (highlightsText) aboutParts.push(highlightsText);
+    }
 
-    const skillsContainer = document.querySelector('.styles_key-skill__GIPn_');
-    const skillsElements = skillsContainer ? Array.from(skillsContainer.querySelectorAll('a span')) : [];
+    const aboutOtherText = ((aboutOther as HTMLElement | null)?.innerText || aboutOther?.textContent || '').trim();
+    if (aboutOtherText) aboutParts.push(aboutOtherText);
+
+    const aboutEduText = ((aboutEdu as HTMLElement | null)?.innerText || aboutEdu?.textContent || '').trim();
+    if (aboutEduText) aboutParts.push(aboutEduText);
+
+    const about = aboutParts.join('\n\n').trim();
+
+    const skillsContainer = document.querySelector('.styles_key-skill__GIPn_, section[class*="job-desc-container"] [class*="key-skill"], [class*="key-skill"]');
+    const skillsElements = skillsContainer ? Array.from(skillsContainer.querySelectorAll('a span, [class*="chip"] span')) : [];
     const skills = skillsElements.map(el => el.textContent?.trim()).filter(Boolean).join(', ');
 
     return {
@@ -80,7 +157,7 @@ async function extractData(page: Page, jobId: string) {
       experience,
       location,
       skills,
-      about: about.trim()
+      about
     };
   });
 }
@@ -122,6 +199,9 @@ async function handleApply(browser: ResilientBrowser, page: Page, currentUrl: st
         if (popupRes.finalUrl) {
           return { applied: false, applyLink: popupRes.finalUrl };
         }
+        if (popupRes.openedNewTab) {
+          return { applied: false, applyLink: currentUrl };
+        }
       }
     }
 
@@ -138,9 +218,9 @@ async function handleApply(browser: ResilientBrowser, page: Page, currentUrl: st
       await page.evaluate((btn) => (btn as HTMLButtonElement).click(), applyBtn);
     });
 
-    if (applyPopupRes.openedNewTab && applyPopupRes.finalUrl) {
-      console.log(`[Naukri] Apply button opened company site externally. Closed external tab: ${applyPopupRes.finalUrl}`);
-      return { applied: false, applyLink: applyPopupRes.finalUrl };
+    if (applyPopupRes.openedNewTab) {
+      console.log(`[Naukri] Apply button opened company site externally. Closed external tab: ${applyPopupRes.finalUrl || currentUrl}`);
+      return { applied: false, applyLink: applyPopupRes.finalUrl || currentUrl };
     }
 
     await delay(WAIT_TIME);
@@ -189,6 +269,7 @@ export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
         console.warn(`[Naukri] Navigation failed or timed out for job ID ${cleanJobId}:`, navErr.message);
         continue;
       }
+      await waitForNaukriJobReady(page);
       await delay(WAIT_TIME);
 
       const isAlreadyApplied = await page.evaluate(() => {
@@ -208,17 +289,23 @@ export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
         continue;
       }
 
-      const data = await extractData(page, jobId);
-      await delay(WAIT_TIME);
+      let data = await extractData(page, jobId);
+      if (!data.companyName || !data.about) {
+        await waitForNaukriJobReady(page);
+        await delay(WAIT_TIME);
+        data = await extractData(page, jobId);
+      }
 
       const { role, companyName, salary, experience, location, skills, about } = data;
 
       if (!companyName || !about) {
+        console.warn(`[Naukri] Skipping job ${cleanJobId}: missing required fields (companyName=${Boolean(companyName)}, aboutLen=${about.length}, role=${Boolean(role)}).`);
         await delay(WAIT_TIME);
         continue;
       }
 
       if (isBlacklistedCompany(companyName)) {
+        console.log(`[Naukri] Skipping blacklisted company "${companyName}" for job ${cleanJobId}.`);
         await delay(WAIT_TIME);
         continue;
       }
@@ -300,6 +387,7 @@ export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
     } catch (err) {
       console.error(`[Naukri] Error processing job ${jobId}:`, err);
     } finally {
+      await closeChildTabs(browser, page);
       await safeClosePage(page);
     }
   }

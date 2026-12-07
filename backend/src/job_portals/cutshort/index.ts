@@ -6,7 +6,7 @@ import { addToProcessStream } from "../../cloud/redis/index.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { type DataJob, CURSHORT_URL_JOB, CURSHORT_URL_JOB_SEARCH, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
 import { incrementJobsScraped, incrementJobsAutoApplied } from "../../utils/automationState.ts";
-import { trackAndClosePopups, safeClosePage } from "../../utils/popupManager.ts";
+import { trackAndClosePopups, safeClosePage, closeChildTabs } from "../../utils/popupManager.ts";
 
 async function dismissInterferingModals(page: Page): Promise<boolean> {
   try {
@@ -311,6 +311,7 @@ export default async function cutshort(resilientBrowser: ResilientBrowser): Prom
   } catch (error) {
     console.error("[Cutshort] Automation error:", error);
   } finally {
+    await closeChildTabs(resilientBrowser, page);
     await safeClosePage(page);
   }
 }

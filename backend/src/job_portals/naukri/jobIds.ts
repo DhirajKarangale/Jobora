@@ -3,6 +3,7 @@ import { ResilientBrowser } from "../../utils/resilientBrowser.ts";
 import { filterExistingJobIds } from "../../cloud/db/index.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { JOB_PORTAL_PAGINATATION, NAUKRI_URL_JOB_SEARCH, WAIT_TIME } from "../../utils/constants.ts";
+import { safeClosePage } from "../../utils/popupManager.ts";
 
 const JOB_LINK_SELECTOR = 'a.title';
 
@@ -34,54 +35,67 @@ async function extractJobIds(page: Page): Promise<string[]> {
 
 export async function getJobIds(browser: ResilientBrowser): Promise<string[]> {
   const page = await browser.newPage();
-  try {
-    await page.goto(NAUKRI_URL_JOB_SEARCH, { waitUntil: "domcontentloaded", timeout: 45000 });
-  } catch (err: any) {
-    console.error("[Naukri] Search page navigation timeout or error:", err.message);
-    try { if (!page.isClosed()) await page.close(); } catch {}
-    return [];
-  }
-  await delay(WAIT_TIME);
-
-  let pageCount = JOB_PORTAL_PAGINATATION;
   const jobIds = new Set<string>();
-
-  while (pageCount-- > 0) {
-    const currentJobIds = await extractJobIds(page);
+  try {
+    try {
+      await page.goto(NAUKRI_URL_JOB_SEARCH, { waitUntil: "domcontentloaded", timeout: 45000 });
+    } catch (err: any) {
+      console.error("[Naukri] Search page navigation timeout or error:", err.message);
+      return [];
+    }
     await delay(WAIT_TIME);
 
-    if (currentJobIds.length === 0) {
-      break;
-    }
+    let pageCount = JOB_PORTAL_PAGINATATION;
 
-    const initialSize = jobIds.size;
-    currentJobIds.forEach(id => {
-      if (id) jobIds.add(id.trim().toLowerCase());
-    });
+    while (pageCount-- > 0) {
+      const currentJobIds = await extractJobIds(page);
+      await delay(WAIT_TIME);
 
-    if (jobIds.size === initialSize) {
-      break;
-    }
-
-    try {
-      const nextBtn = await page.evaluateHandle(() => {
-        const spans = Array.from(document.querySelectorAll('a.styles_btn-secondary__2AsIP span'));
-        return spans.find(span => span.textContent?.trim() === 'Next')?.parentElement;
-      });
-
-      if (nextBtn) {
-        await (nextBtn as any).click();
-        await delay(WAIT_TIME);
-      } else {
+      if (currentJobIds.length === 0) {
         break;
       }
-    } catch (err) {
-      break;
-    }
-  }
 
-  await delay(WAIT_TIME);
-  await page.close();
+      const initialSize = jobIds.size;
+      currentJobIds.forEach(id => {
+        if (id) jobIds.add(id.trim().toLowerCase());
+      });
+
+      if (jobIds.size === initialSize) {
+        break;
+      }
+
+      try {
+        const prevFirstHref = await page.$eval(JOB_LINK_SELECTOR, el => (el as HTMLAnchorElement).href).catch(() => '');
+        const nextBtn = await page.evaluateHandle(() => {
+          const spans = Array.from(document.querySelectorAll('a.styles_btn-secondary__2AsIP span, a[class*="btn-secondary"] span'));
+          return spans.find(span => span.textContent?.trim() === 'Next')?.parentElement || null;
+        });
+        const nextEl = nextBtn.asElement();
+
+        if (nextEl) {
+          await (nextEl as any).click();
+          await page.waitForFunction(
+            (sel, prevHref) => {
+              const first = document.querySelector(sel) as HTMLAnchorElement | null;
+              return !!first && first.href !== prevHref;
+            },
+            { timeout: 10000 },
+            JOB_LINK_SELECTOR,
+            prevFirstHref
+          ).catch(() => {});
+          await delay(WAIT_TIME);
+        } else {
+          break;
+        }
+      } catch (err) {
+        break;
+      }
+    }
+
+    await delay(WAIT_TIME);
+  } finally {
+    await safeClosePage(page);
+  }
   const uniqueJobIds = await filterExistingJobIds(jobIds);
   return uniqueJobIds;
 }

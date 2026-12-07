@@ -1,5 +1,5 @@
 import type { Job } from "@/types";
-import { parseJobDescription } from "@/api/queries";
+import { parseJobDescription, getStructuredJobSections } from "@/api/queries";
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -14,7 +14,9 @@ import {
   Clock,
   Calendar,
   ExternalLink,
-  FileText
+  FileText,
+  ListChecks,
+  Layers
 } from "lucide-react";
 
 interface AnalyticsJobModalProps {
@@ -28,6 +30,7 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
 
   const parsed = parseJobDescription(job.description);
   const data = parsed.data;
+  const sections = getStructuredJobSections(data);
   const jobTitle = job.role || parsed.title || "Software Engineer Generic";
 
   return (
@@ -171,18 +174,52 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
                     </div>
                   </div>
                 )}
+
+                {sections.domain && (
+                  <div className="flex items-start gap-3">
+                    <div className="p-2 rounded-lg bg-cyan-500/10 shrink-0">
+                      <Layers className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+                    </div>
+                    <div>
+                      <span className="font-semibold text-muted-foreground block text-[10px] uppercase tracking-wider mb-0.5">Domain</span>
+                      <span className="font-medium text-foreground text-sm">{sections.domain}</span>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {data.skills && Array.isArray(data.skills) && data.skills.length > 0 && (
+              {sections.coreSkills.length > 0 && (
                 <div className="space-y-4 pt-2">
                   <div className="flex items-center gap-2 text-sm font-bold text-foreground">
                     <div className="p-1.5 rounded-md bg-indigo-500/10">
                       <Wrench className="w-4 h-4 text-indigo-500" />
                     </div>
-                    Required Skills
+                    Core Skills
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {data.skills.map((skill, index) => (
+                    {sections.coreSkills.map((skill, index) => (
+                      <Badge
+                        key={index}
+                        variant="outline"
+                        className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border-indigo-500/20 font-medium px-3 py-1.5 text-xs hover:bg-indigo-500/20 transition-colors rounded-lg"
+                      >
+                        {skill}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {sections.secondarySkills.length > 0 && (
+                <div className="space-y-4 pt-2">
+                  <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                    <div className="p-1.5 rounded-md bg-muted">
+                      <Wrench className="w-4 h-4 text-muted-foreground" />
+                    </div>
+                    Secondary Skills
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {sections.secondarySkills.map((skill, index) => (
                       <Badge
                         key={index}
                         variant="outline"
@@ -195,7 +232,48 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
                 </div>
               )}
 
-              {data.extra && Array.isArray(data.extra) && data.extra.length > 0 && (
+              {sections.legacySkills.length > 0 && (
+                <div className="space-y-4 pt-2">
+                  <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                    <div className="p-1.5 rounded-md bg-indigo-500/10">
+                      <Wrench className="w-4 h-4 text-indigo-500" />
+                    </div>
+                    Required Skills
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {sections.legacySkills.map((skill, index) => (
+                      <Badge
+                        key={index}
+                        variant="outline"
+                        className="bg-background text-foreground border-border font-medium px-3 py-1.5 text-xs hover:bg-muted transition-colors rounded-lg"
+                      >
+                        {skill}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {sections.responsibilities.length > 0 && (
+                <div className="space-y-4 pt-2">
+                  <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                    <div className="p-1.5 rounded-md bg-emerald-500/10">
+                      <ListChecks className="w-4 h-4 text-emerald-500" />
+                    </div>
+                    Responsibilities
+                  </div>
+                  <ul className="space-y-3 bg-muted/20 p-5 rounded-2xl border border-border/40 text-sm">
+                    {sections.responsibilities.map((item, index) => (
+                      <li key={index} className="flex items-start gap-3 text-muted-foreground leading-relaxed">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0 mt-2" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {sections.extra.length > 0 && (
                 <div className="space-y-4 pt-2">
                   <div className="flex items-center gap-2 text-sm font-bold text-foreground">
                     <div className="p-1.5 rounded-md bg-amber-500/10">
@@ -204,7 +282,7 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
                     Key Highlights & Perks
                   </div>
                   <ul className="space-y-3 bg-muted/20 p-5 rounded-2xl border border-border/40 text-sm">
-                    {data.extra.map((item, index) => (
+                    {sections.extra.map((item, index) => (
                       <li key={index} className="flex items-start gap-3 text-muted-foreground leading-relaxed">
                         <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 shrink-0 mt-2" />
                         <span>{item}</span>

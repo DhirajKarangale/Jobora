@@ -17,12 +17,17 @@ export interface Job {
 
 export interface ParsedJobData {
   title?: string;
+  role?: string;
   skills?: string[];
+  core_skills?: string[];
+  secondary_skills?: string[];
   experience?: string;
   education?: string;
   salary?: string;
   location?: string;
   employment_type?: string;
+  responsibilities?: string[];
+  domain?: string;
   extra?: string[];
   [key: string]: any;
 }

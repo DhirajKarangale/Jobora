@@ -2,7 +2,7 @@ import { type Page } from "puppeteer-core";
 import { setTimeout as delay } from "node:timers/promises";
 import { WAIT_TIME_AUTO_APPLY, WAIT_TIME } from "../../../utils/constants.ts";
 import { handleNaukriQuestions } from "./questions.ts";
-import { trackAndClosePopups } from "../../../utils/popupManager.ts";
+import { trackAndClosePopups, closeChildTabs } from "../../../utils/popupManager.ts";
 import { ensurePageNameHelper } from "../../../utils/resilientBrowser.ts";
 
 export async function handleNaukriApply(page: Page, jobId: string): Promise<boolean> {
@@ -94,5 +94,9 @@ export async function handleNaukriApply(page: Page, jobId: string): Promise<bool
   } catch (error) {
     console.error(`Failed to apply for Naukri job ${jobId}:`, error);
     return false;
+  } finally {
+    try {
+      await closeChildTabs(page.browser(), page);
+    } catch {}
   }
 }

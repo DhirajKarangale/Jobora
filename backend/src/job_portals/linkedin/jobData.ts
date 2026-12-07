@@ -7,7 +7,7 @@ import { addToProcessStream } from "../../cloud/redis/index.ts";
 import { type DataJob, LINKEDIN_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
 import { incrementJobsScraped, incrementJobsAutoApplied } from "../../utils/automationState.ts";
 import { handleEasyApply } from "./auto_apply/index.ts";
-import { safeClosePage } from "../../utils/popupManager.ts";
+import { safeClosePage, closeChildTabs } from "../../utils/popupManager.ts";
 
 const SELECTORS = {
   description: '[data-sdui-component="com.linkedin.sdui.generated.jobseeker.dsl.impl.aboutTheJob"], .show-more-less-html__markup, .description__text, .jobs-description__content, #job-details, div[class*="description"]',
@@ -641,6 +641,7 @@ async function extractData(browser: ResilientBrowser, jobId: string) {
     return { id: dbId, autoApplied: autoApplySuccess };
 
   } finally {
+    await closeChildTabs(browser, page);
     await safeClosePage(page);
   }
 }

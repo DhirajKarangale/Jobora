@@ -1,5 +1,6 @@
 import { type Browser, type Page } from "puppeteer-core";
 import { edge } from "./browserManager.ts";
+import { beginManagedPageCreation, endManagedPageCreation } from "./popupManager.ts";
 
 const NAME_POLYFILL_SCRIPT = `
 if (typeof window.__name === "undefined") {
@@ -62,7 +63,15 @@ export class ResilientBrowser {
   /** Opens a new page, restarting the browser first if needed. */
   async newPage(): Promise<Page> {
     const browser = await this.getBrowser();
-    const page = await browser.newPage();
+    beginManagedPageCreation();
+    let page: Page;
+    try {
+      page = await browser.newPage();
+      endManagedPageCreation(page.target());
+    } catch (err) {
+      endManagedPageCreation(null);
+      throw err;
+    }
     await ensurePageNameHelper(page);
     return page;
   }

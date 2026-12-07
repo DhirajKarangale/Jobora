@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
 import { type DataJob, WELLFOUND_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
 import { incrementJobsScraped, incrementJobsAutoApplied } from "../../utils/automationState.ts";
-import { trackAndClosePopups, safeClosePage } from "../../utils/popupManager.ts";
+import { trackAndClosePopups, safeClosePage, closeChildTabs } from "../../utils/popupManager.ts";
 
 async function extractData(page: Page, jobId: string) {
   return await page.evaluate(() => {
@@ -435,6 +435,8 @@ async function tryApplyJob(page: Page, resilientBrowser: ResilientBrowser, jobDa
   } catch (error) {
     console.error("[Wellfound] Error in tryApplyJob:", error);
     return false;
+  } finally {
+    await closeChildTabs(resilientBrowser, page);
   }
 }
 
@@ -567,6 +569,7 @@ export async function getJobData(resilientBrowser: ResilientBrowser, jobIds: str
     } catch (err) {
       console.error(`[Wellfound] Error processing job ID ${jobId}:`, err);
     } finally {
+      await closeChildTabs(resilientBrowser, page);
       await safeClosePage(page);
     }
   }

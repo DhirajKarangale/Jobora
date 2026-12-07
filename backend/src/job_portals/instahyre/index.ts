@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { extractJobData } from "./jobData.ts";
 import { INSTAHYRE_URL_JOB_SEARCH, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
 import { incrementJobsAutoApplied, incrementJobsScraped } from "../../utils/automationState.ts";
-import { trackAndClosePopups, safeClosePage } from "../../utils/popupManager.ts";
+import { trackAndClosePopups, safeClosePage, closeChildTabs } from "../../utils/popupManager.ts";
 
 async function isAnyModalOpen(page: Page): Promise<boolean> {
   try {
@@ -798,6 +798,7 @@ export default async function instahyer(resilientBrowser: ResilientBrowser): Pro
         break;
       }
     } finally {
+      await closeChildTabs(resilientBrowser, page);
       await safeClosePage(page);
       page = null;
     }

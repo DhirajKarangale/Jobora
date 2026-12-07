@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import type { Job } from "@/types";
-import { parseJobDescription, useJobs } from "@/api/queries";
+import { parseJobDescription, getStructuredJobSections, useJobs } from "@/api/queries";
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -17,7 +17,9 @@ import {
   Wrench,
   Sparkles,
   Clock,
-  FileText
+  FileText,
+  ListChecks,
+  Layers
 } from "lucide-react";
 
 interface JobDetailModalProps {
@@ -42,6 +44,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
 
   const parsed = parseJobDescription(job.description);
   const data = parsed.data;
+  const sections = getStructuredJobSections(data);
   const jobTitle = job.role || parsed.title || job.companyName || "Job Details";
 
   const isPending = isToggling && toggleVariables?.jobId === job.id;
@@ -149,16 +152,26 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
                   </div>
                 </div>
               )}
+
+              {sections.domain && (
+                <div className="flex items-start gap-2 text-xs">
+                  <Layers className="w-4 h-4 text-cyan-500 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-semibold text-muted-foreground block text-[11px] uppercase tracking-wider">Domain</span>
+                    <span className="font-medium text-foreground">{sections.domain}</span>
+                  </div>
+                </div>
+              )}
             </div>
 
-            {data.skills && Array.isArray(data.skills) && data.skills.length > 0 && (
+            {sections.coreSkills.length > 0 && (
               <div className="space-y-3">
                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-foreground/80">
                   <Wrench className="w-3.5 h-3.5 text-indigo-500" />
-                  Required Skills ({data.skills.length})
+                  Core Skills ({sections.coreSkills.length})
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {data.skills.map((skill, index) => (
+                  {sections.coreSkills.map((skill, index) => (
                     <Badge
                       key={index}
                       variant="secondary"
@@ -171,14 +184,71 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
               </div>
             )}
 
-            {data.extra && Array.isArray(data.extra) && data.extra.length > 0 && (
+            {sections.secondarySkills.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-foreground/80">
+                  <Wrench className="w-3.5 h-3.5 text-slate-500" />
+                  Secondary Skills ({sections.secondarySkills.length})
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {sections.secondarySkills.map((skill, index) => (
+                    <Badge
+                      key={index}
+                      variant="secondary"
+                      className="bg-muted/60 text-foreground/80 border border-border/60 font-medium px-2.5 py-1 text-xs"
+                    >
+                      {skill}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {sections.legacySkills.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-foreground/80">
+                  <Wrench className="w-3.5 h-3.5 text-indigo-500" />
+                  Required Skills ({sections.legacySkills.length})
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {sections.legacySkills.map((skill, index) => (
+                    <Badge
+                      key={index}
+                      variant="secondary"
+                      className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20 font-medium px-2.5 py-1 text-xs hover:bg-indigo-500/20 transition-colors"
+                    >
+                      {skill}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {sections.responsibilities.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-foreground/80">
+                  <ListChecks className="w-3.5 h-3.5 text-emerald-500" />
+                  Responsibilities ({sections.responsibilities.length})
+                </div>
+                <ul className="space-y-2 bg-muted/20 p-4 rounded-xl border border-border/40 text-xs">
+                  {sections.responsibilities.map((item, index) => (
+                    <li key={index} className="flex items-start gap-2.5 text-muted-foreground leading-relaxed">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0 mt-1.5" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {sections.extra.length > 0 && (
               <div className="space-y-3">
                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-foreground/80">
                   <Sparkles className="w-3.5 h-3.5 text-amber-500" />
                   Key Highlights & Perks
                 </div>
                 <ul className="space-y-2 bg-muted/20 p-4 rounded-xl border border-border/40 text-xs">
-                  {data.extra.map((item, index) => (
+                  {sections.extra.map((item, index) => (
                     <li key={index} className="flex items-start gap-2.5 text-muted-foreground leading-relaxed">
                       <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 shrink-0 mt-1.5" />
                       <span>{item}</span>

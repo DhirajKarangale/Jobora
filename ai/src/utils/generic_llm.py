@@ -178,17 +178,27 @@ def _try_groq(query: str, temperature: float) -> Optional[str]:
     for idx in active_indices:
         logger.info(f"Trying Groq key {idx + 1}/{len(groq_keys)}")
         try:
-            llm = ChatGroq(model_name=model_name, groq_api_key=groq_keys[idx], temperature=temperature)
+            llm = ChatGroq(
+                model_name=model_name,
+                groq_api_key=groq_keys[idx],
+                temperature=temperature,
+                max_retries=0,
+            )
             text = _extract_message_text(llm.invoke(query))
             if not text.strip():
                 raise ValueError("Empty response returned by Groq.")
-            _key_cursors["groq"] = idx
+            _key_cursors["groq"] = (idx + 1) % len(groq_keys)
             return text
         except Exception as e:
             logger.info(f"Error with Groq key {idx + 1}: {e}")
             if _is_permanent_key_error(e):
                 _permanent_exhausted_keys["groq"].add(idx)
             _key_cursors["groq"] = (idx + 1) % len(groq_keys)
+            # If the prompt itself exceeds Groq's per-request TPM payload limit (413),
+            # cycling identical requests across remaining keys will fail identically.
+            if _get_http_status_code(e) == 413 or "request too large" in str(e).lower():
+                logger.info("Prompt exceeds Groq payload/TPM limit; falling back to next provider immediately.")
+                break
     return None
 
 
@@ -216,7 +226,7 @@ def _try_gemini(query: str, temperature: float) -> Optional[str]:
             text = _extract_message_text(llm.invoke(query))
             if not text.strip():
                 raise ValueError("Empty response returned by Gemini.")
-            _key_cursors["gemini"] = idx
+            _key_cursors["gemini"] = (idx + 1) % len(gemini_keys)
             return text
         except Exception as e:
             logger.info(f"Error with Gemini key {idx + 1}: {e}")

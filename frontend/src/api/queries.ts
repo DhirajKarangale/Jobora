@@ -19,10 +19,58 @@ export function parseJobDescription(description: string | null): ParsedDescripti
     const trimmed = description.trim();
     if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
       const parsed = JSON.parse(trimmed) as ParsedJobData;
-      return { isJson: true, data: parsed, raw: description, title: parsed.title || "" };
+      return { isJson: true, data: parsed, raw: description, title: parsed.title || parsed.role || "" };
     }
   } catch { }
   return { isJson: false, data: null, raw: description, title: "" };
+}
+
+export interface StructuredJobSections {
+  coreSkills: string[];
+  secondarySkills: string[];
+  legacySkills: string[];
+  responsibilities: string[];
+  extra: string[];
+  domain: string | null;
+}
+
+function cleanStringList(items: unknown): string[] {
+  if (!Array.isArray(items)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of items) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    const key = trimmed.toLowerCase();
+    if (trimmed && !seen.has(key)) {
+      seen.add(key);
+      result.push(trimmed);
+    }
+  }
+  return result;
+}
+
+export function getStructuredJobSections(data: ParsedJobData | null): StructuredJobSections {
+  const coreSkills = cleanStringList(data?.core_skills);
+  const coreKeySet = new Set(coreSkills.map((s) => s.toLowerCase()));
+  const secondarySkills = cleanStringList(data?.secondary_skills).filter(
+    (s) => !coreKeySet.has(s.toLowerCase())
+  );
+  const legacySkills =
+    coreSkills.length === 0 && secondarySkills.length === 0 ? cleanStringList(data?.skills) : [];
+  const responsibilities = cleanStringList(data?.responsibilities);
+  const extra = cleanStringList(data?.extra);
+  const rawDomain = typeof data?.domain === "string" ? data.domain.trim() : "";
+  const domain = rawDomain && rawDomain.toLowerCase() !== "not provided" ? rawDomain : null;
+
+  return {
+    coreSkills,
+    secondarySkills,
+    legacySkills,
+    responsibilities,
+    extra,
+    domain,
+  };
 }
 
 export function getSourceShortName(source: string | null): string {
