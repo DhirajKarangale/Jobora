@@ -23,7 +23,7 @@ Beyond Infosys, built a Customer 360 & Next Best Action AI copilot for the Snowf
 
 Passionate open-source contributor — published production-grade npm libraries with 5K+ cumulative downloads (SatyaMark React SDK with 4K+ downloads, PDF & PPT Export with 1.1K+ downloads). Shipped consumer Android applications with 1.5M+ Google Play Store downloads. Active builder across AI and developer tooling.
 
-Recognized nationally and internationally — **Claude Certified Architect – Professional** (Anthropic), selected as 1 of 150 elite builders globally from 5,000+ applicants for Anthropic's flagship Claude hackathon (Push to Prod 2026), Google Buildathon Winner (Best GenAI Solution Award, Infosys Cohere Award, featured on Google Marketplace), HackWithInfy Finalist (national-level coding competition by Infosys), and LeetCode Knight (Rating: 2,012, top 2.45% globally, 1,000+ problems solved across data structures, graph theory, dynamic programming, and system design).
+Recognized nationally and internationally — **Claude Certified Architect – Professional** (Anthropic), selected as 1 of 150 elite builders globally from 5,000+ applicants for Anthropic's flagship Claude hackathon (Push to Prod 2026), team shortlisted at Rank 62 out of 6,000+ applicants in the OpenAI Hackathon, Google Buildathon Winner (Best GenAI Solution Award, Infosys Cohere Award, featured on Google Marketplace), HackWithInfy Finalist (national-level coding competition by Infosys), and LeetCode Knight (Rating: 2,012, top 2.45% globally, 1,000+ problems solved across data structures, graph theory, dynamic programming, and system design).
 
 Core strengths: agentic AI architecture (LangChain, LangGraph, RAG, multi-agent orchestration, agent memory, guardrails, MCP, Claude Agent SDK, Google ADK), LLM integration & inference (prompt engineering, context engineering, semantic caching, prompt caching, token headroom management, structured outputs, tool calling, AI-as-a-judge evals, LangSmith), full-stack engineering (React 18/19, Next.js, Node.js, Express.js, NestJS, TypeScript, Python FastAPI, Java 17/21, Spring Boot, Spring Security, Spring Data JPA, Hibernate), distributed systems design (gRPC, Protobuf, microservices, Redis Streams, WebSockets, SSE, Transactional Outbox, Idempotency), database performance (PostgreSQL, MySQL, MSSQL, composite B-Tree indexing, EXPLAIN ANALYZE, HikariCP connection pooling, Qdrant, FAISS, pgvector), and shipping production software with speed, quality, and security.
 
@@ -413,6 +413,7 @@ Job-matching platform for students to discover part-time and internship opportun
 ### Awards & Honors
 - **Google Buildathon Winner** — Won the buildathon, featured on Google Marketplace, received Best GenAI Solution Award / Best Solution Award and Infosys Cohere Award for universal multimodal data intelligence.
 - **Anthropic's Flagship Claude Hackathon (Push to Prod 2026)** — Selected as **1 of 150 elite builders globally** from 5,000+ applicants to build cutting-edge agentic workflows with Anthropic and Claude.
+- **OpenAI Hackathon** — Team shortlisted at **Rank 62** out of **6,000+ applicants**.
 - **HackWithInfy Finalist** — National-level coding competition finalist by Infosys.
 - **LeetCode Knight** — **2,012 Rating**, ranked in the top **2.45% globally** with **1,000+ problems solved** across data structures, graph theory, dynamic programming, and system design.
 
@@ -424,6 +425,7 @@ Job-matching platform for students to discover part-time and internship opportun
 ### Hackathons & Engineering Challenges
 - **Google Buildathon** — Winner, Best GenAI Solution Award, Infosys Cohere Award.
 - **Anthropic's Flagship Claude Hackathon (Push to Prod 2026)** — Selected builder (1 of 150 from 5,000+ applicants).
+- **OpenAI Hackathon** — Team shortlisted at **Rank 62** out of **6,000+ applicants**.
 - **HackWithInfy** — Finalist.
 - **Snowflake CoCo CLI Hackathon 2026 (GCC Edition)** — Builder & Copilot Architect.
 - **Meta Global AI Developer Hackathon** — Participant.
