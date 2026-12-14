@@ -1,44 +1,41 @@
 % --- HEADER ---
-\documentclass[letterpaper,11pt]{article}
+\documentclass[letterpaper,10pt]{article}
 
-\usepackage{latexsym}
+\usepackage{fontspec}
+\setmainfont{TeX Gyre Termes}[
+    Ligatures=NoCommon
+]
 \usepackage{titlesec}
 \usepackage[dvipsnames]{xcolor}
 \usepackage{enumitem}
-\usepackage[hidelinks,pdfnewwindow]{hyperref}
-\usepackage{fancyhdr}
+\usepackage{lua-ul}
+\usepackage[hidelinks,bookmarks=false,pdfnewwindow]{hyperref}
 \usepackage[english]{babel}
 \usepackage{geometry}
-\input{glyphtounicode}
 
 % --- MARGINS & SPACING CONFIGURATION ---
 \geometry{
     letterpaper,
     left=0.35in,
     right=0.35in,
-    top=0.2in,
-    bottom=0.2in,
+    top=0.22in,
+    bottom=0.22in,
     headheight=0pt,
     headsep=0pt
 }
 
-\pagestyle{fancy}
-\fancyhf{}
-\fancyfoot{}
-\renewcommand{\headrulewidth}{0pt}
-\renewcommand{\footrulewidth}{0pt}
-\setlength{\footskip}{10pt}
+\pagestyle{empty}
 \raggedbottom
 \raggedright
 \urlstyle{same}
-\pdfgentounicode=1
 
 % --- GLOBAL LIST VARIABLES ---
 \setlist[itemize]{
-    label={--},
-    itemsep=2pt,
+    label={\textbullet},
+    labelsep=0.5em,
+    itemsep=1.2pt,
     parsep=0pt,
-    topsep=1.5pt,
+    topsep=1pt,
     partopsep=0pt,
     leftmargin=*
 }
@@ -48,19 +45,19 @@
 \setlist[skillslist]{
     label={},
     leftmargin=0pt,
-    itemsep=2pt,
+    itemsep=1.2pt,
     parsep=0pt,
-    topsep=1.5pt,
+    topsep=1pt,
     partopsep=0pt
 }
 
 % --- SECTION FORMATTING ---
-\titlespacing*{\section}{0pt}{4pt}{2.5pt}
+\titlespacing*{\section}{0pt}{3pt}{1.5pt}
 \titleformat{\section}{
-  \scshape\raggedright\large
+  \bfseries\raggedright\large
 }{}{0em}{}[\color{black}\titlerule]
 
-\titlespacing*{\subsection}{0pt}{4pt}{1pt}
+\titlespacing*{\subsection}{0pt}{2.5pt}{0.5pt}
 \titleformat{\subsection}{
   \small\bfseries
 }{}{0em}{}
@@ -69,70 +66,79 @@
 \begin{document}
 
 % --- NAME & CONTACT ---
-{\centering
-    $\vcenter{\hbox{\Huge \scshape \spaceskip=0.24em\relax Dhiraj Karangale}}$%
-    \hspace{25pt}%
-    $\vcenter{\hbox{\small \bfseries AI Engineer \enskip$|$\enskip Forward Deployed Engineer}}$%
-    \par\vspace{2pt}
-    {\small
-    \underline{+91 7620320595} \enskip
-    \href{mailto:dakarangale02@gmail.com}{\underline{dakarangale02@gmail.com}} \enskip
-    \href{https://www.linkedin.com/in/dhiraj-karangale-464ab91bb/}{\underline{linkedin/dhiraj-karangale}} \enskip
-    \href{https://github.com/DhirajKarangale}{\underline{github/DhirajKarangale}} \enskip
-    \href{https://dhirajkarangale.vercel.app}{\underline{Portfolio}}}\par
-}
+\noindent{\huge\bfseries Dhiraj Karangale}\hfill{\fontsize{11}{13}\selectfont AI Engineer - Forward Deployed Engineer}\hspace*{0.25in}\par\vspace{3pt}
+\noindent{\small
++91 7620320595 \hspace{6pt}%
+\href{mailto:dakarangale02@gmail.com}{\underLine{dakarangale02@gmail.com}} \hspace{6pt}%
+\href{https://www.linkedin.com/in/dhiraj-karangale-464ab91bb/}{\underLine{linkedin.com/in/dhiraj-karangale-464ab91bb}} \hspace{6pt}%
+\href{https://github.com/DhirajKarangale}{\underLine{github.com/dhirajkarangale}} \hspace{6pt}%
+\href{https://dhirajkarangale.vercel.app}{\underLine{dhirajkarangale.vercel.app}}}\par
+\vspace{3pt}
 
 % --- SKILLS ---
-\section{Skills}
+\section{SKILLS}
 \begin{skillslist}
-    \item \textbf{Agentic AI:} Generative AI, Large Language Models (LLMs), Multi-Agent Systems, LangGraph, Model Context Protocol (MCP), Claude Agent SDK, Google ADK, LangChain, Tool Use, Function Calling, A2A Protocol
-    \item \textbf{RAG \& Models:} Retrieval-Augmented Generation (RAG), Hybrid Search, Vector Databases (Qdrant, FAISS), Vision-Language Models, Transformers, Fine-Tuning, OpenAI API, Anthropic Claude API, Google Gemini API
-    \item \textbf{Evals \& Optimization:} Context Engineering, Prompt Engineering, LLM Evaluation (Evals), LLM-as-a-Judge, LangSmith, Langfuse, Ragas, AI Guardrails, Token Optimization, Latency Optimization
-    \item \textbf{Backend \& Cloud:} Python (AsyncIO), FastAPI, TypeScript, JavaScript, React, Node.js, SQL, PostgreSQL, Redis, REST APIs, WebSockets, Docker, CI/CD, AWS Bedrock, S3, Google Vertex AI, GCP (Cloud Run, Cloud SQL)
+    \item \textbf{Agentic AI:} Generative AI (GenAI), Large Language Models (LLMs), Multi-Agent Orchestration, LangGraph, LangChain, ReAct, Model Context Protocol (MCP), Claude Agent SDK, Google ADK, A2A Protocol, Function Calling, Agent Memory, LLM Gateway
+    \item \textbf{RAG \& Models:} Retrieval-Augmented Generation (Hybrid RAG), Dense and Sparse Retrieval, Vector DBs (Qdrant, FAISS), Cross-Encoder Reranking, BM25, \mbox{Vision-Language Models}, PyTorch, Hugging Face, Faster-Whisper, OpenAI (GPT), Claude, Gemini, Llama
+    \item \textbf{Evals \& Guardrails:} Prompt \& Context Engineering, Structured Outputs (Pydantic, JSON Schema), Prompt \& Semantic Caching, Token \& Latency Optimization, LLM Evaluation, LLM-as-a-Judge, LangSmith, Langfuse, Ragas, AI Guardrails, Zero-Trust RBAC
+    \item \textbf{Full-Stack \& Cloud:} Python (AsyncIO), FastAPI, TypeScript, React, Node.js, SQL, PostgreSQL, REST APIs, Redis Streams, Dead-Letter Queues, SSE, WebSockets, Docker, CI/CD, AWS (Bedrock, S3), GCP (Vertex AI, Cloud Run), Snowflake Cortex
 \end{skillslist}
 
 % --- EXPERIENCE ---
-\section{Experience}
+\section{EXPERIENCE}
 
-\subsection{Infosys $|$ \normalfont\footnotesize\emph{Specialist Programmer -- Software Development Engineer} \hspace*{\fill} \normalfont\small Aug 2024 -- Present}
+\subsection{Infosys, \normalfont\small Specialist Programmer - Software Development Engineer (Aug 2024 - Present)}
 \begin{itemize}
-    \item Architected \textbf{DB Wiki}, an \textbf{LLM wiki} and \textbf{multi-agent Text-to-SQL (NL2SQL)} platform for \textbf{2,500+ tables} via \textbf{LangGraph} (ReAct, tool calling) and PostgreSQL introspection; built a two-tier \textbf{semantic cache} (BM25 + TF-IDF) with \textbf{prompt caching}, cutting latency by \textbf{40\%} and token costs by \textbf{50\%}.
-    \item Enforced \textbf{RBAC} query guardrails, \textbf{Prompt Injection Defense}, and \textbf{token headroom management} in DB Wiki, alongside deterministic-to-semantic SQL validation and automated \textbf{hallucination detection}.
-    \item Built a schema-driven \textbf{multimodal document intelligence} platform (PDFs, scans, spreadsheets) with layout-aware \textbf{OCR} (bounding boxes), \textbf{structured outputs}, and \textbf{AI-as-a-judge} LLM evaluation harnesses on \textbf{GCP} -- \textbf{won Google Buildathon}, cutting processing time by \textbf{80\%}.
-    \item Engineered a \textbf{Transcript-to-PDD} platform converting meeting videos and transcripts into technical specs via \textbf{LangGraph Human-in-the-Loop (HITL)} checkpointing, \textbf{context compaction}, and \textbf{multimodal video analysis} (OCR + VLM grounding), reducing turnaround from hours to \textbf{$<$5 minutes} (\textbf{95\%+ reduction}).
-    \item Developed async \textbf{Python (FastAPI)} and \textbf{Redis Streams} worker pipelines for concurrent multimodal ingestion with \textbf{Server-Sent Events (SSE)} live token streaming to \textbf{React/TypeScript} UIs on \textbf{AWS} and \textbf{GCP}; improved API throughput by \textbf{25\%} via PostgreSQL and microservices optimizations.
+    \item Shipped \textbf{DB Wiki} to production across \textbf{2,500+ enterprise tables}, orchestrating \textbf{Navigator, Planner, Writer, and Validator} agents in \textbf{LangGraph} (ReAct loops, CTE synthesis) with \textbf{PostgreSQL} introspection and MD5 schema-drift detection.
+    \item Engineered a two-tier \textbf{query-plan cache} (BM25 lexical matching, TF-IDF cosine similarity) paired with provider \textbf{prompt caching} and \textbf{token headroom management}, cutting production latency by \textbf{40\%} and token costs by \textbf{50\%}.
+    \item Enforced production \textbf{RBAC query guardrails}, \textbf{Prompt Injection Defense}, and deterministic-to-semantic \textbf{post-LLM SQL validation} (syntax, schema qualification, \textbf{hallucination detection}) with automated self-correction retry loops.
+    \item Built a production schema-driven \textbf{multimodal document intelligence} platform on \textbf{GCP (Cloud Run)} with adaptive quality routing, \textbf{layout-aware OCR} (bounding boxes), and \textbf{LLM-as-a-Judge} evals, winning \textbf{Google Buildathon} (\textbf{80\%} faster).
+    \item Engineered a production \textbf{Transcript-to-PDD} system converting meeting videos into specs via \textbf{LangGraph HITL} persistent checkpointing, \textbf{context compaction}, and \textbf{VLM} visual-evidence mapping, cutting turnaround to \textbf{\textless 5 minutes} (\textbf{95\%+} reduction).
+    \item Built horizontally scalable \textbf{Python (FastAPI)} and \textbf{Redis Streams} consumer-group pipelines on \textbf{AWS} and \textbf{GCP} with \textbf{SSE} live token streaming to \textbf{React} UIs; tuned \textbf{PostgreSQL} composite \textbf{B-Tree indexes}, boosting API throughput by \textbf{25\%}.
+\end{itemize}
+
+\subsection{Saral Group, \normalfont\small Full-Stack Developer Intern (Jan 2024 - Jun 2024)}
+\begin{itemize}
+    \item Built responsive \textbf{React} collaboration UIs with \textbf{WebSockets} for real-time messaging, live state sync, and optimistic updates.
+    \item Developed \textbf{Node.js} REST APIs with \textbf{JWT} HTTP-only cookie sessions, token refresh flows, and \textbf{Google OAuth 2.0} authentication.
 \end{itemize}
 
 % --- ACHIEVEMENTS ---
-\section{Achievements}
+\section{ACHIEVEMENTS}
 \begin{itemize}
-    \item \textbf{Claude Certified Architect -- Professional} \& \textbf{Claude Certified Developer -- Professional}.
-    \item \textbf{Google Buildathon Winner} -- \textbf{Best GenAI Solution Award}; featured on \textbf{Google Marketplace}.
-    \item \textbf{Anthropic Claude Hackathon (Push to Prod 2026)} -- \textbf{1 of 100 builders globally} (5,000+ applicants).
-    \item \href{https://leetcode.com/u/DhirajKarangale/}{\underline{\textbf{LeetCode Knight}}} (2,012 Rating) -- Top \textbf{2.45\% globally}, \textbf{1,100+ DSA problems solved}.
-    \item Published \href{https://www.npmjs.com/~dhirajkarangale}{\underline{\textbf{open-source npm libraries}}} (\textbf{5K+ downloads}; \textbf{satyamark-react}, 4K+); shipped Android apps with \textbf{1.5M+ Google Play Store downloads}.
+    \item \textbf{Claude Certified Architect (Professional)} and \textbf{Claude Certified Developer (Professional)} (Anthropic).
+    \item \textbf{Google Buildathon Winner} (Best GenAI Solution and \textbf{Infosys Cohere Award}); featured on \textbf{Google Marketplace}.
+    \item \textbf{Anthropic Push to Prod 2026} (1 of 100 of 5,000+); \textbf{OpenAI Hackathon} (Rank 62 of 6,000+); \textbf{HackWithInfy Finalist}.
+    \item \href{https://leetcode.com/u/DhirajKarangale/}{\textbf{\underLine{LeetCode Knight}}} (2,012 Rating): top \textbf{2.45\% globally}, \textbf{1,100+ DSA problems solved}.
+    \item Published \href{https://www.npmjs.com/~dhirajkarangale}{\textbf{\underLine{open-source npm libraries}}} (\textbf{5K+ downloads}; satyamark-react, 4K+); \textbf{1.5M+ Play Store} app downloads.
 \end{itemize}
 
 % --- PROJECTS ---
-\section{Projects}
+\section{PROJECTS}
 
-\subsection{\href{https://customer360-theta.vercel.app/}{\underline{Customer 360}} $|$ \normalfont\footnotesize\emph{LangGraph, MCP, Google ADK, Hybrid RAG, Snowflake Cortex, FAISS, Docker, PostgreSQL} \hspace*{\fill} \normalfont\small 2026}
+\subsection{\href{https://customer360-theta.vercel.app/}{\underLine{Customer 360}} \normalfont\small (2026) - LangGraph, MCP, Google ADK, Hybrid RAG, Snowflake Cortex, FAISS, Docker, PostgreSQL}
 \begin{itemize}
-    \item Built a \textbf{multi-agent AI copilot} unifying PostgreSQL policy data and Snowflake logs via \textbf{hybrid RAG} and \textbf{semantic search} (Snowflake Arctic Embed + \textbf{FAISS}), \textbf{ReAct} tool calling, and read-only \textbf{Text-to-SQL}.
-    \item Engineered \textbf{multi-tier agent memory} (LangGraph, Redis sliding-window, episodic) and an \textbf{LLM Gateway} with \textbf{multi-provider failover}, token exhaustion handling, and \textbf{semantic caching} (\textbf{35\%} cost reduction).
-    \item Developed an autonomous \textbf{Next Best Action} engine via \textbf{MCP}, \textbf{Google ADK}, \textbf{Pydantic} structured outputs with \textbf{zero-trust RBAC}, validating \textbf{92\%+ faithfulness} in \textbf{LangSmith} AI-as-a-judge evals.
+    \item Architected a production-ready \textbf{multi-agent AI copilot} on \textbf{Snowpark Container Services} unifying \textbf{PostgreSQL} policy data and Snowflake logs via \textbf{hybrid RAG} (Arctic Embed, \textbf{FAISS}), \textbf{ReAct} tools, and read-only \textbf{Text-to-SQL}.
+    \item Engineered \textbf{multi-tier agent memory} (LangGraph state, Redis sliding-window, episodic) and an \textbf{LLM Gateway} with \textbf{multi-provider fallback cascades} (Gemini, Groq Llama, Cortex) and exhaustion handling, cutting costs \textbf{35\%} via \textbf{semantic caching}.
+    \item Built an autonomous \textbf{Next Best Action} engine via \textbf{MCP}, \textbf{Google ADK}, and \textbf{Pydantic} schemas with \textbf{zero-trust RBAC} tenant isolation, validating \textbf{92\%+ faithfulness} in \textbf{LangSmith} golden-dataset regression evals (\textbf{LLM-as-a-Judge}).
 \end{itemize}
 
-\subsection{\href{https://github.com/DhirajKarangale/Mira}{\underline{MIRA}} $|$ \normalfont\footnotesize\emph{LangGraph, Local-First RAG, Qdrant, VLMs, Faster-Whisper, Tauri 2, TypeScript, FastAPI} \hspace*{\fill} \normalfont\small 2026}
+\subsection{\href{https://github.com/DhirajKarangale/Mira}{\underLine{MIRA}} \normalfont\small (2026) - LangGraph, Local-First RAG, Qdrant, VLMs, Faster-Whisper, React, TypeScript, FastAPI}
 \begin{itemize}
-    \item Architected a \textbf{privacy-first agentic AI assistant} with \textbf{local-first hybrid RAG} (dense search + \textbf{cross-encoder reranking}), proactive daily workflows, and \textbf{LangGraph} agent orchestration.
-    \item Engineered a multimodal desktop ingestion pipeline (\textbf{Redis Streams}, perceptual-hash deduplication, \textbf{layout-aware OCR}, \textbf{VLM} enrichment), indexing 1024-dim embeddings into a \textbf{Qdrant} knowledge base.
-    \item Designed \textbf{layered agent memory} with local \textbf{PyTorch}/\textbf{Hugging Face} Qwen embeddings, temporal retrieval, and on-device \textbf{Voice AI} at \textbf{$<$850ms} latency, with context minimization and an encrypted \textbf{SQLCipher} vault.
+    \item Architected a \textbf{privacy-first AI assistant} in \textbf{FastAPI} and \textbf{React} using cyclic \textbf{LangGraph} state machines and \textbf{local-first hybrid RAG} (dense search, \textbf{cross-encoder reranking}, temporal search) for proactive daily workflows.
+    \item Engineered an event-driven multimodal pipeline (\textbf{Redis Streams}, perceptual-hash deduplication, \textbf{layout-aware OCR}, \textbf{VLM} enrichment) indexing 1024-dim local \textbf{Qwen} embeddings into \textbf{Qdrant} with layered memory and \textbf{SQLCipher}.
+    \item Integrated on-device \textbf{Voice AI} (Faster-Whisper STT, local neural TTS) at \textbf{\textless 850ms} latency with strict context minimization.
+\end{itemize}
+
+\subsection{\href{https://satyamark.vercel.app/}{\underLine{SatyaMark}} \normalfont\small (2025) - Claude Agent SDK, LangGraph, Multimodal RAG, Redis Streams, WebSockets, React, Node.js}
+\begin{itemize}
+    \item Built an open-source, production-grade \textbf{multimodal verification platform} via \textbf{Claude Agent SDK}, \textbf{LangGraph}, and live web search for \textbf{Map-Reduce} fact-checking across 5+ sources (\textbf{90\%+ faithfulness}, calibrated confidence) and AI image forensics.
+    \item Engineered fault-tolerant \textbf{Redis Streams} worker pools with \textbf{exponential backoff}, \textbf{dead-letter queues (DLQ)}, API failover, and \textbf{WebSocket} streaming; published \href{https://www.npmjs.com/package/satyamark-react}{\textbf{\underLine{satyamark-react}}} on npm (\textbf{4K+ downloads}).
 \end{itemize}
 
 % --- EDUCATION ---
-\section{Education}
+\section{EDUCATION}
 
-\subsection{Sinhgad College of Engineering, Pune $|$ \normalfont\footnotesize\emph{B.E. Computer Engineering (CGPA: 8.18)} \hspace*{\fill} \normalfont\small 2021 -- 2024}
+\subsection{Sinhgad College of Engineering, Pune, \normalfont\small B.E. Computer Engineering, CGPA: 8.18 (2021 - 2024)}
 
 \end{document}
