@@ -18,7 +18,7 @@
     letterpaper,
     left=0.35in,
     right=0.35in,
-    top=0.22in,
+    top=0.4in,
     bottom=0.22in,
     headheight=0pt,
     headsep=0pt
@@ -81,7 +81,7 @@
     \item \textbf{Agentic AI:} Generative AI (GenAI), Large Language Models (LLMs), Multi-Agent Orchestration, LangGraph, LangChain, ReAct, Model Context Protocol (MCP), Claude Agent SDK, Google ADK, A2A Protocol, Function Calling, Agent Memory, LLM Gateway
     \item \textbf{RAG \& Models:} Retrieval-Augmented Generation (Hybrid RAG), Dense and Sparse Retrieval, Vector DBs (Qdrant, FAISS), Cross-Encoder Reranking, BM25, \mbox{Vision-Language Models}, PyTorch, Hugging Face, Faster-Whisper, OpenAI (GPT), Claude, Gemini, Llama
     \item \textbf{Evals \& Guardrails:} Prompt \& Context Engineering, Structured Outputs (Pydantic, JSON Schema), Prompt \& Semantic Caching, Token \& Latency Optimization, LLM Evaluation, LLM-as-a-Judge, LangSmith, Langfuse, Ragas, AI Guardrails, Zero-Trust RBAC
-    \item \textbf{Full-Stack \& Cloud:} Python (AsyncIO), FastAPI, TypeScript, React, Node.js, SQL, PostgreSQL, REST APIs, Redis Streams, Dead-Letter Queues, SSE, WebSockets, Docker, CI/CD, AWS (Bedrock, S3), GCP (Vertex AI, Cloud Run), Snowflake Cortex
+    \item \textbf{Full-Stack \& Cloud:} Python (AsyncIO), FastAPI, TypeScript, React, Node.js, SQL, PostgreSQL, REST APIs, Redis, Dead-Letter Queues, SSE (Server Sent Events), WebSockets, Docker, CI/CD, AWS (Bedrock, S3), GCP (Vertex AI, Cloud Run), Snowflake Cortex
 \end{skillslist}
 
 % --- EXPERIENCE ---
@@ -89,12 +89,12 @@
 
 \subsection{Infosys, \normalfont\small Specialist Programmer - Software Development Engineer (Aug 2024 - Present)}
 \begin{itemize}
-    \item Shipped \textbf{DB Wiki} to production across \textbf{2,500+ enterprise tables}, orchestrating \textbf{Navigator, Planner, Writer, and Validator} agents in \textbf{LangGraph} (ReAct loops, CTE synthesis) with \textbf{PostgreSQL} introspection and MD5 schema-drift detection.
-    \item Engineered a two-tier \textbf{query-plan cache} (BM25 lexical matching, TF-IDF cosine similarity) paired with provider \textbf{prompt caching} and \textbf{token headroom management}, cutting production latency by \textbf{40\%} and token costs by \textbf{50\%}.
-    \item Enforced production \textbf{RBAC query guardrails}, \textbf{Prompt Injection Defense}, and deterministic-to-semantic \textbf{post-LLM SQL validation} (syntax, schema qualification, \textbf{hallucination detection}) with automated self-correction retry loops.
-    \item Built a production schema-driven \textbf{multimodal document intelligence} platform on \textbf{GCP (Cloud Run)} with adaptive quality routing, \textbf{layout-aware OCR} (bounding boxes), and \textbf{LLM-as-a-Judge} evals, winning \textbf{Google Buildathon} (\textbf{80\%} faster).
-    \item Engineered a production \textbf{Transcript-to-PDD} system converting meeting videos into specs via \textbf{LangGraph HITL} persistent checkpointing, \textbf{context compaction}, and \textbf{VLM} visual-evidence mapping, cutting turnaround to \textbf{\textless 5 minutes} (\textbf{95\%+} reduction).
-    \item Built horizontally scalable \textbf{Python (FastAPI)} and \textbf{Redis Streams} consumer-group pipelines on \textbf{AWS} and \textbf{GCP} with \textbf{SSE} live token streaming to \textbf{React} UIs; tuned \textbf{PostgreSQL} composite \textbf{B-Tree indexes}, boosting API throughput by \textbf{25\%}.
+    \item Built \textbf{DB Wiki}, an enterprise \textbf{NL2SQL (Natural Language to SQL / Text-to-SQL)} platform over \textbf{2,500+ tables}, introspecting \textbf{PostgreSQL system catalogs} (MD5 drift tracking) into searchable \textbf{LLM wikis} for plain-English queries.
+    \item Orchestrated \textbf{DB Wiki}'s \textbf{LangGraph} agents (Navigator discovery, \textbf{ReAct} Planner, \textbf{CTE SQL} Writer, Validator) with a \textbf{BM25/TF-IDF semantic cache}, \textbf{prompt caching}, and token headroom, cutting latency \textbf{40\%} and token costs \textbf{50\%}.
+    \item Enforced \textbf{RBAC (Role-Based Access Control)} guardrails, \textbf{prompt-injection defense}, and deterministic-to-semantic \textbf{post-LLM SQL validation} (syntax, cross-schema checks, \textbf{hallucination detection}) with auto-retry loops in \textbf{DB Wiki}.
+    \item Developed \textbf{Universal Document Extraction (UDE)}, a schema-driven \textbf{IDP} platform on \textbf{GCP (Cloud Run)} turning PDFs, images, Excel, and CSV into structured outputs via \textbf{layout-aware OCR} and \textbf{LLM-as-a-Judge} evals (\textbf{80\%} faster; \textbf{Google Buildathon Winner}).
+    \item Engineered \textbf{Transcript-to-PDD}, converting meeting videos and transcripts into \textbf{Process Design Documents (PDDs)} via \textbf{LangGraph HITL} checkpointing, \textbf{context compaction}, and \textbf{OCR/VLM} mapping, cutting turnaround to \textbf{\textless 5 min} (\textbf{95\%+} reduction).
+    \item Scaled \textbf{Python (FastAPI)} and \textbf{Redis Streams} consumer-group pipelines on \textbf{AWS} and \textbf{GCP} with \textbf{SSE} live token streaming to \textbf{React} UIs; tuned \textbf{PostgreSQL} composite \textbf{B-Tree indexes}, boosting API throughput by \textbf{25\%}.
 \end{itemize}
 
 \subsection{Saral Group, \normalfont\small Full-Stack Developer Intern (Jan 2024 - Jun 2024)}
