@@ -55,7 +55,7 @@ class ResumeContentSlots:
     headline: str
     skills: List[Tuple[str, str]]  # (label, plain/markdown-bold value)
     experiences: List[List[str]]   # bullet lists matching template.experiences lengths
-    projects: List[Dict[str, object]]  # [{"tech_stack": str, "bullets": list[str]}]
+    projects: List[Dict[str, object]]  # [{"tech_stack": str, "bullets": list[str], optional "header_prefix": str, optional "inline_links": dict}]
 
 
 _SECTION_RE = re.compile(r"^\\section\{([^}]+)\}\s*$", re.MULTILINE)
@@ -221,7 +221,7 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
     hl_line_start = hl_match.start()
     hl_line_end = hl_match.end()
     headline_prefix = header_raw[:hl_line_start] + hl_match.group(1)
-    headline = hl_match.group(2).strip()
+    headline = hl_match.group(2).replace(r"\&", "&").strip()
     headline_suffix = hl_match.group(3)
     contact_block = header_raw[hl_line_end:]
 
@@ -291,7 +291,7 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
             tech_stack = ""
 
         title_m = re.search(r"\\underLine\{([^}]+)\}", header_line)
-        title = title_m.group(1).strip() if title_m else f"Project {i + 1}"
+        title = title_m.group(1).replace(r"\&", "&").strip() if title_m else f"Project {i + 1}"
 
         items_raw = _extract_itemize_items(sub_block)
         bullets = []
@@ -358,10 +358,10 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
     headline_tex = markdown_inline_to_latex(content.headline or template.headline, allow_bold=False)
     header_part = f"{template.headline_prefix}{headline_tex}{template.headline_suffix}{template.contact_block}"
 
-    # SKILLS (exact count and \textbf{Label:} formatting)
+    # SKILLS (exact count, strictly locked \textbf{Label:} formatting)
     skill_lines = [template.skills_header, template.skills_open]
     for orig_slot, (new_label, new_val) in zip(template.skills, content.skills):
-        label_clean = (new_label or orig_slot.label).strip()
+        label_clean = (orig_slot.label or new_label or "").strip()
         if label_clean and not label_clean.endswith(":"):
             label_clean += ":"
         label_tex = _escape_latex_plain(label_clean) if label_clean else ""
@@ -389,25 +389,31 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
         exp_lines.append(r"\end{itemize}")
     exp_part = "\n".join(exp_lines)
 
-    # PROJECTS (exact original \href/\underLine headers & exact bullet count)
+    # PROJECTS (exact count, exact \href/\underLine header format, optional verified catalog swap, exact bullet count)
     proj_lines = [template.projects_header]
     for orig_proj, new_proj in zip(template.projects, content.projects):
+        header_prefix = str(new_proj.get("header_prefix") or orig_proj.header_prefix).strip()
         new_tech = str(new_proj.get("tech_stack") or orig_proj.tech_stack).strip()
         new_bullets = list(new_proj.get("bullets") or [])
+        inline_links = (
+            dict(new_proj["inline_links"])
+            if "inline_links" in new_proj and isinstance(new_proj["inline_links"], dict)
+            else orig_proj.inline_links
+        )
         if len(new_bullets) != len(orig_proj.bullets):
             raise ValueError(
                 f"Bullet count mismatch for project '{orig_proj.title}': "
                 f"expected {len(orig_proj.bullets)}, got {len(new_bullets)}."
             )
         proj_lines.append("")
-        if orig_proj.tech_stack or " - " in orig_proj.header_prefix:
-            proj_lines.append(f"{orig_proj.header_prefix}{markdown_inline_to_latex(new_tech, allow_bold=False)}}}")
+        if new_tech or " - " in header_prefix:
+            proj_lines.append(f"{header_prefix}{markdown_inline_to_latex(new_tech, allow_bold=False)}}}")
         else:
-            proj_lines.append(orig_proj.header_prefix + "}")
+            proj_lines.append(header_prefix + "}")
         proj_lines.append(r"\begin{itemize}")
         for b in new_bullets:
             proj_lines.append(
-                f"    \\item {markdown_inline_to_latex(b, restore_links=orig_proj.inline_links, allow_bold=True)}"
+                f"    \\item {markdown_inline_to_latex(b, restore_links=inline_links, allow_bold=True)}"
             )
         proj_lines.append(r"\end{itemize}")
     proj_part = "\n".join(proj_lines)

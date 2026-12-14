@@ -368,7 +368,7 @@ def evaluate_resume_match(
             if telemetry["required_missing"]
             else [],
             improvement_suggestions=[
-                f"Align truthful experience/skills phrasing with: {', '.join(telemetry['required_missing'])}"
+                f"Align experience/skills phrasing with: {', '.join(telemetry['required_missing'])}"
             ]
             if telemetry["required_missing"]
             else [],

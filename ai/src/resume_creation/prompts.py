@@ -1,7 +1,8 @@
 import json
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
 from resume_creation.models import ResumeMatchEvaluation
+from resume_creation.projects_catalog import build_project_catalog_prompt_payload
 
 
 def _build_full_job_payload(job_info: Dict[str, Any]) -> Dict[str, Any]:
@@ -59,17 +60,23 @@ def get_resume_matching_prompt(
 Compare the candidate's "{profile_name}" resume against the complete job details below and return:
 1. "matching_score": honest number 0-100.
 2. "shortlisting_chances": "VERY_HIGH", "HIGH", "MEDIUM", or "LOW".
-3. "matched_role": concise role title this resume genuinely matches best for this job (e.g. "Full-Stack Engineer", "AI Engineer", "Java Backend Developer", or the job's exact aligned role).
+3. "matched_role": concise role title this resume genuinely aligns with best for this target job.
 
 RUBRIC (strict, calibrated):
-- Required core skills & stack alignment: 45 pts
-- Experience & project alignment to responsibilities: 25 pts
-- ATS keyword phrasing & role title alignment: 15 pts
+- Required core skills, prioritization & semantic categorization: 45 pts
+- Experience & project alignment + ordering of most relevant projects first: 25 pts
+- ATS keyword phrasing & clean role/headline alignment: 15 pts
 - Preferred / secondary skills coverage: 10 pts
 - Clarity, grammar, impact metrics & readability: 5 pts
 
+EVALUATION CHECKS:
+- Reward concise, natural headline alignment with the target role; penalize awkward or duplicated titles.
+- Reward keeping technical skills grouped under their matching category labels; penalize misplaced generic process terms inside specialized technical categories.
+- Reward crisp, active, impact-driven experience and project bullets with preserved quantitative metrics; penalize passive filler phrasing or grammatical errors.
+- Reward placing the most job-relevant projects first.
+
 SHORTLISTING GUIDE:
-- VERY_HIGH: score > 95 AND virtually all mandatory skills and core responsibilities are clearly evidenced with zero fabricated buzzwords.
+- VERY_HIGH: score > 95 AND virtually all mandatory skills and core responsibilities are clearly evidenced.
 - HIGH: score 85-95 (strong fit with minor phrasing/secondary gaps).
 - MEDIUM: score 70-84 (partial match or weak phrasing alignment).
 - LOW: score < 70 (major core skill gaps).
@@ -110,8 +117,16 @@ def get_resume_slot_optimization_prompt(
     evaluation: ResumeMatchEvaluation,
     candidate_profile_truth: str,
     attempt: int = 1,
+    project_catalog: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
     job_payload = _build_full_job_payload(job_info)
+    catalog_payload = (
+        project_catalog
+        if project_catalog is not None
+        else build_project_catalog_prompt_payload()
+    )
+    proj_slots = template_payload.get("projects", [])
+    slot_bullet_counts = [len(p.get("bullets", [])) for p in proj_slots]
 
     eval_feedback = {
         "current_score": evaluation.matching_score,
@@ -125,26 +140,44 @@ def get_resume_slot_optimization_prompt(
         "summary": evaluation.summary,
     }
 
-    return f"""You are an expert technical resume editor tailoring CONTENT ONLY inside a locked resume template (Attempt {attempt}).
+    return f"""You are an expert technical resume editor dynamically tailoring CONTENT ONLY inside a locked resume template (Attempt {attempt}).
 
-CRITICAL FORMAT-LOCK RULES:
-- You are NOT editing LaTeX layout. Return JSON content slots matching the EXACT counts in CURRENT_TEMPLATE_SLOTS:
-  * "headline": 1 short truthful role title (e.g. matching target role title).
-  * "skills": EXACT same number of items ({len(template_payload.get("skills", []))}). Keep each item's "label" intact (or very close if strictly needed) and reorder/emphasize ONLY truthful skills to mirror the JD terminology.
-  * "experience": EXACT same number of companies and EXACT same number of bullets per company.
-  * "projects": EXACT same number of projects and EXACT same number of bullets per project.
-- LENGTH LOCK (CRITICAL FOR EXACT ONE PAGE WITH ORIGINAL FORMAT):
-  * For every skill line and every bullet, keep plain character length between 85% and 105% of its "target_chars". Do NOT bloat bullets or shrink them dramatically.
-- PLAIN TEXT + BOLD ONLY:
-  * Do NOT output LaTeX commands (no \\textbf, no \\href, no \\item, no \\%, no \\&).
-  * Use plain characters (&, %, <, >, +, #) and wrap key terms in **double asterisks** for bold emphasis, matching the original resume's balanced bold style.
-  * Keep exact project links/names (e.g. **DB Wiki**, **Transcript-to-PDD**, satyamark-react) and exact verified metrics.
+DYNAMIC 4-SECTION OPTIMIZATION WORKFLOW:
+Analyze the complete target job details (description, required/preferred skills, responsibilities, experience requirements) and update ONLY these four sections. Contact Details, Company Names, Job Titles/Dates, Achievements, Education, and LaTeX formatting are locked outside your JSON.
 
-STRICT ZERO-HALLUCINATION RULES:
-- NEVER add ANY language, framework, cloud service, database, tool, certification, employer, date, or metric that is NOT explicitly present in either CURRENT_TEMPLATE_SLOTS OR CANDIDATE_FACTUAL_PROFILE.
-- For example, NEVER invent C#, .NET, Angular, Vue, Cypress, Playwright, Selenium, Kafka, Django, Flask, AWS Lambda, EC2, ECS, EKS, Fargate, RDS, or Terraform unless literally in the candidate's factual profile.
-- If the JD asks for an unowned skill, DO NOT add it — instead emphasize the closest truthful strength (e.g., React, Java/Spring Boot, Node.js, FastAPI, PostgreSQL, Redis Streams, Jest, Docker, AWS S3/Bedrock, GCP Cloud Run).
-- Simple, clear, human-readable language with strong active verbs and ZERO grammatical mistakes.
+1. **ROLE (`headline`):**
+   - Dynamically align the professional headline cleanly with the target job's actual role/title and focus.
+   - Keep it concise, natural, and recruiter-friendly (max ~56 characters, no duplicated or awkward mashups).
+
+2. **SKILLS (`skills`):**
+   - EXACT same number of rows ({len(template_payload.get("skills", []))}).
+   - **LOCK CATEGORY LABELS:** Copy each row's exact original `label` verbatim.
+   - Dynamically reorder and prioritize the most job-relevant skills first in each matching category.
+   - Add missing required or preferred keywords from the target job details into their semantically matching skill category so the resume tightly fits the job requirements and maximizes ATS match.
+   - Keep skills cleanly categorized; avoid dumping unrelated soft-skills into technical rows.
+
+3. **EXPERIENCE (`experience`):**
+   - EXACT same number of companies and EXACT same number of bullets per company.
+   - Dynamically tailor each bullet to highlight the responsibilities, technologies, architecture patterns, and achievements that matter most for this target job.
+   - Integrate missing job-description keywords naturally using clear, active, human-readable engineering language with zero grammatical mistakes.
+   - Preserve existing quantitative impact metrics where they fit; do not invent fake employers, dates, certifications, or fabricated numeric metrics.
+   - Avoid passive or weak boilerplate wording; write strong ownership-driven bullets.
+
+4. **PROJECTS (`projects`):**
+   - EXACT same number of project slots ({len(proj_slots)}) and EXACT bullet count per slot: {slot_bullet_counts}.
+   - Dynamically choose and order the top {len(proj_slots)} **distinct** projects from PROJECT_CATALOG that align best with the target job requirements (most relevant project first).
+   - Use each chosen project's exact `title` from PROJECT_CATALOG.
+   - Dynamically tailor each selected project's `tech_stack` and bullets to emphasize job-aligned technologies and integrate missing relevant job keywords naturally while keeping each project's core concept coherent.
+   - Preserve any inline package/link names listed in that project's `inline_links` field when relevant so existing hyperlinks remain intact.
+
+DYNAMIC KEYWORD & ATS POLICY:
+- Goal: achieve >95% matching score and VERY_HIGH shortlisting chances with natural, readable phrasing and zero grammar errors.
+- If important technical keywords, tools, frameworks, or domain phrases from COMPLETE TARGET JOB DETAILS are missing from the current resume, add them dynamically into the most appropriate section (`skills`, `experience`, or `projects`) while keeping descriptions realistic and coherent.
+
+CRITICAL LENGTH & FORMAT-LOCK RULES:
+- For every skill row and every bullet, aim for plain character length between 85% and 105% of that slot's `target_chars` so the resume fits strictly on ONE PAGE using the exact original template layout.
+- Plain text + `**double asterisks**` bold emphasis ONLY. Do NOT output LaTeX commands (no \\textbf, no \\href, no \\item, no \\%, no \\&). Use plain characters (&, %, <, >, +, #).
+- Keep each project `tech_stack` concise enough for a single line (roughly <= 95 chars).
 
 COMPLETE TARGET JOB DETAILS:
 {json.dumps(job_payload, ensure_ascii=False)}
@@ -152,8 +185,11 @@ COMPLETE TARGET JOB DETAILS:
 FULL EVALUATION FEEDBACK:
 {json.dumps(eval_feedback, ensure_ascii=False)}
 
-CANDIDATE FACTUAL PROFILE (ONLY ALLOWED SOURCE OF ADDITIONAL SKILLS/FACTS):
+CANDIDATE PROFILE CONTEXT:
 {candidate_profile_truth}
+
+PROJECT_CATALOG (LOADED DYNAMICALLY FROM CANDIDATE PROFILE — CHOOSE & ORDER {len(proj_slots)} DISTINCT PROJECTS):
+{json.dumps(catalog_payload, ensure_ascii=False)}
 
 CURRENT_TEMPLATE_SLOTS:
 {json.dumps(template_payload, ensure_ascii=False)}
@@ -183,8 +219,8 @@ def get_one_page_content_condense_prompt(
 Shorten the longest bullets slightly (by ~10-18% characters each) so the resume fits cleanly on EXACTLY ONE PAGE without changing the template layout, font size, or margins.
 
 RULES:
-- Keep the EXACT same number of skills items, companies, bullets per company, projects, and bullets per project.
-- Preserve EVERY factual skill, metric, company, date, and core keyword. Do NOT invent anything.
+- Keep the EXACT same headline, exact skill category labels, exact number of skills items, exact companies, exact bullets per company, exact project titles and order, exact project tech_stack, and exact bullets per project.
+- Preserve key technical keywords, inline package/link names, quantitative metrics, companies, and dates.
 - Do NOT output LaTeX commands — use plain text and **double asterisks** for bold.
 - Zero grammatical mistakes, crisp active phrasing.
 

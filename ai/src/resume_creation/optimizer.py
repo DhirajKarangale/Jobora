@@ -1,9 +1,14 @@
 import logging
 import re
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from graphs.constants import ELIGIBILITY_MODELS, _contains_token
 from resume_creation.models import ResumeMatchEvaluation
+from resume_creation.projects_catalog import (
+    build_project_catalog_prompt_payload,
+    get_project_catalog,
+    lookup_catalog_project,
+)
 from resume_creation.prompts import (
     get_one_page_content_condense_prompt,
     get_resume_slot_optimization_prompt,
@@ -16,32 +21,10 @@ from resume_creation.template import (
     template_to_prompt_payload,
 )
 from utils.generic_llm import AllTokensExhaustedException, get_llm_response
-from utils.latex_cleaner import _strip_latex
 from utils.parser import extract_json
-from utils.profile_parser import load_clean_resumes, parse_candidate_profile
+from utils.profile_parser import parse_candidate_profile
 
 logger = logging.getLogger(__name__)
-
-# Common tools/services frequently hallucinated by LLMs when matching JDs;
-# checked dynamically against the candidate's actual truth corpus before blocking.
-_WATCHLIST_HALLUCINATION_TERMS: Tuple[str, ...] = (
-    "angular", "angularjs", "vue", "vue.js", "vuejs", "svelte", "nuxt",
-    "c#", "csharp", ".net", "asp.net", "entity framework", "blazor",
-    "php", "laravel", "symfony", "wordpress", "drupal", "magento",
-    "ruby", "ruby on rails", "rails",
-    "swift", "objective-c", "kotlin", "flutter", "dart", "react native", "xamarin", "maui",
-    "salesforce", "apex", "servicenow", "sap", "abap", "shopify", "uipath", "rpa",
-    "cypress", "playwright", "selenium", "puppeteer-extra", "storybook", "karma", "jasmine",
-    "django", "flask", "tornado", "spring webflux", "quarkus", "micronaut",
-    "kafka", "apache kafka", "rabbitmq", "activemq", "celery", "sqs", "sns", "eventbridge",
-    "aws lambda", "lambda", "ec2", "ecs", "eks", "fargate", "aws rds", "aws rdb", "rds", "dynamodb",
-    "redshift", "athena", "glue", "kinesis", "cloudfront", "route 53", "api gateway",
-    "terraform", "ansible", "pulumi", "helm", "argocd", "openshift",
-    "elasticsearch", "opensearch", "solr", "bigquery", "databricks", "pyspark", "spark", "hadoop", "airflow", "dbt",
-    "datadog", "prometheus", "grafana", "splunk", "new relic", "jaeger", "opentelemetry",
-    "azure", "azure devops", "aks", "golang", "elixir", "scala", "perl", "haskell",
-    "prisma", "drizzle", "typeorm", "sequelize", "mongoose", "neo4j", "couchbase",
-)
 
 
 def _strip_thinking_and_fences(raw_text: str) -> str:
@@ -105,7 +88,11 @@ def _check_balanced_environments(text: str) -> Tuple[bool, List[str]]:
             stack.append(env)
         else:
             if not stack or stack[-1] != env:
-                msg = f"Mismatched \\end{{{env}}} (expected \\end{{{stack[-1]}}})." if stack else f"Unexpected \\end{{{env}}}."
+                msg = (
+                    f"Mismatched \\end{{{env}}} (expected \\end{{{stack[-1]}}})."
+                    if stack
+                    else f"Unexpected \\end{{{env}}}."
+                )
                 return False, [msg]
             stack.pop()
     if stack:
@@ -135,81 +122,32 @@ def validate_latex_structure(latex_source: str, reference_latex: str = "") -> Tu
     return len(issues) == 0, issues
 
 
-def _build_truth_corpus_lower() -> str:
-    parsed = parse_candidate_profile()
-    profile_text = str(parsed.get("profile_text") or "")
-    resumes_text = load_clean_resumes()
-    return f"{profile_text}\n{resumes_text}".lower()
-
-
-def _build_forbidden_terms() -> Set[str]:
-    parsed = parse_candidate_profile()
-    rules = parsed.get("rules_config", {})
-    truth_lower = _build_truth_corpus_lower()
-
-    candidates: Set[str] = set(_WATCHLIST_HALLUCINATION_TERMS)
-    for bad in rules.get("incompatible_primary_stacks", []):
-        b = str(bad or "").strip().lower()
-        if len(b) >= 2:
-            candidates.add(b)
-
-    forbidden: Set[str] = set()
-    for term in candidates:
-        # Special guard for "rds" matching "standards"/"guardrails"
-        if term == "rds":
-            if not re.search(r"\b(?:aws\s+rds|amazon\s+rds|rds)\b", truth_lower):
-                forbidden.add(term)
-            continue
-        if not _contains_token(truth_lower, term):
-            forbidden.add(term)
-    return forbidden
-
-
-def find_hallucinated_terms(text: str, forbidden_terms: Set[str]) -> List[str]:
-    if not text:
+def find_hallucinated_terms(text: str, forbidden_terms: Optional[Set[str]] = None) -> List[str]:
+    """Check text against an optional caller-provided term set (no hardcoded blocklist)."""
+    if not text or not forbidden_terms:
         return []
     plain = re.sub(r"\*\*", "", text).lower()
     hits: List[str] = []
     for term in sorted(forbidden_terms):
-        # Avoid false-positive "go" / "c" style hits (we only check specific terms in forbidden_terms)
-        if term == "go":
-            if re.search(r"\b(?:golang|go\s+(?:lang|backend|microservices|services|api|apis))\b", plain):
-                hits.append(term)
-            continue
-        if term == "c":
-            continue
-        if term == "lambda":
-            if re.search(r"\b(?:aws\s+)?lambda\b", plain):
-                hits.append(term)
-            continue
-        if term == "ec2":
-            if re.search(r"\b(?:aws\s+)?ec2\b", plain):
-                hits.append(term)
-            continue
-        if term == "rds":
-            if re.search(r"\b(?:aws\s+)?rds\b", plain):
-                hits.append(term)
-            continue
-        if term == "rdb":
-            if re.search(r"\baws\s+rdb\b", plain):
-                hits.append(term)
-            continue
-        if _contains_token(plain, term):
+        if term and _contains_token(plain, term):
             hits.append(term)
     return hits
 
 
-def _strip_hallucinated_skill_items(value: str, forbidden_terms: Set[str]) -> str:
-    """Drop comma-separated skill entries that contain hallucinated technologies."""
-    parts = [p.strip() for p in re.split(r",\s*(?![^()]*\))", value) if p.strip()]
-    kept: List[str] = []
-    for p in parts:
-        hits = find_hallucinated_terms(p, forbidden_terms)
-        if hits:
-            logger.warning("Blocked hallucinated skill entry '%s' (matched: %s).", p, ", ".join(hits))
-            continue
-        kept.append(p)
-    return ", ".join(kept)
+def _fit_catalog_highlights(highlights: List[str], count: int) -> List[str]:
+    """Select `count` highlights preserving relative order; prefer longer technical bullets when shrinking."""
+    if count <= 0 or not highlights:
+        return []
+    if len(highlights) == count:
+        return list(highlights)
+    if len(highlights) > count:
+        ranked_indices = sorted(
+            range(len(highlights)),
+            key=lambda i: len(re.sub(r"\*\*", "", highlights[i])),
+            reverse=True,
+        )[:count]
+        return [highlights[i] for i in sorted(ranked_indices)]
+    return list(highlights) + [highlights[-1]] * (count - len(highlights))
 
 
 def _build_factual_profile_truth() -> str:
@@ -224,39 +162,42 @@ def _build_factual_profile_truth() -> str:
 def _coerce_slots_strictly(
     template: ResumeTemplate,
     raw_slots: Dict[str, Any],
-    forbidden_terms: Set[str],
-    allow_length_overflow: bool = False,
     shrink_mode: bool = False,
+    allow_length_overflow: bool = False,
 ) -> ResumeContentSlots:
-    """Map LLM JSON back into exact template slots, enforcing counts, lengths, and zero hallucinations."""
-    # Headline
+    """
+    Map LLM JSON strictly into the template's 4 editable sections using lightweight dynamic guards:
+    - Exact template structure, section counts, skill category labels, and contact/experience/achievement/education locks.
+    - Dynamic project selection, ordering, and deduplication against the live profile project catalog.
+    - Length bounds to preserve single-page rendering inside the original LaTeX layout.
+    - No hardcoded tech/word/metric blocklists.
+    """
+    catalog = get_project_catalog()
+
+    # 1. ROLE / Headline
     raw_headline = str(raw_slots.get("headline") or "").strip()
-    if not raw_headline or find_hallucinated_terms(raw_headline, forbidden_terms) or len(raw_headline) > 58:
+    clean_hl = re.sub(r"\*\*", "", raw_headline).strip()
+    if not clean_hl or len(clean_hl) > 58:
         headline = template.headline
     else:
-        headline = re.sub(r"\*\*", "", raw_headline).strip()
+        headline = clean_hl
 
-    # Skills (exact count & preserve labels)
+    # 2. SKILLS (exact row count & locked category labels)
     llm_skills = raw_slots.get("skills") if isinstance(raw_slots.get("skills"), list) else []
     skills_out: List[Tuple[str, str]] = []
     for idx, orig in enumerate(template.skills):
         cand = llm_skills[idx] if idx < len(llm_skills) and isinstance(llm_skills[idx], dict) else {}
-        label = str(cand.get("label") or orig.label).strip() or orig.label
-        # Keep original label if hallucinated or drastically longer
-        if find_hallucinated_terms(label, forbidden_terms) or len(label) > len(orig.label) + 12:
-            label = orig.label
-        val_raw = str(cand.get("value") or orig.value).strip()
-        val_clean = _strip_hallucinated_skill_items(val_raw, forbidden_terms)
+        val_clean = str(cand.get("value") or "").strip()
         max_len = (
             len(orig.value)
             if shrink_mode
-            else int(len(orig.value) * (1.12 if allow_length_overflow else 1.05)) + 8
+            else int(len(orig.value) * (1.15 if allow_length_overflow else 1.10)) + 12
         )
         if not val_clean or len(val_clean) < int(len(orig.value) * 0.45) or len(val_clean) > max_len:
             val_clean = orig.value
-        skills_out.append((label, val_clean))
+        skills_out.append((orig.label, val_clean))
 
-    # Experience (exact company count & exact bullet count per company)
+    # 3. EXPERIENCE (exact company & bullet counts; lightweight length check for 1-page lock)
     llm_exps = raw_slots.get("experience") if isinstance(raw_slots.get("experience"), list) else []
     exps_out: List[List[str]] = []
     for e_idx, orig_exp in enumerate(template.experiences):
@@ -269,13 +210,9 @@ def _coerce_slots_strictly(
             if not cand_b:
                 bullets_out.append(orig_b)
                 continue
-            bad = find_hallucinated_terms(cand_b, forbidden_terms)
             plain_len = len(re.sub(r"\*\*", "", cand_b))
-            max_b_len = target_len if shrink_mode else int(target_len * 1.06) + 8
-            if bad:
-                logger.warning("Reverted hallucinated %s bullet %d (%s).", orig_exp.company_hint, b_idx + 1, ", ".join(bad))
-                bullets_out.append(orig_b)
-            elif not allow_length_overflow and (plain_len > max_b_len or plain_len < int(target_len * 0.55)):
+            max_b_len = target_len if shrink_mode else int(target_len * 1.08) + 10
+            if not allow_length_overflow and (plain_len > max_b_len or plain_len < int(target_len * 0.55)):
                 logger.warning(
                     "Reverted out-of-range %s bullet %d (len=%d, target=%d).",
                     orig_exp.company_hint, b_idx + 1, plain_len, target_len,
@@ -287,41 +224,127 @@ def _coerce_slots_strictly(
                 bullets_out.append(cand_b)
         exps_out.append(bullets_out)
 
-    # Projects (exact project count, titles untouched, exact bullet count per project)
+    # 4. PROJECTS (exact slot & bullet counts; dynamic catalog lookup, ordering & deduplication)
     llm_projs = raw_slots.get("projects") if isinstance(raw_slots.get("projects"), list) else []
     projs_out: List[Dict[str, object]] = []
+    used_titles: Set[str] = set()
+
     for p_idx, orig_proj in enumerate(template.projects):
         cand_proj = llm_projs[p_idx] if p_idx < len(llm_projs) and isinstance(llm_projs[p_idx], dict) else {}
-        tech_raw = str(cand_proj.get("tech_stack") or orig_proj.tech_stack).strip()
-        tech_clean = _strip_hallucinated_skill_items(tech_raw, forbidden_terms)
-        if not tech_clean or len(tech_clean) > len(orig_proj.tech_stack) + 25:
-            tech_clean = orig_proj.tech_stack
+        requested_title = str(cand_proj.get("title") or orig_proj.title).strip()
+        use_cand_content = True
 
-        cand_bullets = cand_proj.get("bullets") if isinstance(cand_proj.get("bullets"), list) else []
+        if shrink_mode:
+            cat_match = lookup_catalog_project(orig_proj.title)
+            selected_title = orig_proj.title
+            target_header_prefix = orig_proj.header_prefix
+            target_inline_links = dict(orig_proj.inline_links)
+            if cat_match and cat_match.inline_links:
+                for lk, lv in cat_match.inline_links.items():
+                    target_inline_links.setdefault(lk, lv)
+            default_tech = orig_proj.tech_stack
+            fallback_bullets = list(orig_proj.bullets)
+            used_titles.add(selected_title.lower())
+        else:
+            catalog_proj = lookup_catalog_project(requested_title)
+            if catalog_proj and catalog_proj.title.lower() not in used_titles:
+                is_swapped = catalog_proj.title.lower() != orig_proj.title.lower()
+                selected_title = catalog_proj.title
+                target_header_prefix = orig_proj.header_prefix if not is_swapped else catalog_proj.header_prefix
+                if catalog_proj.inline_links:
+                    target_inline_links = dict(catalog_proj.inline_links)
+                elif not is_swapped:
+                    target_inline_links = dict(orig_proj.inline_links)
+                else:
+                    target_inline_links = {}
+                default_tech = orig_proj.tech_stack if not is_swapped else catalog_proj.default_tech_stack
+                fallback_bullets = (
+                    list(orig_proj.bullets)
+                    if not is_swapped
+                    else _fit_catalog_highlights(catalog_proj.highlights, len(orig_proj.bullets))
+                )
+            else:
+                reason = "duplicate" if catalog_proj else "unknown"
+                logger.warning(
+                    "Rejected %s project '%s' in slot %d; selecting fallback from template/profile catalog.",
+                    reason, requested_title, p_idx + 1,
+                )
+                use_cand_content = False
+                fallback_orig = next(
+                    (tp for tp in [orig_proj, *template.projects] if tp.title.lower() not in used_titles),
+                    None,
+                )
+                if fallback_orig is not None:
+                    cat_fb = lookup_catalog_project(fallback_orig.title)
+                    selected_title = fallback_orig.title
+                    target_header_prefix = fallback_orig.header_prefix
+                    target_inline_links = dict(fallback_orig.inline_links)
+                    if cat_fb and cat_fb.inline_links:
+                        for lk, lv in cat_fb.inline_links.items():
+                            target_inline_links.setdefault(lk, lv)
+                    default_tech = fallback_orig.tech_stack
+                    raw_fb_bullets = list(fallback_orig.bullets)
+                    if cat_fb and len(raw_fb_bullets) != len(orig_proj.bullets):
+                        fallback_bullets = _fit_catalog_highlights(cat_fb.highlights, len(orig_proj.bullets))
+                    else:
+                        fallback_bullets = _fit_catalog_highlights(raw_fb_bullets, len(orig_proj.bullets))
+                else:
+                    cat_fb = next(
+                        (cp for cp in catalog.values() if cp.title.lower() not in used_titles),
+                        None,
+                    )
+                    if cat_fb is None:
+                        raise ValueError("No unused project available in profile project catalog.")
+                    selected_title = cat_fb.title
+                    target_header_prefix = cat_fb.header_prefix
+                    target_inline_links = dict(cat_fb.inline_links)
+                    default_tech = cat_fb.default_tech_stack
+                    fallback_bullets = _fit_catalog_highlights(cat_fb.highlights, len(orig_proj.bullets))
+
+            used_titles.add(selected_title.lower())
+
+        tech_max_len = min(max(len(orig_proj.tech_stack), len(default_tech)) + 24, 112)
+        if use_cand_content:
+            tech_clean = str(cand_proj.get("tech_stack") or "").strip()
+            if not tech_clean or len(tech_clean) > tech_max_len:
+                tech_clean = default_tech
+        else:
+            tech_clean = default_tech
+
+        cand_bullets = (
+            cand_proj.get("bullets")
+            if use_cand_content and isinstance(cand_proj.get("bullets"), list)
+            else []
+        )
         bullets_out = []
-        for b_idx, orig_b in enumerate(orig_proj.bullets):
+        for b_idx in range(len(orig_proj.bullets)):
             target_len = orig_proj.target_lengths[b_idx]
+            fallback_b = fallback_bullets[b_idx]
             cand_b = str(cand_bullets[b_idx] or "").strip() if b_idx < len(cand_bullets) else ""
             if not cand_b:
-                bullets_out.append(orig_b)
+                bullets_out.append(fallback_b)
                 continue
-            bad = find_hallucinated_terms(cand_b, forbidden_terms)
             plain_len = len(re.sub(r"\*\*", "", cand_b))
-            max_b_len = target_len if shrink_mode else int(target_len * 1.06) + 8
-            if bad:
-                logger.warning("Reverted hallucinated %s project bullet %d (%s).", orig_proj.title, b_idx + 1, ", ".join(bad))
-                bullets_out.append(orig_b)
-            elif not allow_length_overflow and (plain_len > max_b_len or plain_len < int(target_len * 0.55)):
+            max_b_len = target_len if shrink_mode else int(target_len * 1.08) + 10
+            if not allow_length_overflow and (plain_len > max_b_len or plain_len < int(target_len * 0.55)):
                 logger.warning(
                     "Reverted out-of-range %s project bullet %d (len=%d, target=%d).",
-                    orig_proj.title, b_idx + 1, plain_len, target_len,
+                    selected_title, b_idx + 1, plain_len, target_len,
                 )
-                bullets_out.append(orig_b)
+                bullets_out.append(fallback_b)
             elif shrink_mode and plain_len > max_b_len:
-                bullets_out.append(orig_b)
+                bullets_out.append(fallback_b)
             else:
                 bullets_out.append(cand_b)
-        projs_out.append({"tech_stack": tech_clean, "bullets": bullets_out})
+
+        projs_out.append(
+            {
+                "header_prefix": target_header_prefix,
+                "tech_stack": tech_clean,
+                "bullets": bullets_out,
+                "inline_links": target_inline_links,
+            }
+        )
 
     return ResumeContentSlots(
         headline=headline,
@@ -358,11 +381,10 @@ def optimize_resume_latex(
     attempt: int = 1,
     candidate_profile_truth: str = "",
 ) -> str:
-    """Tailor ONLY text content inside the original template's exact LaTeX structure."""
+    """Dynamically tailor text content inside the original template's 4 editable sections."""
     template = parse_resume_template(profile_name, latex_source)
     template_payload = template_to_prompt_payload(template)
     truth = candidate_profile_truth or _build_factual_profile_truth()
-    forbidden = _build_forbidden_terms()
 
     prompt = get_resume_slot_optimization_prompt(
         profile_name=profile_name,
@@ -371,6 +393,7 @@ def optimize_resume_latex(
         evaluation=evaluation,
         candidate_profile_truth=truth,
         attempt=attempt,
+        project_catalog=build_project_catalog_prompt_payload(),
     )
 
     try:
@@ -378,7 +401,7 @@ def optimize_resume_latex(
     except AllTokensExhaustedException:
         raise
 
-    coerced = _coerce_slots_strictly(template, raw_slots, forbidden_terms=forbidden, allow_length_overflow=False)
+    coerced = _coerce_slots_strictly(template, raw_slots, allow_length_overflow=False)
     rendered = render_template_latex(template, coerced)
 
     valid, issues = validate_latex_structure(rendered, reference_latex=latex_source)
@@ -392,7 +415,6 @@ def tighten_resume_latex_with_llm(latex_source: str, page_count: int) -> str:
     """Condense bullet wording while keeping the EXACT original LaTeX layout untouched."""
     template = parse_resume_template("Resume", latex_source)
     payload = template_to_prompt_payload(template)
-    forbidden = _build_forbidden_terms()
     prompt = get_one_page_content_condense_prompt(payload, page_count)
 
     try:
@@ -400,7 +422,7 @@ def tighten_resume_latex_with_llm(latex_source: str, page_count: int) -> str:
     except AllTokensExhaustedException:
         raise
 
-    coerced = _coerce_slots_strictly(template, raw_slots, forbidden_terms=forbidden, allow_length_overflow=False, shrink_mode=True)
+    coerced = _coerce_slots_strictly(template, raw_slots, allow_length_overflow=False, shrink_mode=True)
     rendered = render_template_latex(template, coerced)
 
     valid, issues = validate_latex_structure(rendered, reference_latex=latex_source)

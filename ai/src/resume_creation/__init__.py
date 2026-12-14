@@ -44,6 +44,12 @@ from resume_creation.optimizer import (
     tighten_resume_latex_with_llm,
     validate_latex_structure,
 )
+from resume_creation.projects_catalog import (
+    CatalogProject,
+    build_project_catalog_prompt_payload,
+    get_project_catalog,
+    lookup_catalog_project,
+)
 from resume_creation.template import (
     ResumeContentSlots,
     ResumeTemplate,
@@ -78,6 +84,11 @@ __all__ = [
     "validate_latex_structure",
     "optimize_resume_latex",
     "tighten_resume_latex_with_llm",
+    "PROJECT_CATALOG",
+    "CatalogProject",
+    "get_project_catalog",
+    "lookup_catalog_project",
+    "build_project_catalog_prompt_payload",
     "ResumeContentSlots",
     "ResumeTemplate",
     "markdown_inline_to_latex",
@@ -98,3 +109,9 @@ __all__ = [
     "persist_resume_path",
     "run_resume_creation_pipeline",
 ]
+
+
+def __getattr__(name: str):
+    if name == "PROJECT_CATALOG":
+        return get_project_catalog()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
