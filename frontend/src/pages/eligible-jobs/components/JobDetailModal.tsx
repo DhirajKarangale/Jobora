@@ -95,6 +95,17 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
               <Badge variant="outline" className="ml-0 sm:ml-2 mt-2 sm:mt-0 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 font-semibold px-2 py-0.5 text-[10px] uppercase">
                 <FileText className="w-3 h-3 mr-1 inline" />
                 Best Fit: {job.fitResume} Resume
+                {sections.secondaryResume ? ` (Alt: ${sections.secondaryResume})` : ""}
+              </Badge>
+            )}
+            {sections.matchTier === "STRETCH" && (
+              <Badge variant="outline" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 font-semibold px-2 py-0.5 text-[10px] uppercase">
+                Stretch Match
+              </Badge>
+            )}
+            {sections.matchTier === "HIGH" && (
+              <Badge variant="outline" className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20 font-semibold px-2 py-0.5 text-[10px] uppercase">
+                High Match
               </Badge>
             )}
           </div>
@@ -164,6 +175,19 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
               )}
             </div>
 
+            {sections.eligibilityReason && (
+              <div className={`p-3.5 rounded-xl border text-xs leading-relaxed ${
+                sections.matchTier === "STRETCH"
+                  ? "bg-amber-500/5 border-amber-500/25 text-foreground/90"
+                  : "bg-indigo-500/5 border-indigo-500/20 text-foreground/90"
+              }`}>
+                <span className="font-bold uppercase tracking-wider text-[10px] text-muted-foreground block mb-1">
+                  AI Evaluation Note
+                </span>
+                {sections.eligibilityReason}
+              </div>
+            )}
+
             {sections.coreSkills.length > 0 && (
               <div className="space-y-3">
                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-foreground/80">
@@ -176,6 +200,26 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
                       key={index}
                       variant="secondary"
                       className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20 font-medium px-2.5 py-1 text-xs hover:bg-indigo-500/20 transition-colors"
+                    >
+                      {skill}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {sections.preferredSkills.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-foreground/80">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                  Preferred / Bonus Skills ({sections.preferredSkills.length})
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {sections.preferredSkills.map((skill, index) => (
+                    <Badge
+                      key={index}
+                      variant="secondary"
+                      className="bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 font-medium px-2.5 py-1 text-xs"
                     >
                       {skill}
                     </Badge>

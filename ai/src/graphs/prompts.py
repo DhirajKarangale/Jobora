@@ -1,8 +1,17 @@
 import json
 
 
+def _trim_jd_smart(text: str, max_chars: int = 14000) -> str:
+    """Keep both top (role/overview) and bottom (requirements/qualifications) of long JDs."""
+    if not text or len(text) <= max_chars:
+        return text or ""
+    head_len = int(max_chars * 0.65)
+    tail_len = max_chars - head_len - 60
+    return f"{text[:head_len]}\n\n[...middle section truncated for length...]\n\n{text[-tail_len:]}"
+
+
 def get_cleaning_prompt(text: str) -> str:
-    return f"""You are a strict text-processing engine. Your task is to clean and normalize the provided raw job description text. 
+    return f"""You are a strict text-processing engine. Your task is to clean and normalize the provided raw job description text.
 
 Raw Job Description:
 {text}
@@ -10,17 +19,11 @@ Raw Job Description:
 CLEANING INSTRUCTIONS:
 1. Strip all HTML tags, emojis, special character icons, and visual separators (e.g., '---', '***').
 2. Fix encoding artifacts: Normalize unicode escapes (e.g., '\\u2019' to standard apostrophe "'") and handle raw '\\n' tags by converting them to actual line breaks.
-3. Remove boilerplate noise: Delete EEO (Equal Employment Opportunity) disclaimers, diversity statements, "Apply Now" links, standard legal footers, and conversational introductions.
+3. Remove boilerplate noise: Delete EEO disclaimers, diversity statements, "Apply Now" links, standard legal footers, and conversational introductions.
 
 STRICT PRESERVATION RULES:
-- DO NOT SUMMARIZE, PARAPHRASE, OR RESTRUCTURE. You must keep the exact original wording, sentence structure, and bullet points for all Responsibilities, Requirements, Qualifications, Tech Stack, and Role Descriptions.
-- Preserve ALL technical details, skills, tools, and years of experience EXACTLY as they appear in the source text.
-- Do NOT invent, infer, or extrapolate any information. 
-
-OUTPUT FORMAT:
-Output ONLY the cleaned plain text. 
-Do NOT wrap the output in markdown code blocks (e.g., do not use ```text or ```). 
-Do NOT include any conversational filler before or after the text (e.g., do not say "Here is the cleaned text:").
+- DO NOT SUMMARIZE, PARAPHRASE, OR RESTRUCTURE. Preserve exact wording and ALL technical details, skills, tools, and years of experience.
+- Output ONLY the cleaned plain text (no markdown fences, no commentary).
 """
 
 
@@ -35,12 +38,9 @@ def get_structuring_prompt(
         header_parts.append(f"PORTAL JOB TITLE: {job_role}")
     if company:
         header_parts.append(f"COMPANY: {company}")
-    header_block = "\n".join(header_parts)
-    header_section = f"{header_block}\n\n" if header_block else ""
+    header_section = ("\n".join(header_parts) + "\n\n") if header_parts else ""
 
-    # Avoid bloating tokens when `text` already contains the full description
-    max_jd_chars = 14000
-    jd_body = text[:max_jd_chars] if len(text) > max_jd_chars else text
+    jd_body = _trim_jd_smart(text, max_chars=14000)
 
     return f"""Analyze the job posting below and extract a structured JSON object.
 
@@ -50,31 +50,45 @@ def get_structuring_prompt(
 EXTRACTION RULES:
 - Extract ONLY facts present in the PORTAL JOB TITLE, COMPANY, or Job Description. Do NOT invent skills or tools.
 - Never replace a specific PORTAL JOB TITLE (e.g., "PHP Developer", "TechOps Manager", "Data Engineer") with a generic title like "Full Stack Developer".
+- STRICTLY SEPARATE MANDATORY vs PREFERRED / NICE-TO-HAVE:
+  * Put ONLY mandatory/core requirements in "required_core_skills".
+  * Put "preferred", "nice to have", "bonus", "plus", "good to have", or "familiarity with" technologies in "preferred_skills".
+  * Put general process/tooling (Git, Jira, Agile, Scrum, Linux, CI/CD) in "secondary_skills".
+- OR-ALTERNATIVES RULE: When the JD allows choices such as "Java, C++, or C#", "React/Angular/Vue", "Java or Kotlin", or "Python/Go", group them as ONE string separated by " / " (e.g., "Java / C++ / C#", "React / Angular / Vue") inside "required_core_skills". Do NOT split OR-choices into separate mandatory items.
+- EXPERIENCE NORMALIZATION:
+  * Convert months to years (e.g., "18 months" -> 1.5, "24 months" -> 2, "18-36 months" -> min 1.5, max 3).
+  * For "Up to 5 years" or "0 - 5 years" -> min 0, max 5.
+  * Ignore years mentioned only under "preferred", "bonus", or company age (e.g., "we have 10+ years in business").
+  * If no REQUIRED experience number is stated, use null.
 
 JSON SCHEMA:
-1. "role" (String): Exact official job title. Prefer the explicit title from the JD or PORTAL JOB TITLE. Use "Not provided" only if both are absent or placeholder text.
-2. "core_skills" (Array of Strings): ALL primary/defining technical skills, programming languages, frameworks, and platforms required to perform this job (e.g., "PHP", "Java", "Spring Boot", "React", "Python", "LangGraph", "C#", ".NET", "Salesforce", "Kubernetes").
-   - IMPORTANT: Include primary backend/frontend languages even if widely used (Java, Python, PHP, C#, JavaScript, TypeScript, SQL if data-focused).
-   - IMPORTANT FOR ALTERNATIVES ("OR" choices): When the JD allows alternatives such as "Java, C++, or C#", "React/Angular/Vue", or "Python or Go", group them as ONE string separated by " / " (e.g. "Java / C++ / C#", "React / Angular / Vue") instead of listing each alternative as a separate mandatory skill!
-3. "secondary_skills" (Array of Strings): Supporting, nice-to-have, or general tooling skills (e.g., "Git", "Docker", "CI/CD", "Agile", "Scrum", "Linux", "Jira").
-4. "experience" (String): Exact required experience phrase/range (e.g., "0 - 5 years", "2+ years", "3-5 years"). "Not provided" if absent.
-5. "education" (String): Degree requirements, or "Not provided".
-6. "salary" (String): Exact salary range/currency (if foreign currency, add approximate INR LPA in brackets), or "Not provided".
-7. "location" (String): Job location(s), or "Not provided".
-8. "employment_type" (String): "Full-time", "Contract", "Intern", "Full-time (Implied)", or "Not provided".
-9. "responsibilities" (Array of Strings): 5-8 key responsibilities describing what the person actually builds or does day-to-day. Empty array [] if absent.
-10. "domain" (String): Choose the MOST ACCURATE primary discipline from:
-    "Full-Stack Development", "Frontend Development", "Backend Development", "AI / LLM Engineering", "General Software Engineering", "Web Development", "Java Backend Engineering", "Mobile Development (iOS)", "Mobile Development (Android)", "Data Engineering", "DevOps / Infrastructure", "Cloud Engineering", "QA / Testing", "Security Engineering", "Game Development", "Embedded Systems", "Enterprise ERP/CRM", "IT Service Management", "Robotic Process Automation", "Systems Programming".
-    If it is support/operations/consulting/non-engineering, classify honestly rather than forcing "General Software Engineering".
-11. "extra" (Array of Strings): Operational notes only if stated (e.g. "Remote", "On-call rotation", "Night shift"), else [].
+1. "role" (String): Exact official job title. Prefer explicit title from JD or PORTAL JOB TITLE.
+2. "required_core_skills" (Array of Strings): Mandatory primary technical skills, languages, frameworks, platforms. Group OR-choices with " / ".
+3. "preferred_skills" (Array of Strings): Nice-to-have / plus / bonus / preferred skills (never mix into required_core_skills).
+4. "secondary_skills" (Array of Strings): Supporting tooling/methodology skills (Git, Docker, CI/CD, Agile, Jira, Linux, etc.).
+5. "experience" (String): Exact required experience phrase (e.g., "0 - 5 years", "2+ years", "24 months"), or "Not provided".
+6. "required_min_exp_years" (Number or null): Numeric minimum required experience in years.
+7. "required_max_exp_years" (Number or null): Numeric maximum required experience in years (null if open-ended like "3+ years").
+8. "education" (String): Degree requirements, or "Not provided".
+9. "salary" (String): Exact salary range/currency (if foreign currency, add approximate INR LPA in brackets), or "Not provided".
+10. "location" (String): Job location(s), or "Not provided".
+11. "employment_type" (String): "Full-time", "Contract", "Intern", "Full-time (Implied)", or "Not provided".
+12. "responsibilities" (Array of Strings): 5-8 key responsibilities describing day-to-day engineering work. [] if absent.
+13. "domain" (String): Most accurate primary discipline from:
+    "Full-Stack Development", "Frontend Development", "Backend Development", "AI / LLM Engineering", "General Software Engineering", "Web Development", "Java Backend Engineering", "AI Platform Engineering", "Distributed Systems", "Mobile Development (iOS)", "Mobile Development (Android)", "Data Engineering", "DevOps / Infrastructure", "Cloud Engineering", "QA / Testing", "Security Engineering", "Game Development", "Embedded Systems", "Enterprise ERP/CRM", "IT Service Management", "Robotic Process Automation", "Systems Programming".
+    Note: Backend/API roles supporting mobile apps belong to "Backend Development", NOT Mobile Development.
+14. "extra" (Array of Strings): Operational notes only if stated (e.g., "Remote", "On-call rotation", "Night shift"), else [].
 
 OUTPUT FORMAT:
-Output ONLY a valid JSON object matching these keys (no markdown code blocks, no extra commentary):
+Output ONLY a valid JSON object matching these keys (no markdown fences, no commentary):
 {{
   "role": "",
-  "core_skills": [],
+  "required_core_skills": [],
+  "preferred_skills": [],
   "secondary_skills": [],
   "experience": "",
+  "required_min_exp_years": null,
+  "required_max_exp_years": null,
   "education": "",
   "salary": "",
   "location": "",
@@ -92,77 +106,82 @@ def get_eligibility_prompt(
     evidence_summary: str = "",
     job_role: str = "",
     company: str = "",
+    context_notes: str = "",
 ) -> str:
     jd_str = json.dumps(structured_jd, indent=2, ensure_ascii=False)
     portal_ctx = ""
     if job_role or company:
         portal_ctx = f"PORTAL TITLE: {job_role or 'N/A'} | COMPANY: {company or 'N/A'}\n"
 
-    # Keep evidence optional & bounded if caller explicitly passes it, avoiding duplicate bloat
+    notes_block = f"\nPIPELINE CONTEXT NOTES:\n{context_notes}\n" if context_notes else ""
+
     evidence_block = ""
-    if evidence_summary and len(profile_text) + len(evidence_summary) < 22000:
+    if evidence_summary and len(profile_text) + len(evidence_summary) < 18000:
         evidence_block = f"\nCANDIDATE EVIDENCE:\n{evidence_summary}\n"
 
-    return f"""You are a STRICT, accurate technical recruiter evaluating whether the candidate genuinely qualifies for this job opening.
-Approve ONLY roles where the candidate's actual production stack, domain, and seniority align. Reject genuine stack, domain, or seniority mismatches — do NOT assume the candidate can "pick up" or "adapt quickly" to an unowned primary language or platform.
+    return f"""You are a sharp, fair technical recruiter evaluating whether this candidate should apply to the job below.
+GOAL: DO NOT MISS ANY GOOD ELIGIBLE JOB. Reject clear stack/domain/seniority mismatches, but APPROVE strong matches ("HIGH") AND realistic adjacent/growth matches ("STRETCH").
 
 CANDIDATE PROFILE SUMMARY:
 {profile_text}
 {evidence_block}
 {portal_ctx}STRUCTURED JOB DESCRIPTION:
 {jd_str}
+{notes_block}
+CANDIDATE'S THREE PROVEN RESUME TRACKS (~2.8 years total: 2+ yrs full-time at Infosys + 6 mo internship):
+1. AI / Agentic AI / Forward Deployed AI Engineer:
+   - Python (AsyncIO), FastAPI, GenAI/LLMs, Multi-Agent Orchestration, LangGraph, LangChain, ReAct, MCP, Claude Agent SDK, Google ADK, A2A, Function Calling, Agent Memory, LLM Gateway, Hybrid RAG (Qdrant, FAISS, BM25, TF-IDF, Cross-Encoder Reranking), VLMs, OCR/IDP, Voice AI (Faster-Whisper), Prompt/Context Engineering, Structured Outputs (Pydantic), Caching, Evals (LangSmith, Langfuse, Ragas, LLM-as-a-Judge), Guardrails, AWS Bedrock, GCP Vertex AI/Cloud Run, Snowflake Cortex/SPCS, paired with React & Node.js.
+2. Backend / Java / Distributed Systems Engineer:
+   - Java (17/21), Spring Boot, Spring Security, Spring Data JPA, Hibernate, JUnit 5, Mockito, REST APIs, gRPC (Protobuf), Microservices, Distributed Systems, Event-Driven/Message Queues/Worker Pools, Redis Streams/Pub-Sub/DLQ, Transactional Outbox, Idempotency, Rate Limiting, PostgreSQL, MySQL, MSSQL, MongoDB, B-Tree Indexing, EXPLAIN ANALYZE, HikariCP, ACID, CTEs, JWT/OAuth2/RBAC, Docker, Jenkins/GitHub Actions, AWS, GCP, LeetCode Knight (2,012, 1,100+ DSA).
+3. Full-Stack / Frontend / Product Software Engineer:
+   - React 18/19, Next.js, TypeScript, JavaScript (ES6+), Redux Toolkit, Zustand, TanStack Query, React Router, Micro-Frontends (Module Federation), Tailwind CSS, Vite, Jest, React Testing Library, Node.js, Express.js, NestJS, GraphQL, gRPC, WebSockets, SSE, Stripe API, PostgreSQL, MongoDB, Cassandra, MySQL, MSSQL, SQLite, Redis, Docker, Kubernetes, CI/CD, AWS, GCP.
 
-CANDIDATE'S TWO PROVEN TRACKS (2+ years full-time at Infosys + 6 months intern + production AI/full-stack projects):
-1. AI / Agentic AI Full-Stack Engineering:
-   - Python, FastAPI, LLMs, Generative AI, Machine Learning / NLP integration, LangChain, LangGraph, Multi-Agent Systems, ReAct Agents, RAG (Hybrid, Vector Search with Qdrant, FAISS, pgvector), Text-to-SQL, OCR/VLM, Voice AI, Prompt/Context Engineering, AI Evals (LangSmith, AI-as-a-Judge), MCP, Google ADK, Claude Agent SDK, paired with React & Node.js.
-2. Full-Stack / Java Backend / Frontend / General SDE:
-   - Frontend: React 18/19, Next.js, TypeScript, JavaScript, Redux Toolkit, TanStack Query, Zustand, Webpack Module Federation (Micro-Frontends), Tailwind CSS, SSE, WebSockets.
-   - Backend: Java (17/21), Spring Boot, Spring Security, Spring Data JPA, Hibernate, gRPC, Node.js, Express.js, NestJS, RESTful APIs, Microservices.
-   - Databases & Infra: PostgreSQL, MySQL, MSSQL, MongoDB, Redis (Streams, Pub/Sub), Docker, AWS (S3, Bedrock), GCP, Jenkins CI/CD, Git, System Design, DSA (LeetCode Knight 2,012).
+TIERED EVALUATION RULES (RECALL-FIRST):
 
-STRICT EVALUATION RULES:
-
-1. PRIMARY STACK & LANGUAGE FIT (CRITICAL):
-   - REJECT ("eligible": "NO") if the job's defining primary language, framework, or platform is outside the candidate's tracks, including:
+1. PRIMARY STACK & LANGUAGE FIT:
+   - REJECT ("NO") ONLY when the job's defining MANDATORY primary language/platform is outside all 3 tracks with NO candidate-track alternative:
      * PHP, Laravel, WordPress, Drupal, Symfony, CodeIgniter
      * C#, .NET, ASP.NET, Entity Framework, Blazor, SharePoint / SPFx
      * Ruby, Ruby on Rails
-     * Native Mobile (Swift, Objective-C, iOS, Kotlin, Android SDK, Jetpack Compose, Flutter, React Native)
-     * Systems / Embedded / Graphics (C, C++, CUDA, OpenGL, AUTOSAR, CAD, MATLAB/Simulink)
-     * Enterprise Platforms / Low-Code / BI (Salesforce / Apex, ServiceNow, SAP / ABAP, Shopify / Liquid, RPA / UiPath, Power Platform, Copilot Studio, Power BI, Tableau, Denodo, FileMaker)
-     * Pure Go / Scala / Elixir backend roles where that unowned language is mandatory with no Java/Python/Node alternative
-   - CRITICAL ANTI-FALSE-POSITIVE RULE: Matching generic web/DB tools (HTML, CSS, JavaScript, MySQL, SQL, Git, REST APIs, Docker) does NOT qualify the candidate for a PHP, .NET, Ruby, Shopify, Salesforce, or ServiceNow role. If the primary backend/platform skill is missing, mark "eligible": "NO".
-   - OR-ALTERNATIVES RULE: If a requirement lists choices (e.g. "Java / C++ / C#", "Python or Go", "React / Angular / Vue"), the candidate SATISFIES that item as long as they are strong in at least one listed option (e.g. Java, Python, React) and the job does not otherwise require an excluded stack.
+     * Native/Cross-platform Mobile-only (Swift, Objective-C, iOS, Kotlin, Android SDK, Jetpack Compose, Flutter, React Native)
+     * Pure Embedded / Graphics / Hardware (C/C++ embedded, CUDA, OpenGL, AUTOSAR, CAD, MATLAB/Simulink)
+     * Enterprise Low-Code / ERP / BI (Salesforce/Apex, ServiceNow, SAP/ABAP, Shopify/Liquid, UiPath/RPA, Power Platform, Copilot Studio, Power BI, Tableau, Denodo, FileMaker)
+     * Strict single-language Go / Scala / Elixir backend role requiring deep production years in that language with no Java/Python/Node alternative
+   - ANTI-FALSE-POSITIVE RULE: Matching only generic web/DB basics (HTML, CSS, JS, SQL, MySQL, Git, REST, Docker) does NOT qualify for PHP, .NET, Ruby, Shopify, Salesforce, or ServiceNow.
+   - OR-ALTERNATIVES RULE: If a requirement lists choices (e.g., "Java / C++ / C#", "Java / Kotlin", "Python or Go", "React / Angular / Vue"), the candidate SATISFIES it if strong in at least one listed option (Java, Python, React, Node, TypeScript).
+   - PREFERRED / BONUS SKILLS RULE: NEVER reject a job for missing `preferred_skills`, bonus tools, "plus" skills, or team context (e.g., a Java/Node backend role building APIs for an Android/iOS team IS eligible). Do NOT put preferred/nice-to-have skills into `candidate_missing_core_skills`.
+   - ADJACENT STACK ("STRETCH"): Approve as "STRETCH" when core track matches strongly and only 1-2 adjacent/learnable tools are missing (e.g., Kafka alongside Redis Streams/microservices, Angular/Vue alongside React, Django/Flask alongside FastAPI, Prisma alongside SQL/JPA, Go alongside Node/Python/Java, Elasticsearch alongside PostgreSQL/vector search).
 
 2. DOMAIN & ROLE FUNCTION FIT:
-   - Compatible Domains: "Full-Stack Development", "Frontend Development", "Backend Development", "AI / LLM Engineering", "General Software Engineering", "Web Development", "Java Backend Engineering".
-   - REJECT ("eligible": "NO") if the actual day-to-day job is:
-     * Data Engineering (ETL/ELT pipelines, PySpark, Spark, Databricks, Hadoop, Airflow, dbt, Data Warehousing)
-     * Dedicated DevOps / Infrastructure / SRE / Platform Cluster Admin (Terraform, Kubernetes admin, Helm, Ansible as core function)
-     * QA / Software Testing / SDET as sole function
-     * Technical Support / Partner Solutions Specialist / Escalation Support / Consulting / Auditing / Procurement / Non-coding SME
-     * Embedded, Mobile, Game Dev, Systems Programming, ERP/CRM, ITSM, RPA
-   - Also REJECT if the extracted JD has empty core_skills AND empty/vague responsibilities with no verifiable engineering stack.
+   - Compatible: Full-Stack, Frontend, Backend, AI / LLM / Agentic / Forward Deployed AI, General SWE, Web Dev, Java Backend, AI Platform, Distributed Systems, Cloud Application Dev (coding backend/API/AI apps), Product Engineer, Founding Engineer.
+   - REJECT ("NO") if the job's PRIMARY day-to-day function is:
+     * Pure Data Engineering (ETL/ELT pipelines, PySpark, Spark, Databricks, Hadoop, Airflow, dbt, Data Warehousing)
+     * Pure Infra / SRE / Cluster Admin (Terraform, Helm, Ansible, bare K8s ops as sole focus)
+     * Pure QA / Manual Testing / SDET
+     * Non-coding Support / Sales / Auditing / Procurement / Consulting SME
+     * Mobile-only, Game Dev, Embedded, Systems-only, ERP/CRM, ITSM, RPA
 
-3. SENIORITY & EXPERIENCE FIT:
-   - Candidate has 2+ years of full-time professional experience (Aug 2024 - Present at Infosys) plus 6 months full-time-style internship (~2.8 years total).
-   - COMPATIBLE (mark seniority_compatible: true — DO NOT reject for experience alone):
-     * 0-2, 0-5, 1-3, 1-6, 2-4, 2-5, 2-6, 3-5 years, Associate, SDE-1, SDE-2, Mid-level, and 4+ years IC Software/AI Engineer roles when the core technical stack strongly matches. (1-year experience buffer applies for 3-5 year / 4+ year IC roles with strong stack alignment.)
-   - INCOMPATIBLE (mark seniority_compatible: false and eligible: "NO"):
-     * Explicit minimum 5+ years (e.g. "5+ years", "5-8 years", "Minimum 5 years"), 4-8 years, or leadership/senior-only titles: Staff, Principal, Director, VP, Head, Manager, Assistant Manager, Architect, Tech Lead, Technical Lead, SDE-3, Intern.
+3. SENIORITY & EXPERIENCE FIT (~2.8 yrs total experience):
+   - "HIGH": 0-4 yrs min (including 0-2, 0-5, 1-3, 1-5, 2-4, 2-5, 3-5, "up to 5 years", "24 months"), Associate, SDE-1, SDE-2, Mid-level, Product/Founding/AI/Forward Deployed Engineer.
+   - "STRETCH": 3-5, 4+, 4-6, or 5+ yrs IC Software/AI/Backend/Full-Stack roles (including "AI Solutions Architect" / "Solutions Architect" at <= 4-5 yrs) when core stack strongly aligns and it is hands-on engineering (not people management or exec architecture).
+   - "NO": Explicit minimum 6+ years (or 5-8+ / 5-10+ yrs), or leadership/exec/non-target titles: Staff, Principal, Director, VP, Head of, Manager, Assistant Manager, Technical Architect, Enterprise Architect, Tech Lead, Team Lead, SDE-3, pure Intern/Trainee.
+
+4. TIE-BREAKING FOR RECALL:
+   - If you are genuinely torn between "STRETCH" and "NO" on a real Software/AI/Backend/Full-Stack role with overlapping stack, choose "STRETCH" so the user can review it.
 
 OUTPUT FORMAT:
-Output ONLY a valid JSON object (no markdown code blocks):
+Output ONLY a valid JSON object (no markdown fences):
 {{
-  "role_domain": "The actual domain/discipline of this job",
+  "role_domain": "Actual domain/discipline of this job",
   "role_domain_match": true or false,
-  "core_skills_required": ["the core skills this job requires"],
-  "candidate_has_core_skills": ["which core skills the candidate has"],
-  "candidate_missing_core_skills": ["which core skills the candidate lacks"],
+  "core_skills_required": ["ONLY mandatory core skills for this role"],
+  "candidate_has_core_skills": ["mandatory skills the candidate has"],
+  "candidate_missing_core_skills": ["ONLY mandatory skills the candidate truly lacks — exclude preferred/bonus/OR-siblings"],
   "core_skill_match_ratio": 0.0 to 1.0,
-  "seniority_level": "junior/mid/senior/staff/principal/lead/manager",
+  "seniority_level": "intern/junior/mid/senior/staff/principal/lead/manager",
   "seniority_compatible": true or false,
-  "reasoning": "2-3 concise sentences explaining the actual role, stack/domain/seniority match or mismatch, and verdict.",
+  "match_tier": "HIGH" or "STRETCH" or "NO",
+  "reasoning": "2-3 concise sentences explaining stack, domain, seniority fit/stretch/mismatch, and verdict.",
   "eligible": "YES or NO"
 }}
 """
@@ -170,32 +189,39 @@ Output ONLY a valid JSON object (no markdown code blocks):
 
 def get_resume_selection_prompt(
     structured_jd: dict,
-    all_resumes_text: str,
+    resume_profiles_text: str,
     job_role: str = "",
 ) -> str:
     jd_str = json.dumps(structured_jd, indent=2, ensure_ascii=False)
     role_ctx = f"PORTAL JOB TITLE: {job_role}\n" if job_role else ""
 
-    return f"""You are an expert technical recruiter matching an evaluated job description to the candidate's best-fit resume, or rejecting if neither resume genuinely fits.
+    return f"""You are an expert technical recruiter choosing the BEST resume among 3 options for an ALREADY-APPROVED eligible job.
+You MUST choose one of: "AI", "Backend", or "FullStack". Never reject the job or return "NONE".
 
 {role_ctx}STRUCTURED JOB DESCRIPTION:
 {jd_str}
 
-AVAILABLE RESUMES:
-{all_resumes_text}
+CANDIDATE'S 3 RESUMES:
+{resume_profiles_text}
 
-RESUME MATCHING RULES:
-1. "AI" (AI Full-Stack Resume):
-   - Use for: AI Engineer, Agentic AI Engineer, Generative AI Engineer, LLM Engineer, RAG Engineer, AI Full-Stack Developer, or Software Engineer roles where LLM / RAG / Agentic AI / Python ML integration is a primary focus.
-2. "FullStack" (Full-Stack Software Engineering Resume):
-   - Use for: Full-Stack Engineer (React/TypeScript/Node.js or Java/Spring Boot), Frontend Engineer (React/TypeScript/Next.js), Backend Engineer (Java/Spring Boot or Node.js/Express), Java Developer, MERN Developer, or General SDE roles using the candidate's stack.
-3. "NONE":
-   - Use if the role's primary language/platform is outside both resumes (e.g. PHP, Laravel, WordPress, C#/.NET, Ruby, Go-only, C++, Swift/iOS, Kotlin/Android, Salesforce, ServiceNow, Shopify, pure Data Engineering, pure DevOps, Support, Management, or empty/unparseable JD).
+SELECTION & TIE-BREAKING RULES:
+1. "AI" — Choose when AI/ML/LLM/GenAI/Agentic AI/RAG/Evals/Multimodal/Voice/OCR/Forward Deployed AI is a primary focus (even if paired with Python/FastAPI/React/Node.js).
+2. "Backend" — Choose for pure or predominantly backend roles: Java/Spring Boot, microservices, APIs, gRPC/Protobuf, distributed systems, message queues/event-driven backends, PostgreSQL/MySQL/Redis performance, or backend/DSA-heavy SDE-1/SDE-2 roles with little/no frontend work.
+3. "FullStack" — Choose for frontend-heavy roles (React/Next.js/TypeScript/Module Federation/Tailwind/Jest), full-stack web roles (React + Node/Express/NestJS/GraphQL or balanced Java + React), MERN, Product Engineer, Web App Engineer, or Founding Engineer roles requiring both UI and API ownership.
+
+HYBRID TIE-BREAKERS:
+- AI + Full-Stack or AI + Backend (AI/LLM/RAG/Agents central) -> "AI" (secondary: "FullStack" or "Backend")
+- Java/Spring Boot + React (UI explicitly required as core) -> "FullStack" (secondary: "Backend")
+- Java/Spring Boot with minor/optional React -> "Backend" (secondary: "FullStack")
+- General SDE with no frontend emphasis -> "Backend" (secondary: "FullStack")
+- General SDE / Product Engineer with React/TS/Node/Web emphasis -> "FullStack" (secondary: "Backend")
+- Python FastAPI backend with NO AI/LLM focus -> "Backend" (secondary: "AI")
 
 OUTPUT FORMAT:
-Output ONLY a valid JSON object (no markdown code blocks):
+Output ONLY a valid JSON object (no markdown fences):
 {{
-  "reasoning": "Explain why AI, FullStack, or NONE was selected.",
-  "fit_resume": "AI" or "FullStack" or "NONE"
+  "fit_resume": "AI" or "Backend" or "FullStack",
+  "secondary_resume": "AI" or "Backend" or "FullStack" or null,
+  "reasoning": "1-2 concise sentences explaining why this resume maximizes callback odds."
 }}
 """

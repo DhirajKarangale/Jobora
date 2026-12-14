@@ -1,23 +1,53 @@
 import os
 import re
 import json
-from typing import Dict, Any, List, Set
+from typing import Dict, Any, List, Set, Tuple
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "rules_config.json")
-PROFILE_PATH = os.path.abspath(
-    os.path.join(BASE_DIR, "..", "..", "profile", "Dhiraj_Karangale_Profile.md")
-)
-PROFILE_DIR = os.path.abspath(
-    os.path.join(BASE_DIR, "..", "..", "profile")
-)
+PROFILE_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "..", "profile"))
+PROFILE_PATH = os.path.join(PROFILE_DIR, "Dhiraj_Karangale_Profile.md")
+
+RESUME_FILES: Dict[str, Tuple[str, str]] = {
+    "AI": (
+        "Resume_DhirajKarangale_AI.txt",
+        "AI / Agentic AI / Forward Deployed AI Engineer (Python AsyncIO, FastAPI, LangGraph, LangChain, ReAct, MCP, Google ADK, Claude Agent SDK, A2A, Hybrid RAG, Qdrant/FAISS/BM25, Reranking, VLMs, OCR, Faster-Whisper Voice AI, Evals/LangSmith/Langfuse/Ragas, Guardrails, Bedrock/Vertex AI/Snowflake Cortex, React, Node.js)",
+    ),
+    "Backend": (
+        "Resume_DhirajKarangale_Backend.txt",
+        "Backend / Java / Distributed Systems Engineer (Java 17/21, Spring Boot, Spring Security, Spring Data JPA, Hibernate, JUnit 5/Mockito, REST, gRPC/Protobuf, Microservices, PostgreSQL/MySQL/MSSQL/MongoDB, B-Tree/EXPLAIN ANALYZE/HikariCP, ACID/CTEs, Redis Streams/Pub-Sub/DLQ, Transactional Outbox, Idempotency, Rate Limiting, JWT/OAuth2/RBAC, Docker, Jenkins/GitHub Actions, AWS/GCP)",
+    ),
+    "FullStack": (
+        "Resume_DhirajKarangale_FullStack.txt",
+        "Full-Stack / Frontend / Product Software Engineer (React 18/19, Next.js, TypeScript, JS ES6+, Redux Toolkit, Zustand, TanStack Query, Module Federation Micro-Frontends, Tailwind CSS, Vite, Jest/RTL, Node.js, Express.js, NestJS, GraphQL, gRPC, WebSockets/SSE, Stripe API, PostgreSQL/MongoDB/Cassandra/MySQL/MSSQL/SQLite, Redis, Docker, Kubernetes, CI/CD, AWS/GCP)",
+    ),
+}
 
 _NOISE_SKILL_TOKENS = {
     "--", "---", "and", "or", "with", "for", "the", "via", "using", "based",
     "tools", "tool", "apis", "api", "data", "flow", "boot", "face", "run",
     "sdk", "pub", "sub", "unit", "seed", "meta", "analyze", "o1", "17", "19", "21",
-    "3.5", "3.7", "2.0", "012"
+    "3.5", "3.7", "2.0", "012", "etc", "e.g", "eg", "incl", "concepts", "advanced",
+    "local", "modern", "custom", "real-time", "end-to-end", "high-level", "low-level",
 }
+
+_PROFILE_CACHE: Dict[str, Any] = {
+    "signature": None,
+    "parsed": None,
+}
+
+
+def _get_source_files_signature() -> Tuple[Tuple[str, float], ...]:
+    paths = [CONFIG_PATH, PROFILE_PATH] + [
+        os.path.join(PROFILE_DIR, fn) for fn, _ in RESUME_FILES.values()
+    ]
+    sig = []
+    for p in paths:
+        try:
+            sig.append((p, os.path.getmtime(p)))
+        except OSError:
+            sig.append((p, -1.0))
+    return tuple(sig)
 
 
 def load_rules_config() -> Dict[str, Any]:
@@ -63,7 +93,6 @@ def _extract_bullet_items(lines: List[str]) -> List[str]:
 
 
 def _extract_experience_evidence(profile_text: str) -> List[str]:
-    """Extract professional experience bullet points as evidence of what the candidate has done."""
     lines = profile_text.splitlines()
     exp_lines = _extract_section_lines(lines, "Professional Experience")
     raw_items = _extract_bullet_items(exp_lines)
@@ -88,7 +117,6 @@ def _extract_experience_evidence(profile_text: str) -> List[str]:
 
 
 def _extract_project_evidence(profile_text: str) -> List[str]:
-    """Extract project descriptions as evidence of candidate's capabilities."""
     lines = profile_text.splitlines()
     proj_lines = _extract_section_lines(lines, "Projects")
 
@@ -118,7 +146,6 @@ def _extract_project_evidence(profile_text: str) -> List[str]:
 
 
 def build_evidence_summary(profile_text: str) -> str:
-    """Build a concise evidence summary from the candidate's professional experience and projects."""
     exp_evidence = _extract_experience_evidence(profile_text)
     proj_evidence = _extract_project_evidence(profile_text)
 
@@ -136,124 +163,230 @@ def build_evidence_summary(profile_text: str) -> str:
     return "\n".join(parts)
 
 
-def build_compact_profile_summary(profile_text: str) -> str:
-    """Build a compact, token-efficient candidate summary (~2-3k tokens) from the full profile markdown.
+# ---------------------------------------------------------------------------
+# Balanced-brace LaTeX stripping (handles nested \href{...}{\underLine{...}})
+# ---------------------------------------------------------------------------
 
-    Preserves all skills, experience duration/roles, tech stacks, target roles, and employment
-    preferences without blowing past Groq's 8,000 TPM limit.
-    """
-    if not profile_text or not profile_text.strip():
-        return ""
-
-    lines = profile_text.splitlines()
-    sections: List[str] = []
-
-    # 1. Professional Summary (condensed: first paragraph + Core strengths line)
-    summary_lines = [l.strip() for l in _extract_section_lines(lines, "Professional Summary") if l.strip() and l.strip() != "---"]
-    if summary_lines:
-        kept_summary = []
-        for idx, sl in enumerate(summary_lines):
-            if idx == 0:
-                kept_summary.append(sl[:450].rsplit(".", 1)[0] + "." if len(sl) > 450 and "." in sl[:450] else sl)
-            elif sl.lower().startswith("core strengths:"):
-                kept_summary.append(sl)
-        if kept_summary:
-            sections.append("## Professional Summary\n" + "\n".join(kept_summary))
-
-    # 2. Core Technical Skills (keep complete category lines)
-    skills_lines = [l.strip() for l in _extract_section_lines(lines, "Core Technical Skills") if l.strip() and l.strip() != "---"]
-    if skills_lines:
-        sections.append("## Core Technical Skills\n" + "\n".join(skills_lines))
-
-    # 3. Professional Experience (titles, durations, project headings, tech stacks — omit verbose prose)
-    exp_lines = _extract_section_lines(lines, "Professional Experience")
-    compact_exp: List[str] = []
-    for l in exp_lines:
-        ls = l.strip()
-        if not ls or ls == "---":
+def _read_braced_group(text: str, start: int) -> Tuple[str, int]:
+    """Given text[start] == '{', return (inner_content, index_after_matching_close_brace)."""
+    depth = 0
+    i = start
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
             continue
-        if ls.startswith("### ") or ls.startswith("#### ") or ls.startswith("**Duration:") or ls.startswith("**Employment:") or ls.startswith("**Tech Stack:") or ls.startswith("**Recognition:"):
-            compact_exp.append(ls)
-    if compact_exp:
-        sections.append("## Professional Experience (Highlights)\n" + "\n".join(compact_exp))
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start + 1 : i], i + 1
+        i += 1
+    return text[start + 1 :], n
 
-    # 4. Notable Projects (title + **Tech:** lines only)
-    proj_lines = _extract_section_lines(lines, "Notable Projects")
-    compact_proj: List[str] = []
-    for l in proj_lines:
-        ls = l.strip()
-        if ls.startswith("### ") or ls.startswith("**Tech:**"):
-            compact_proj.append(ls)
-    if compact_proj:
-        sections.append("## Key Projects & Tech\n" + "\n".join(compact_proj))
 
-    # 5. Education, Target Roles, Employment Preferences
-    for header in ("Education", "Target Roles", "Employment Preferences"):
-        sec_lines = [l.strip() for l in _extract_section_lines(lines, header) if l.strip() and l.strip() != "---"]
-        if sec_lines:
-            sections.append(f"## {header}\n" + "\n".join(sec_lines))
+def _unwrap_latex_macros(text: str) -> str:
+    """Iteratively unwrap common formatting/link LaTeX macros while preserving inner text."""
+    keep_arg1 = {"textbf", "emph", "underline", "underLine", "texttt", "mbox", "text", "textrm", "textsf"}
+    keep_arg2 = {"href"}
+    drop_arg1 = {"fontsize", "selectfont", "color", "hspace", "vspace", "setlength", "setlist"}
 
-    return "\n\n".join(sections)
+    out: List[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] == "\\":
+            if i + 1 < n and text[i + 1] in "&%$#_{}":
+                out.append(" " if text[i + 1] == "$" else text[i + 1])
+                i += 2
+                continue
+            if i + 1 < n and text[i + 1] == "\\":
+                out.append("\n")
+                i += 2
+                continue
+            m = re.match(r"\\([a-zA-Z]+)\*?", text[i:])
+            if m:
+                cmd = m.group(1)
+                j = i + m.end()
+                # Skip optional [...] argument
+                if j < n and text[j] == "[":
+                    close_bracket = text.find("]", j)
+                    if close_bracket != -1:
+                        j = close_bracket + 1
+                if cmd == "section" and j < n and text[j] == "{":
+                    inner, end = _read_braced_group(text, j)
+                    out.append(f"\n## {_unwrap_latex_macros(inner)}\n")
+                    i = end
+                    continue
+                if cmd == "subsection" and j < n and text[j] == "{":
+                    inner, end = _read_braced_group(text, j)
+                    out.append(f"\n### {_unwrap_latex_macros(inner)}\n")
+                    i = end
+                    continue
+                if cmd == "item":
+                    out.append("\n- ")
+                    i = j
+                    continue
+                if cmd in keep_arg2 and j < n and text[j] == "{":
+                    _, after1 = _read_braced_group(text, j)
+                    if after1 < n and text[after1] == "{":
+                        label, end = _read_braced_group(text, after1)
+                        out.append(_unwrap_latex_macros(label))
+                        i = end
+                        continue
+                    i = after1
+                    continue
+                if cmd in keep_arg1 and j < n and text[j] == "{":
+                    inner, end = _read_braced_group(text, j)
+                    out.append(_unwrap_latex_macros(inner))
+                    i = end
+                    continue
+                if cmd in drop_arg1:
+                    # Drop up to two braced groups for \fontsize{11}{13}
+                    k = j
+                    while k < n and text[k] == "{":
+                        _, k = _read_braced_group(text, k)
+                        if cmd != "fontsize":
+                            break
+                    out.append(" ")
+                    i = k
+                    continue
+                if cmd in {"begin", "end"} and j < n and text[j] == "{":
+                    _, end = _read_braced_group(text, j)
+                    out.append("\n")
+                    i = end
+                    continue
+                if cmd in {"textless", "textgreater", "textbullet", "enskip", "quad", "qquad", "hfill", "par", "noindent", "normalfont", "footnotesize", "small", "large", "huge", "Huge", "scshape", "bfseries", "raggedright", "titlerule"}:
+                    repl = {"textless": "<", "textgreater": ">", "textbullet": "-", "par": "\n"}.get(cmd, " ")
+                    out.append(repl)
+                    i = j
+                    continue
+                # Generic macro: keep braced inner text instead of silently wiping content
+                if j < n and text[j] == "{":
+                    inner, end = _read_braced_group(text, j)
+                    out.append(_unwrap_latex_macros(inner))
+                    i = end
+                    continue
+                out.append(" ")
+                i = j
+                continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
 
 
 def _strip_latex(content: str) -> str:
-    """Convert a LaTeX resume file into clean, compact plain text."""
+    """Convert a LaTeX resume file into clean, compact plain text starting at the first real section."""
     body_start = content.find(r"\begin{document}")
     if body_start != -1:
-        content = content[body_start + len(r"\begin{document}"):]
+        content = content[body_start + len(r"\begin{document}") :]
     content = content.replace(r"\end{document}", "")
 
-    # Remove comments, line breaks, math separators, and header before Summary
+    # Remove full-line and unescaped inline LaTeX comments
     content = re.sub(r"(?m)^%.*$", "", content)
-    summary_idx = content.find(r"\section{Professional Summary}")
-    if summary_idx != -1:
-        content = content[summary_idx:]
+    content = re.sub(r"(?<!\\)%.*$", "", content, flags=re.MULTILINE)
 
-    # Extract readable text from \href{url}{label} and formatting macros
-    content = re.sub(r"\\href\{[^}]*\}\{([^}]*)\}", r"\1", content)
-    content = re.sub(r"\\section\{([^}]*)\}", r"\n## \1\n", content)
-    content = re.sub(r"\\subsection\{([^}]*)\}", r"\n### \1\n", content)
-    content = re.sub(r"\\textbf\{([^}]*)\}", r"\1", content)
-    content = re.sub(r"\\emph\{([^}]*)\}", r"\1", content)
-    content = re.sub(r"\\underline\{([^}]*)\}", r"\1", content)
-    content = re.sub(r"\\texttt\{([^}]*)\}", r"\1", content)
-    content = content.replace(r"\&", "&").replace(r"\%", "%").replace("--", "-")
-    content = re.sub(r"\\(?:begin|end)\{[^}]*\}", "", content)
-    content = re.sub(r"\\(?:hspace\*?|vspace|enskip|normalfont|footnotesize|small|large|Huge|scshape|bfseries|item)\b", " ", content)
-    content = re.sub(r"\\[a-zA-Z]+\*?(\[[^\]]*\])?(\{[^}]*\})?", " ", content)
-    content = re.sub(r"\\\\|\$\s*\$", " ", content)
-    content = re.sub(r"[{}|]", " ", content)
+    # Skip contact header and start at SKILLS / Professional Summary / first \section{...}
+    sec_match = re.search(r"\\section\*?\{(?:SKILLS|Skills|Professional Summary)\}", content, re.IGNORECASE)
+    if not sec_match:
+        sec_match = re.search(r"\\section\*?\{", content)
+    if sec_match:
+        content = content[sec_match.start() :]
+
+    content = _unwrap_latex_macros(content)
+    content = content.replace("--", "-").replace("---", "-")
+    content = re.sub(r"\{\s*|\s*\}", " ", content)
     content = re.sub(r"[ \t]+", " ", content)
+    content = re.sub(r" *\n *", "\n", content)
     content = re.sub(r"\n{3,}", "\n\n", content)
-    return content.strip()
+    # Remove stray empty bullet lines
+    lines = [ln for ln in content.splitlines() if ln.strip() not in ("-", "•")]
+    return "\n".join(lines).strip()
 
 
 def load_clean_resumes() -> str:
-    """Load and clean the two active resumes for token-efficient resume selection."""
-    resume_files = {
-        "AI": "Resume_DhirajKarangale_AI.txt",
-        "FullStack": "Resume_DhirajKarangale_FullStack.txt",
-    }
+    """Load and clean all 3 resumes (AI, Backend, FullStack)."""
     combined_parts: List[str] = []
-    for name, filename in resume_files.items():
+    for name, (filename, desc) in RESUME_FILES.items():
         filepath = os.path.join(PROFILE_DIR, filename)
         if os.path.exists(filepath):
             with open(filepath, "r", encoding="utf-8") as f:
                 raw_content = f.read()
             cleaned = _strip_latex(raw_content)
-            desc = (
-                "AI Full-Stack (Python + FastAPI + LangChain/LangGraph + Agentic AI + RAG + React + Node.js)"
-                if name == "AI"
-                else "Full-Stack Software Engineering (React + TypeScript + Node.js + Java/Spring Boot + Microservices + PostgreSQL/MySQL)"
-            )
             combined_parts.append(f"--- RESUME: {name} ({desc}) ---\n{cleaned}")
     return "\n\n".join(combined_parts)
 
 
+def build_resume_profiles() -> str:
+    """Build crisp, token-efficient (~2.2k chars) profiles for all 3 resumes for accurate selection."""
+    parts: List[str] = []
+    for name, (filename, desc) in RESUME_FILES.items():
+        filepath = os.path.join(PROFILE_DIR, filename)
+        headline = ""
+        skills_lines: List[str] = []
+        projects: List[str] = []
+        if os.path.exists(filepath):
+            with open(filepath, "r", encoding="utf-8") as f:
+                raw = f.read()
+            hm = re.search(r"\\selectfont\s*([^}]+)\}", raw)
+            if hm:
+                headline = hm.group(1).strip()
+            cleaned = _strip_latex(raw)
+            cur_sec = ""
+            for ln in cleaned.splitlines():
+                ls = ln.strip()
+                if ls.startswith("## "):
+                    cur_sec = ls[3:].strip().upper()
+                    continue
+                if cur_sec == "SKILLS" and ls.startswith("- "):
+                    skills_lines.append(ls)
+                elif cur_sec == "PROJECTS" and ls.startswith("### "):
+                    projects.append(ls[4:].strip())
+        block = [f"### RESUME: {name}"]
+        if headline:
+            block.append(f"Headline: {headline}")
+        if skills_lines:
+            block.append("Skills:\n" + "\n".join(skills_lines))
+        else:
+            block.append(f"Focus: {desc}")
+        if projects:
+            proj_names = [p.split("(")[0].strip() for p in projects]
+            block.append("Projects: " + ", ".join(proj_names))
+        parts.append("\n".join(block))
+    return "\n\n".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Skill extraction & normalization
+# ---------------------------------------------------------------------------
+
+def _split_outside_parens(text: str, sep_pattern: str = r"[,;]") -> List[str]:
+    """Split text by sep_pattern only when not inside (...) parentheses."""
+    parts: List[str] = []
+    buf: List[str] = []
+    depth = 0
+    for ch in text:
+        if ch == "(":
+            depth += 1
+            buf.append(ch)
+        elif ch == ")":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+        elif depth == 0 and re.match(sep_pattern, ch):
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    if buf:
+        parts.append("".join(buf))
+    return parts
+
+
 def _clean_skill_token(raw_item: str) -> str:
-    """Normalize a single skill phrase and discard formatting/numeric noise."""
     cleaned = re.sub(r"[`*_]", "", raw_item).strip().strip(".").lower()
-    # Strip unmatched leading/trailing parentheses from split fragments like "19)" or "(17"
+    cleaned = re.sub(r"^(?:with|via|incl\.?|including|e\.g\.?|for|and|or)\s+", "", cleaned).strip()
     if "(" in cleaned and ")" not in cleaned:
         cleaned = cleaned.replace("(", "").strip()
     if ")" in cleaned and "(" not in cleaned:
@@ -263,40 +396,53 @@ def _clean_skill_token(raw_item: str) -> str:
         return ""
     if cleaned in _NOISE_SKILL_TOKENS:
         return ""
-    # Skip pure version numbers or counts (e.g., '17', '3.5', '1000+')
     if re.fullmatch(r"[\d.\-+/%()]+", cleaned):
         return ""
     return cleaned
 
 
 def _add_skill_phrases(skills: Set[str], item: str) -> None:
-    """Add a skill phrase and its slash/parenthetical variants without splitting words arbitrarily."""
-    base = _clean_skill_token(item)
-    if not base or len(base) > 65:
+    """Add a skill phrase and its parenthetical/slash sub-skills without dropping long lines."""
+    raw = re.sub(r"[`*_]", "", item).strip().strip(".").lower()
+    raw = re.sub(r"\s+", " ", raw)
+    if not raw or len(raw) < 2:
         return
-    skills.add(base)
 
-    # Also add parenthetical outer & inner pieces (e.g. "React Query (TanStack Query)" -> "react query", "tanstack query")
-    without_parens = re.sub(r"\([^)]*\)", "", base).strip()
-    if without_parens and without_parens != base:
-        c = _clean_skill_token(without_parens)
-        if c:
-            skills.add(c)
-
-    for paren_match in re.findall(r"\(([^)]+)\)", base):
-        for sub in re.split(r"[/,&]", paren_match):
+    # Extract parenthetical contents FIRST so long items like
+    # "Unit Testing & Mocking (JUnit 5, Mockito, Jest, React Testing Library)" aren't dropped!
+    for paren_match in re.findall(r"\(([^)]+)\)", raw):
+        for sub in re.split(r"[,;/|&]|\bor\b", paren_match):
             c = _clean_skill_token(sub)
-            if c:
+            if c and len(c) <= 45 and len(c.split()) <= 5:
                 skills.add(c)
+                # Strip trailing version numbers (e.g. "junit 5" -> "junit", "react 18" -> "react")
+                no_ver = re.sub(r"\s+\d+(?:\.\d+)*\+?$", "", c).strip()
+                if no_ver and no_ver != c:
+                    no_ver_c = _clean_skill_token(no_ver)
+                    if no_ver_c:
+                        skills.add(no_ver_c)
 
-    for sub in re.split(r"[/|]", base):
-        c = _clean_skill_token(sub)
-        if c and len(c) >= 2:
-            skills.add(c)
+    without_parens = re.sub(r"\([^)]*\)", "", raw).strip()
+    outer_clean = _clean_skill_token(without_parens)
+    if outer_clean and len(outer_clean) <= 55:
+        skills.add(outer_clean)
+        for sub in re.split(r"[/|]", outer_clean):
+            c = _clean_skill_token(sub)
+            if c and len(c) <= 45 and len(c.split()) <= 5:
+                skills.add(c)
+                no_ver = re.sub(r"\s+\d+(?:\.\d+)*\+?$", "", c).strip()
+                if no_ver and no_ver != c:
+                    no_ver_c = _clean_skill_token(no_ver)
+                    if no_ver_c:
+                        skills.add(no_ver_c)
+
+    # Also keep exact short base string (if it fits cleanly)
+    base = _clean_skill_token(raw)
+    if base and len(base) <= 55:
+        skills.add(base)
 
 
 def _extract_target_roles(profile_text: str) -> Set[str]:
-    """Extract all target roles from the profile (both bulleted and comma-separated)."""
     roles = set()
     lines = profile_text.splitlines()
     in_roles_section = False
@@ -327,7 +473,6 @@ def _extract_target_roles(profile_text: str) -> Set[str]:
 
 
 def _extract_profile_skills(profile_text: str) -> Set[str]:
-    """Extract granular skills from the ## Core Technical Skills section."""
     skills: Set[str] = set()
     lines = profile_text.splitlines()
     in_skills_section = False
@@ -345,42 +490,96 @@ def _extract_profile_skills(profile_text: str) -> Set[str]:
                 continue
             cleaned = re.sub(r"^[-*]\s*", "", line_s)
             cleaned = re.sub(r"^\*\*[^*]+:\*\*\s*", "", cleaned)
-            # Split only on commas outside parentheses so "(GPT-4o, o1, o3-mini)" stays meaningful
-            parts = re.split(r",(?![^(]*\))", cleaned)
-            for part in parts:
+            for part in _split_outside_parens(cleaned, r","):
                 _add_skill_phrases(skills, part)
 
     return skills
 
 
 def _extract_resume_skills() -> Set[str]:
-    """Extract clean skill phrases from the \\section{Skills} block of active resumes."""
+    """Extract skills from the \\section{SKILLS} block of ALL 3 resumes (case-insensitive)."""
     skills: Set[str] = set()
-    resume_files = [
-        "Resume_DhirajKarangale_AI.txt",
-        "Resume_DhirajKarangale_FullStack.txt",
-    ]
-    for fn in resume_files:
-        fp = os.path.join(PROFILE_DIR, fn)
+    for _, (filename, _) in RESUME_FILES.items():
+        fp = os.path.join(PROFILE_DIR, filename)
         if not os.path.exists(fp):
             continue
         with open(fp, "r", encoding="utf-8") as f:
             content = f.read()
-        m = re.search(r"\\section\{Skills\}(.*?)\\section\{", content, re.DOTALL)
-        if not m:
-            continue
-        sec = m.group(1)
-        sec = re.sub(r"\\textbf\{[^}]*\}", "", sec)
-        sec = re.sub(r"\\(?:begin|end)\{[^}]*\}", "", sec)
-        sec = sec.replace(r"\&", "&")
-        sec = re.sub(r"\\[a-zA-Z]+", " ", sec)
-        sec = sec.replace("{", " ").replace("}", " ")
-        for item in re.split(r"[,;\n]", sec):
-            _add_skill_phrases(skills, item)
+        cleaned = _strip_latex(content)
+        in_skills = False
+        for line in cleaned.splitlines():
+            ls = line.strip()
+            if ls.startswith("## "):
+                in_skills = ls[3:].strip().lower() == "skills"
+                continue
+            if not in_skills or not ls:
+                continue
+            ls = re.sub(r"^-\s*", "", ls)
+            # Strip category prefix like "Java & Spring:" or "AI (Applied):"
+            ls = re.sub(r"^[^:]{2,40}:\s*", "", ls)
+            for chunk in _split_outside_parens(ls, r"[,;]"):
+                _add_skill_phrases(skills, chunk)
     return skills
 
 
+def build_compact_profile_summary(profile_text: str) -> str:
+    """Build a lean, token-efficient candidate summary (~5-7k chars) covering all 3 resume tracks
+    so LLM calls stay comfortably inside Groq's 8k TPM limit."""
+    resume_skills_block = []
+    for name, (filename, _) in RESUME_FILES.items():
+        fp = os.path.join(PROFILE_DIR, filename)
+        if not os.path.exists(fp):
+            continue
+        with open(fp, "r", encoding="utf-8") as f:
+            cleaned = _strip_latex(f.read())
+        in_skills = False
+        lines_out = []
+        for ln in cleaned.splitlines():
+            ls = ln.strip()
+            if ls.startswith("## "):
+                in_skills = ls[3:].strip().lower() == "skills"
+                continue
+            if in_skills and ls.startswith("- "):
+                lines_out.append(f"  {ls}")
+        if lines_out:
+            resume_skills_block.append(f"### {name} Track\n" + "\n".join(lines_out))
+
+    lines = profile_text.splitlines() if profile_text else []
+    sections: List[str] = [
+        "## Snapshot\n"
+        "- Experience: 2+ years full-time at Infosys (Aug 2024 - Present, Specialist Programmer / SDE) + 6 months full-time-style internship at Saral Group (Jan-Jun 2024) ≈ 2.8 years total.\n"
+        "- Education: B.E. Computer Engineering, SPPU (2021 - 2024), CGPA 8.18.\n"
+        "- Credentials: Claude Certified Architect & Developer (Anthropic), Google Buildathon Winner, OpenAI Hackathon Rank 62/6,000+, Anthropic Push to Prod 2026 finalist, HackWithInfy Finalist, LeetCode Knight (2,012 rating, 1,100+ DSA), npm libraries (5K+ downloads).\n"
+        "- Preferences: Full-time | Remote (India or Worldwide) or On-site/Hybrid (Bangalore, Pune, Hyderabad, or anywhere in India) | Expected CTC ~16-18 LPA."
+    ]
+
+    if resume_skills_block:
+        sections.append("## Core Skills Across All 3 Resume Tracks\n" + "\n".join(resume_skills_block))
+
+    # Include concise Infosys / Saral / top project highlights
+    sections.append(
+        "## Key Production & Project Evidence\n"
+        "- DB Wiki (Infosys): Enterprise NL2SQL / Text-to-SQL over 2,500+ SQL/NoSQL tables, LangGraph multi-agent (Navigator, ReAct Planner, CTE Writer, Validator), BM25/TF-IDF semantic cache + prompt caching (-40% latency, -50% cost), RBAC & prompt-injection defense.\n"
+        "- Universal Document Extraction (Infosys): Schema-driven IDP (PDF/Image/Excel/CSV), layout-aware OCR, LLM-as-a-Judge evals on GCP Cloud Run (-80% processing time, Google Buildathon Winner).\n"
+        "- Transcript-to-PDD (Infosys): LangGraph HITL checkpointing, OCR/VLM mapping, FastAPI + Redis Streams consumer groups, MSSQL + AWS S3, React 18 MFE (SSE).\n"
+        "- Java & Microservices (Infosys + Consent Management): Java 17/21, Spring Boot, Spring Security, Spring Data JPA, Hibernate, REST & gRPC/Protobuf, PostgreSQL/MySQL Composite B-Tree indexing, EXPLAIN ANALYZE, HikariCP (+25% throughput), Jenkins CI/CD.\n"
+        "- Frontend & Export Engine (Infosys + FUSE): React 18/19, Next.js, TypeScript, Redux Toolkit, Zustand, TanStack Query, Webpack Module Federation MFEs, Jest/RTL, DOM-to-PDF/PPTX library (adopted by 7+ projects).\n"
+        "- Agentic AI Projects: Customer 360 (LangGraph, MCP, Google ADK, Hybrid RAG, FAISS, Snowflake Cortex/SPCS, LangSmith evals 92%+), MIRA (local-first Qdrant RAG, cross-encoder reranking, VLMs, Faster-Whisper Voice AI <850ms, Rust/Tauri 2), SatyaMark (Claude Agent SDK, Redis Streams DLQ, WebSockets, npm SDK 4K+ downloads), Jobora (Node/Express, React/TS, PostgreSQL, Redis, Puppeteer, LangGraph)."
+    )
+
+    for header in ("Target Roles",):
+        sec_lines = [l.strip() for l in _extract_section_lines(lines, header) if l.strip() and l.strip() != "---"]
+        if sec_lines:
+            sections.append(f"## {header}\n" + "\n".join(sec_lines))
+
+    return "\n\n".join(sections)
+
+
 def parse_candidate_profile() -> Dict[str, Any]:
+    sig = _get_source_files_signature()
+    if _PROFILE_CACHE["signature"] == sig and _PROFILE_CACHE["parsed"] is not None:
+        return _PROFILE_CACHE["parsed"]
+
     profile_text = load_candidate_profile_text()
     rules_config = load_rules_config()
 
@@ -419,7 +618,8 @@ def parse_candidate_profile() -> Dict[str, Any]:
         if "agentic ai" in r or "ai engineer" in r or "ai developer" in r or "generative ai" in r:
             expanded_target_roles.update([
                 "agentic ai engineer", "ai engineer", "ai developer",
-                "llm engineer", "generative ai engineer", "ai full-stack engineer"
+                "llm engineer", "generative ai engineer", "ai full-stack engineer",
+                "forward deployed engineer", "forward deployed ai engineer",
             ])
         if "mern" in r or "web" in r:
             expanded_target_roles.update(["mern stack developer", "mern developer", "web developer", "web engineer"])
@@ -428,33 +628,32 @@ def parse_candidate_profile() -> Dict[str, Any]:
                 "java developer", "java backend engineer", "spring boot developer", "java software engineer"
             ])
 
-    # 3. Parse skills from Profile and Resumes
+    # 3. Parse skills from Profile + ALL 3 Resumes
     profile_skills = _extract_profile_skills(profile_text)
     resume_skills = _extract_resume_skills()
     raw_skills = profile_skills.union(resume_skills)
 
-    skill_aliases = rules_config.get("skill_aliases", {})
-    expanded_skills: Set[str] = set(raw_skills)
-    for raw in raw_skills:
-        for canon, aliases in skill_aliases.items():
-            canon_l = canon.lower().strip()
-            aliases_l = [a.lower().strip() for a in aliases]
-            if raw == canon_l or raw in aliases_l:
-                expanded_skills.update(aliases_l)
-                expanded_skills.add(canon_l)
-
     default_profile_skills = {
         "react", "react.js", "reactjs", "react 18", "react 19", "next.js", "typescript", "ts", "javascript", "js",
-        "node", "node.js", "nodejs", "express", "express.js", "expressjs",
-        "java", "spring", "spring boot", "springboot", "hibernate", "jpa", "python", "fastapi", "postgresql", "postgres",
-        "mysql", "mssql", "redis", "redis streams", "mongodb", "sql", "docker", "git", "jenkins",
-        "aws", "gcp", "rest", "rest api", "restful", "restful apis", "microservices", "websockets", "sse",
-        "langchain", "langgraph", "llm", "llms", "rag", "agentic ai", "system design", "dsa", "oop",
-        "redux", "zustand", "tailwind", "tailwind css", "vite", "webpack", "micro-frontends", "puppeteer"
+        "node", "node.js", "nodejs", "express", "express.js", "expressjs", "nestjs", "graphql",
+        "java", "spring", "spring boot", "springboot", "spring security", "spring data jpa", "hibernate", "jpa",
+        "junit", "junit 5", "mockito", "grpc", "protobuf",
+        "python", "fastapi", "pydantic", "sqlalchemy", "postgresql", "postgres",
+        "mysql", "mssql", "cassandra", "sqlite", "redis", "redis streams", "dlq", "mongodb", "sql",
+        "docker", "kubernetes", "k8s", "git", "jenkins", "github actions",
+        "aws", "gcp", "snowflake", "snowpark", "rest", "rest api", "restful", "restful apis",
+        "microservices", "distributed systems", "websockets", "sse", "stripe", "rate limiting",
+        "transactional outbox", "idempotency", "hikaricp", "acid", "cte", "ctes",
+        "langchain", "langgraph", "llm", "llms", "rag", "hybrid rag", "agentic ai", "mcp", "google adk",
+        "claude agent sdk", "bm25", "tf-idf", "cross-encoder reranking", "qdrant", "faiss", "pgvector",
+        "langsmith", "langfuse", "ragas", "ocr", "vlm", "faster-whisper", "system design", "dsa", "oop",
+        "redux", "redux toolkit", "zustand", "tanstack query", "tailwind", "tailwind css", "vite",
+        "webpack", "module federation", "micro-frontends", "jest", "react testing library", "puppeteer", "rust",
     }
-    expanded_skills.update(default_profile_skills)
+    raw_skills.update(default_profile_skills)
 
-    # Also ensure alias canonical groups matching default_profile_skills are expanded
+    skill_aliases = rules_config.get("skill_aliases", {})
+    expanded_skills: Set[str] = set(raw_skills)
     for canon, aliases in skill_aliases.items():
         canon_l = canon.lower().strip()
         aliases_l = [a.lower().strip() for a in aliases]
@@ -462,19 +661,23 @@ def parse_candidate_profile() -> Dict[str, Any]:
             expanded_skills.update(aliases_l)
             expanded_skills.add(canon_l)
 
-    # Remove any incompatible primary stacks that might accidentally slip in from composite text
     incompatible = {s.lower().strip() for s in rules_config.get("incompatible_primary_stacks", [])}
     expanded_skills.difference_update(incompatible)
 
     compact_profile = build_compact_profile_summary(profile_text)
     evidence_summary = build_evidence_summary(profile_text)
+    resume_profiles = build_resume_profiles()
 
-    return {
+    parsed = {
         "profile_text": profile_text,
         "compact_profile": compact_profile,
+        "resume_profiles": resume_profiles,
         "candidate_experience": candidate_exp,
         "target_roles": expanded_target_roles,
         "allowed_skills": expanded_skills,
         "rules_config": rules_config,
         "evidence_summary": evidence_summary,
     }
+    _PROFILE_CACHE["signature"] = sig
+    _PROFILE_CACHE["parsed"] = parsed
+    return parsed

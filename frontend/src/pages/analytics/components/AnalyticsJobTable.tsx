@@ -67,6 +67,8 @@ export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelect
                 <td className="px-6 py-4">
                   {job.isApplied ? (
                     <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20">Applied</Badge>
+                  ) : job.isEligible === undefined ? (
+                    <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 border-amber-500/20">Pending AI</Badge>
                   ) : !job.isEligible ? (
                     <Badge variant="secondary" className="bg-slate-500/10 text-slate-600 border-slate-500/20">Not Eligible</Badge>
                   ) : job.isExpired ? (

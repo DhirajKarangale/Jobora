@@ -20,6 +20,8 @@ export interface ParsedJobData {
   role?: string;
   skills?: string[];
   core_skills?: string[];
+  required_core_skills?: string[];
+  preferred_skills?: string[];
   secondary_skills?: string[];
   experience?: string;
   education?: string;
@@ -29,6 +31,9 @@ export interface ParsedJobData {
   responsibilities?: string[];
   domain?: string;
   extra?: string[];
+  match_tier?: "HIGH" | "STRETCH" | "NO" | string;
+  secondary_resume?: string | null;
+  eligibility_reason?: string;
   [key: string]: any;
 }
 

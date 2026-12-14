@@ -27,11 +27,15 @@ export function parseJobDescription(description: string | null): ParsedDescripti
 
 export interface StructuredJobSections {
   coreSkills: string[];
+  preferredSkills: string[];
   secondarySkills: string[];
   legacySkills: string[];
   responsibilities: string[];
   extra: string[];
   domain: string | null;
+  matchTier: "HIGH" | "STRETCH" | "NO" | null;
+  secondaryResume: string | null;
+  eligibilityReason: string | null;
 }
 
 function cleanStringList(items: unknown): string[] {
@@ -51,25 +55,48 @@ function cleanStringList(items: unknown): string[] {
 }
 
 export function getStructuredJobSections(data: ParsedJobData | null): StructuredJobSections {
-  const coreSkills = cleanStringList(data?.core_skills);
+  const requiredCore = cleanStringList(data?.required_core_skills);
+  const coreSkills = requiredCore.length > 0 ? requiredCore : cleanStringList(data?.core_skills);
   const coreKeySet = new Set(coreSkills.map((s) => s.toLowerCase()));
-  const secondarySkills = cleanStringList(data?.secondary_skills).filter(
+  const preferredSkills = cleanStringList(data?.preferred_skills).filter(
     (s) => !coreKeySet.has(s.toLowerCase())
   );
+  const preferredKeySet = new Set(preferredSkills.map((s) => s.toLowerCase()));
+  const secondarySkills = cleanStringList(data?.secondary_skills).filter(
+    (s) => !coreKeySet.has(s.toLowerCase()) && !preferredKeySet.has(s.toLowerCase())
+  );
   const legacySkills =
-    coreSkills.length === 0 && secondarySkills.length === 0 ? cleanStringList(data?.skills) : [];
+    coreSkills.length === 0 && preferredSkills.length === 0 && secondarySkills.length === 0
+      ? cleanStringList(data?.skills)
+      : [];
   const responsibilities = cleanStringList(data?.responsibilities);
   const extra = cleanStringList(data?.extra);
   const rawDomain = typeof data?.domain === "string" ? data.domain.trim() : "";
   const domain = rawDomain && rawDomain.toLowerCase() !== "not provided" ? rawDomain : null;
 
+  const rawTier = typeof data?.match_tier === "string" ? data.match_tier.trim().toUpperCase() : "";
+  const matchTier: "HIGH" | "STRETCH" | "NO" | null =
+    rawTier === "HIGH" || rawTier === "STRETCH" || rawTier === "NO" ? rawTier : null;
+  const secondaryResume =
+    typeof data?.secondary_resume === "string" && data.secondary_resume.trim()
+      ? data.secondary_resume.trim()
+      : null;
+  const eligibilityReason =
+    typeof data?.eligibility_reason === "string" && data.eligibility_reason.trim()
+      ? data.eligibility_reason.trim()
+      : null;
+
   return {
     coreSkills,
+    preferredSkills,
     secondarySkills,
     legacySkills,
     responsibilities,
     extra,
     domain,
+    matchTier,
+    secondaryResume,
+    eligibilityReason,
   };
 }
 

@@ -51,6 +51,15 @@ export function JobCard({
           </div>
           
           <div className="flex items-center gap-1.5">
+            {parsed.data?.match_tier?.toUpperCase() === "STRETCH" && (
+              <Badge
+                variant="outline"
+                className="bg-amber-500/10 backdrop-blur-xs font-semibold text-[8px] uppercase tracking-wider text-amber-600 dark:text-amber-400 border-amber-500/30 px-1.5 py-0 rounded-full"
+                title="Borderline / Stretch Eligible Role"
+              >
+                Stretch
+              </Badge>
+            )}
             {job.fitResume && (
               <Badge
                 variant="outline"

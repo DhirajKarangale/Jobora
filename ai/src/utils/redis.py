@@ -73,3 +73,28 @@ class RedisClient:
 
     def remove_job_from_process_stream(self, msg_id: str):
         self.client.xdel(self.stream_process, msg_id)
+
+    @property
+    def retry_hash_key(self) -> str:
+        return f"{self.stream_process}:retries"
+
+    @property
+    def dlq_stream_key(self) -> str:
+        return f"{self.stream_process}:dlq"
+
+    def increment_retry_count(self, job_id: str) -> int:
+        return int(self.client.hincrby(self.retry_hash_key, str(job_id), 1))
+
+    def clear_retry_count(self, job_id: str):
+        self.client.hdel(self.retry_hash_key, str(job_id))
+
+    def requeue_job(self, job_id: str, msg_id: str):
+        self.client.xadd(self.stream_process, {"id": str(job_id)})
+        self.acknowledge_job(msg_id)
+        self.remove_job_from_process_stream(msg_id)
+
+    def send_to_dlq(self, job_id: str, msg_id: str, error: str):
+        self.client.xadd(self.dlq_stream_key, {"id": str(job_id), "error": str(error)[:400]})
+        self.clear_retry_count(job_id)
+        self.acknowledge_job(msg_id)
+        self.remove_job_from_process_stream(msg_id)

@@ -71,6 +71,17 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
                 <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 font-semibold px-2 py-0.5 text-xs">
                   <FileText className="w-3.5 h-3.5 mr-1.5 inline" />
                   Best Fit: {job.fitResume} Resume
+                  {sections.secondaryResume ? ` (Alt: ${sections.secondaryResume})` : ""}
+                </Badge>
+              )}
+              {sections.matchTier === "STRETCH" && (
+                <Badge variant="outline" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 font-semibold px-2 py-0.5 text-xs">
+                  Stretch Match
+                </Badge>
+              )}
+              {sections.matchTier === "HIGH" && (
+                <Badge variant="outline" className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20 font-semibold px-2 py-0.5 text-xs">
+                  High Match
                 </Badge>
               )}
 
@@ -188,6 +199,21 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
                 )}
               </div>
 
+              {sections.eligibilityReason && (
+                <div className={`p-4 rounded-2xl border text-sm leading-relaxed ${
+                  sections.matchTier === "NO"
+                    ? "bg-orange-500/5 border-orange-500/25 text-foreground/90"
+                    : sections.matchTier === "STRETCH"
+                      ? "bg-amber-500/5 border-amber-500/25 text-foreground/90"
+                      : "bg-indigo-500/5 border-indigo-500/20 text-foreground/90"
+                }`}>
+                  <span className="font-semibold text-muted-foreground block text-[10px] uppercase tracking-wider mb-1">
+                    AI Evaluation Reason
+                  </span>
+                  {sections.eligibilityReason}
+                </div>
+              )}
+
               {sections.coreSkills.length > 0 && (
                 <div className="space-y-4 pt-2">
                   <div className="flex items-center gap-2 text-sm font-bold text-foreground">
@@ -202,6 +228,28 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
                         key={index}
                         variant="outline"
                         className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border-indigo-500/20 font-medium px-3 py-1.5 text-xs hover:bg-indigo-500/20 transition-colors rounded-lg"
+                      >
+                        {skill}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {sections.preferredSkills.length > 0 && (
+                <div className="space-y-4 pt-2">
+                  <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                    <div className="p-1.5 rounded-md bg-amber-500/10">
+                      <Sparkles className="w-4 h-4 text-amber-500" />
+                    </div>
+                    Preferred / Bonus Skills
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {sections.preferredSkills.map((skill, index) => (
+                      <Badge
+                        key={index}
+                        variant="outline"
+                        className="bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20 font-medium px-3 py-1.5 text-xs rounded-lg"
                       >
                         {skill}
                       </Badge>
