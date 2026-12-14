@@ -11,15 +11,15 @@ PROFILE_PATH = os.path.join(PROFILE_DIR, "Dhiraj_Karangale_Profile.md")
 RESUME_FILES: Dict[str, Tuple[str, str]] = {
     "AI": (
         "Resume_DhirajKarangale_AI.txt",
-        "AI / Agentic AI / Forward Deployed AI Engineer (Python AsyncIO, FastAPI, LangGraph, LangChain, ReAct, MCP, Google ADK, Claude Agent SDK, A2A, Hybrid RAG, Qdrant/FAISS/BM25, Reranking, VLMs, OCR, Faster-Whisper Voice AI, Evals/LangSmith/Langfuse/Ragas, Guardrails, Bedrock/Vertex AI/Snowflake Cortex, React, Node.js)",
+        "Mostly AI/LLM/Agentic AI/RAG/Evals/Multimodal/Voice + Python/FastAPI, with a little full-stack (React, TypeScript, Node.js, SQL/PostgreSQL, Redis, SSE, WebSockets). Does NOT include Java, Spring Boot, Next.js, Express, NestJS, or GraphQL.",
     ),
     "Backend": (
         "Resume_DhirajKarangale_Backend.txt",
-        "Backend / Java / Distributed Systems Engineer (Java 17/21, Spring Boot, Spring Security, Spring Data JPA, Hibernate, JUnit 5/Mockito, REST, gRPC/Protobuf, Microservices, PostgreSQL/MySQL/MSSQL/MongoDB, B-Tree/EXPLAIN ANALYZE/HikariCP, ACID/CTEs, Redis Streams/Pub-Sub/DLQ, Transactional Outbox, Idempotency, Rate Limiting, JWT/OAuth2/RBAC, Docker, Jenkins/GitHub Actions, AWS/GCP)",
+        "Mostly Java (17/21), Spring Boot (Security/JPA/Hibernate/JUnit 5/Mockito), Microservices, gRPC, Distributed Systems, PostgreSQL/MySQL/MSSQL/MongoDB/Redis Streams/DLQ/Outbox/HikariCP, with a little full-stack React (React, TypeScript, Redux Toolkit, TanStack Query) and light applied AI. Does NOT include Node.js, Express, NestJS, Next.js, GraphQL, Python, or FastAPI.",
     ),
     "FullStack": (
         "Resume_DhirajKarangale_FullStack.txt",
-        "Full-Stack / Frontend / Product Software Engineer (React 18/19, Next.js, TypeScript, JS ES6+, Redux Toolkit, Zustand, TanStack Query, Module Federation Micro-Frontends, Tailwind CSS, Vite, Jest/RTL, Node.js, Express.js, NestJS, GraphQL, gRPC, WebSockets/SSE, Stripe API, PostgreSQL/MongoDB/Cassandra/MySQL/MSSQL/SQLite, Redis, Docker, Kubernetes, CI/CD, AWS/GCP)",
+        "Mostly Full-Stack / Frontend / Node Backend (React 18/19, Next.js, TypeScript, Redux/Zustand/TanStack Query, Module Federation, Tailwind, Jest/RTL, Node.js, Express, NestJS, GraphQL, Stripe, SQL/PostgreSQL/MySQL/MSSQL/MongoDB/Cassandra/SQLite, Redis, Docker, Kubernetes), with a little applied AI (GenAI, LLMs, RAG, prompting, semantic caching, structured outputs, token streaming). Does NOT include Java, Spring Boot, Python, FastAPI, LangGraph, LangChain, or MCP.",
     ),
 }
 
@@ -347,10 +347,9 @@ def build_resume_profiles() -> str:
         block = [f"### RESUME: {name}"]
         if headline:
             block.append(f"Headline: {headline}")
+        block.append(f"Profile: {desc}")
         if skills_lines:
             block.append("Skills:\n" + "\n".join(skills_lines))
-        else:
-            block.append(f"Focus: {desc}")
         if projects:
             proj_names = [p.split("(")[0].strip() for p in projects]
             block.append("Projects: " + ", ".join(proj_names))

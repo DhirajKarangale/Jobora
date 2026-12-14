@@ -204,18 +204,34 @@ You MUST choose one of: "AI", "Backend", or "FullStack". Never reject the job or
 CANDIDATE'S 3 RESUMES:
 {resume_profiles_text}
 
-SELECTION & TIE-BREAKING RULES:
-1. "AI" — Choose when AI/ML/LLM/GenAI/Agentic AI/RAG/Evals/Multimodal/Voice/OCR/Forward Deployed AI is a primary focus (even if paired with Python/FastAPI/React/Node.js).
-2. "Backend" — Choose for pure or predominantly backend roles: Java/Spring Boot, microservices, APIs, gRPC/Protobuf, distributed systems, message queues/event-driven backends, PostgreSQL/MySQL/Redis performance, or backend/DSA-heavy SDE-1/SDE-2 roles with little/no frontend work.
-3. "FullStack" — Choose for frontend-heavy roles (React/Next.js/TypeScript/Module Federation/Tailwind/Jest), full-stack web roles (React + Node/Express/NestJS/GraphQL or balanced Java + React), MERN, Product Engineer, Web App Engineer, or Founding Engineer roles requiring both UI and API ownership.
+SELECTION & TIE-BREAKING RULES (MATCH ACTUAL RESUME CONTENTS — WEIGHT `required_core_skills` OVER `preferred_skills`):
+1. "AI" — Mostly AI, with a little full-stack (React, Node.js, TypeScript, SQL/PostgreSQL) + ONLY resume with Python & FastAPI:
+   - Choose when AI/Agentic AI/LLM/RAG/Evals/Multimodal/Voice/OCR/Forward Deployed AI is the PRIMARY focus (even if paired with React, Node.js, FastAPI, or SQL).
+   - Also choose for Python / FastAPI backend roles (even without AI), unless Java/Spring is also required as primary or it's an OR-choice like "Java or Python".
+   - Does NOT contain Java, Spring Boot, Next.js, Express, NestJS, or GraphQL.
+2. "FullStack" — Mostly React + Node.js + SQL + Full-Stack, with a little applied AI (GenAI, LLMs, RAG, prompting, caching, token streaming):
+   - Choose for Frontend (React/Next.js/TS/Module Federation/Tailwind/Jest), Full-Stack web (React + Node.js/Express/NestJS/GraphQL/SQL/MongoDB/Cassandra/Redis), MERN, Product/Web/SaaS Engineer, Kubernetes/Stripe full-stack roles.
+   - Choose for Node.js / Express / NestJS / GraphQL **Backend** roles (even if the title says "Backend Engineer" — "Backend" has ZERO Node.js/Express/NestJS!).
+   - Choose when the role is primarily React + Node.js + SQL full-stack with only LIGHT applied AI (e.g., integrating OpenAI/LLM APIs, prompt engineering, basic RAG, or streaming) — OR mentions only AI coding tools (Cursor, Copilot, Claude Code).
+   - Does NOT contain Java, Spring Boot, Python, FastAPI, LangGraph, LangChain, or MCP.
+3. "Backend" — Mostly Java (17/21) & Spring Boot (+ Microservices, gRPC, Distributed Systems, SQL/Redis performance), with a little full-stack React (React, TS, Redux Toolkit, TanStack Query) & light applied AI:
+   - Choose for ALL Java / Spring Boot backend, microservices, distributed systems, AND Java/Spring Boot + React full-stack roles (since "FullStack" has ZERO Java/Spring!).
+   - Also choose for language-agnostic or OR-choice ("Java / C++ / Python") backend / DSA-heavy SDE-1 / SDE-2 roles with no frontend/Node focus.
+   - Does NOT contain Node.js, Express, NestJS, Next.js, GraphQL, Python, or FastAPI.
 
-HYBRID TIE-BREAKERS:
-- AI + Full-Stack or AI + Backend (AI/LLM/RAG/Agents central) -> "AI" (secondary: "FullStack" or "Backend")
-- Java/Spring Boot + React (UI explicitly required as core) -> "FullStack" (secondary: "Backend")
-- Java/Spring Boot with minor/optional React -> "Backend" (secondary: "FullStack")
-- General SDE with no frontend emphasis -> "Backend" (secondary: "FullStack")
-- General SDE / Product Engineer with React/TS/Node/Web emphasis -> "FullStack" (secondary: "Backend")
-- Python FastAPI backend with NO AI/LLM focus -> "Backend" (secondary: "AI")
+EDGE-CASE TIE-BREAKERS:
+- AI / Agentic / LangGraph / MCP / RAG / Evals / Multimodal / Voice primary + React/Node/SQL -> "AI" (secondary: "FullStack")
+- React + Node.js + SQL primary + light LLM API / GenAI / RAG / streaming -> "FullStack" (secondary: "AI")
+- React + Node.js + SQL + "AI coding tools (Cursor/Copilot)" only -> "FullStack" (secondary: "AI")
+- Java / Spring Boot + React full-stack -> "Backend" (secondary: "FullStack") — NEVER "FullStack"!
+- Java / Spring Boot + light applied AI (LLM/RAG bonus) -> "Backend" (secondary: "AI")
+- Java / Spring Boot + deep AI/LangGraph/Agentic primary -> "AI" (secondary: "Backend")
+- Node.js / Express / NestJS / GraphQL Backend (no Java/Spring, no AI) -> "FullStack" (secondary: "Backend") — NEVER "Backend"!
+- Python / FastAPI Backend (no Java/Spring, no AI) -> "AI" (secondary: "Backend") — ONLY resume with Python/FastAPI!
+- OR-choice "Java / Python / C++" SDE (no AI, no frontend) -> "Backend" (secondary: "AI")
+- OR-choice "Java / Node.js" + React full-stack -> "FullStack" (secondary: "Backend") if React/TS/Node dominate, else "Backend" (secondary: "FullStack")
+- Ignore `preferred_skills` when a required primary stack already selects a resume (e.g., required React+Node with preferred Java -> "FullStack"; required Java+Spring with preferred React/GenAI -> "Backend").
+- General SDE with no language or UI signals -> "Backend" (secondary: "FullStack"). Product/Founding Engineer with UI + API -> "FullStack" (secondary: "Backend"). Founding AI Engineer -> "AI" (secondary: "FullStack").
 
 OUTPUT FORMAT:
 Output ONLY a valid JSON object (no markdown fences):
