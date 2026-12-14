@@ -1,8 +1,9 @@
 import os
-import sys
 import redis
 from dotenv import load_dotenv
 
+_ENV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
+load_dotenv(_ENV_PATH)
 load_dotenv()
 
 
@@ -22,17 +23,24 @@ class RedisClient:
         if not check_rate_env:
             raise ValueError("Environment variable 'REDIS_CHECK_RATE' is required but not set.")
 
-        self.check_rate_ms = int(check_rate_env)
+        try:
+            self.check_rate_ms = int(check_rate_env)
+        except ValueError as err:
+            raise ValueError(f"Environment variable 'REDIS_CHECK_RATE' must be an integer, got {check_rate_env!r}.") from err
+        if self.check_rate_ms <= 0:
+            raise ValueError(f"Environment variable 'REDIS_CHECK_RATE' must be > 0, got {self.check_rate_ms}.")
+
         self.consumer_group = f"{self.stream_process}_group"
         self.consumer_name = f"worker_{self.worker_id}_{os.getpid()}"
 
         connection_kwargs = {
             "decode_responses": True,
             "socket_timeout": 15,
-            "socket_connect_timeout": 15
+            "socket_connect_timeout": 15,
         }
         if self.redis_url.startswith("rediss://"):
-            connection_kwargs["ssl_cert_reqs"] = None
+            cert_reqs = os.getenv("REDIS_SSL_CERT_REQS", "none").strip().lower()
+            connection_kwargs["ssl_cert_reqs"] = None if cert_reqs == "none" else cert_reqs
 
         self.client = redis.Redis.from_url(self.redis_url, **connection_kwargs)
         self._init_consumer_group()
@@ -43,11 +51,11 @@ class RedisClient:
                 name=self.stream_process,
                 groupname=self.consumer_group,
                 id="0",
-                mkstream=True
+                mkstream=True,
             )
         except redis.exceptions.ResponseError as e:
-            if "BUSYGROUP" in str(e):
-                pass
+            if "BUSYGROUP" not in str(e):
+                raise
 
     def check_and_get_job(self):
         response = self.client.xreadgroup(

@@ -53,19 +53,6 @@ def extract_json(raw_text: Any) -> Dict[str, Any]:
     end = cleaned.rfind("}")
 
     if start == -1 or end == -1 or end <= start:
-        if "UNVERIFYABLE" in cleaned.upper():
-            return {
-                "mark": "UNVERIFYABLE",
-                "confidence": 100,
-                "reason": "Extracted from raw text.",
-            }
-        elif "VERIFYABLE" in cleaned.upper():
-            return {
-                "mark": "VERIFYABLE",
-                "confidence": 100,
-                "reason": "Extracted from raw text.",
-            }
-
         raise ValueError("No JSON object found in model output: " + cleaned[:100])
 
     json_string = cleaned[start : end + 1]

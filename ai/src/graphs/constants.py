@@ -1,0 +1,215 @@
+import html
+import re
+import unicodedata
+from typing import Any, Dict, List
+
+STRUCTURING_MODELS = [
+    "qwen2_5",
+    "llama3_3_70b",
+    "deepseek_v3",
+    "llama3",
+    "hermes",
+    "deepseek_r1_distill_llama_8b",
+    "qwen2_5_7b",
+    "phi3_mini",
+    "gemma_7b",
+    "zephyr",
+]
+
+ELIGIBILITY_MODELS = [
+    "qwen2_5",
+    "llama3_3_70b",
+    "deepseek_v3",
+    "llama3",
+    "deepseek_r1_distill_llama_8b",
+    "hermes",
+    "mistral",
+    "qwen2_5_7b",
+    "phi3_mini",
+    "gemma_7b",
+    "zephyr",
+]
+
+VALID_RESUMES = ("AI", "Backend", "FullStack")
+ELIGIBLE_VALUES = frozenset({"YES", "TRUE", "ELIGIBLE"})
+
+_PLACEHOLDER_ROLES = {
+    "",
+    "not provided",
+    "none",
+    "null",
+    "n/a",
+    "na",
+    "no response insights available yet",
+    "use ai to assess how you fit",
+}
+
+_INTERCHANGEABLE_BACKEND_LANGS = {
+    "java", "python", "c++", "c#", "go", "golang", "ruby", "scala", "kotlin", "c"
+}
+_INTERCHANGEABLE_FRONTEND_FRAMEWORKS = {
+    "react", "react.js", "reactjs", "angular", "vue", "vue.js", "svelte", "next.js", "nextjs"
+}
+_INTERCHANGEABLE_CLOUDS = {"aws", "azure", "gcp", "google cloud"}
+_INTERCHANGEABLE_DBS = {
+    "postgresql", "postgres", "mysql", "oracle", "sql server", "mssql",
+    "mongodb", "dynamodb", "cassandra",
+}
+
+_CANDIDATE_TITLE_TRACK_RE = re.compile(
+    r"\b(?:java|spring(?:\s+boot)?|python|fastapi|node(?:\.js|js)?|express|nestjs|typescript|javascript|react(?:\.js|js)?|next\.js|nextjs|full[\s-]?stack|ai|genai|llm|agentic|rag)\b",
+    re.IGNORECASE,
+)
+
+_FALSE_SUBSTRING_PREFIXES = (
+    "salesforce", "servicenow", "shopify", "sharepoint", "apigee",
+    "power bi", "power platform", "copilot studio", "databricks",
+    "actian", "dynamics", "filemaker", "preevision", "uipath",
+)
+
+_TITLE_INCOMPATIBLE_PATTERNS = [
+    r"\bphp\b",
+    r"\blaravel\b",
+    r"\bwordpress\b",
+    r"\bdrupal\b",
+    r"\bmagento\b",
+    r"\b(?:dot\s*net|\.net|asp\.net)\b",
+    r"(?<![a-z0-9])c#(?![a-z0-9])",
+    r"\bruby(?:\s+on\s+rails)?\b",
+    r"\bsalesforce\b",
+    r"\bservicenow\b",
+    r"\bshopify\b",
+    r"\bsharepoint\b",
+    r"\b(?:sap|abap)\b",
+    r"\bfilemaker\b",
+    r"\bpreevision\b",
+    r"\bautosar\b",
+    r"\bmaui\b",
+    r"\bxamarin\b",
+    r"\bflutter\b",
+    r"\bios\b",
+    r"\bswift\b",
+    r"\bandroid\b",
+    r"\bkotlin\b",
+    r"(?<![a-z0-9])(?:c\+\+|cpp)(?![a-z0-9])",
+    r"\brpa\b",
+    r"\buipath\b",
+    r"\bdata\s+engineer(?:s)?\b",
+    r"\bdevops\b",
+    r"\b(?:qa\s+engineer|sdet|test\s+engineer)\b",
+    r"\bpartner\s+solutions\s+specialist\b",
+]
+
+_NEGATION_PREFIX_RE = r"(?:\bno\s+|\bnot\s+|\bnon[-\s]+|\bexcluding\s+|\bwithout\s+|\bexcept\s+)$"
+_PREFERRED_MARKER_RE = re.compile(
+    r"\b(?:preferred|nice[\s-]*to[\s-]*have|good[\s-]*to[\s-]*have|bonus|optional|plus|desired|familiarity|exposure|advantage)\b",
+    re.IGNORECASE,
+)
+_RAW_EXP_SKIP_SENTENCE_RE = re.compile(
+    r"\b(?:preferred|desired|nice[\s-]*to[\s-]*have|bonus|plus|good[\s-]*to[\s-]*have|ideally|in\s+business|founded|established|history|serving|clients|customers|combined|equivalent|track\s+record)\b",
+    re.IGNORECASE,
+)
+_STRICT_ARCHITECT_RE = re.compile(
+    r"\b(?:enterprise|technical|principal|staff|chief|salesforce|erp)\s+architect\b",
+    re.IGNORECASE,
+)
+_AI_CODING_TOOLS_RE = re.compile(
+    r"\b(?:cursor|github\s+copilot|ai\s+coding\s+tools?|claude\s+code|openai\s+codex|windsurf|codeium|tabnine|ai[- ]assisted\s+coding)\b",
+    re.IGNORECASE,
+)
+
+
+def is_eligible_flag(val: Any) -> bool:
+    """Return True if an eligibility value represents approval (case-insensitive)."""
+    return str(val or "").strip().upper() in ELIGIBLE_VALUES
+
+
+def _clean_portal_role(role: Any) -> str:
+    if not role:
+        return ""
+    cleaned = str(role).strip()
+    if cleaned.lower() in _PLACEHOLDER_ROLES:
+        return ""
+    return cleaned
+
+
+def _deterministic_clean_jd(raw_text: str) -> str:
+    """Losslessly clean HTML/unicode artifacts and whitespace without risking LLM truncation."""
+    if not raw_text or not raw_text.strip():
+        return ""
+    text = html.unescape(raw_text)
+    text = text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", " ")
+    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"</(?:p|div|li|h[1-6]|tr)>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = text.replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
+    text = unicodedata.normalize("NFKC", text)
+    text = re.sub(r"[\U00010000-\U0010ffff]", "", text)
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def _clean_string_list(val: Any) -> List[str]:
+    if not isinstance(val, list):
+        return []
+    seen = set()
+    out = []
+    for item in val:
+        s = str(item or "").strip()
+        key = s.lower()
+        if s and key not in seen:
+            seen.add(key)
+            out.append(s)
+    return out
+
+
+def _contains_token(haystack: str, token: str) -> bool:
+    """Check token presence with alphanumeric/+/#/. boundaries so 'java' != 'javascript'."""
+    if not haystack or not token:
+        return False
+    pattern = r"(?<![a-z0-9+#.])" + re.escape(token) + r"(?![a-z0-9+#.])"
+    return bool(re.search(pattern, haystack))
+
+
+def _is_incompatible_domain(domain_str: str, rules_config: Dict[str, Any]) -> bool:
+    if not domain_str:
+        return False
+    d_clean = domain_str.strip().lower()
+    if not d_clean or d_clean == "not provided":
+        return False
+    incompatible = {d.strip().lower() for d in rules_config.get("incompatible_domains", [])}
+    if d_clean in incompatible:
+        return True
+    for bad in incompatible:
+        if bad in d_clean:
+            return True
+    return False
+
+
+def _split_or_alternatives(cs_clean: str) -> List[str]:
+    if any(prefix in cs_clean for prefix in _FALSE_SUBSTRING_PREFIXES):
+        return [cs_clean]
+    parts = [p.strip() for p in re.split(r"\s*/\s*|\s+\bor\b\s+", cs_clean) if p.strip()]
+    return parts if len(parts) > 1 else [cs_clean]
+
+
+def _is_incompatible_skill(cs: str, incompatible_stacks: set) -> bool:
+    cs_clean = re.sub(r"\s+", " ", cs.lower().strip())
+    if cs_clean in incompatible_stacks:
+        return True
+    no_parens = re.sub(r"\([^)]*\)", "", cs_clean).strip()
+    if no_parens in incompatible_stacks:
+        return True
+    for bad in incompatible_stacks:
+        if len(bad) >= 2 and _contains_token(cs_clean, bad):
+            return True
+    return False
+
+
+def _is_preferred_or_optional_skill(skill_str: str) -> bool:
+    return bool(_PREFERRED_MARKER_RE.search(skill_str or ""))
+
+
+def _strip_ai_coding_tools(text: str) -> str:
+    return _AI_CODING_TOOLS_RE.sub(" ", text or "")

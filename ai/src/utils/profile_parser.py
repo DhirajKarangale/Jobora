@@ -1,7 +1,9 @@
+import json
 import os
 import re
-import json
 from typing import Dict, Any, List, Set, Tuple
+
+from utils.latex_cleaner import _strip_latex
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "rules_config.json")
@@ -163,147 +165,22 @@ def build_evidence_summary(profile_text: str) -> str:
     return "\n".join(parts)
 
 
-# ---------------------------------------------------------------------------
-# Balanced-brace LaTeX stripping (handles nested \href{...}{\underLine{...}})
-# ---------------------------------------------------------------------------
-
-def _read_braced_group(text: str, start: int) -> Tuple[str, int]:
-    """Given text[start] == '{', return (inner_content, index_after_matching_close_brace)."""
-    depth = 0
-    i = start
-    n = len(text)
-    while i < n:
-        ch = text[i]
-        if ch == "\\" and i + 1 < n:
-            i += 2
-            continue
-        if ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                return text[start + 1 : i], i + 1
-        i += 1
-    return text[start + 1 :], n
-
-
-def _unwrap_latex_macros(text: str) -> str:
-    """Iteratively unwrap common formatting/link LaTeX macros while preserving inner text."""
-    keep_arg1 = {"textbf", "emph", "underline", "underLine", "texttt", "mbox", "text", "textrm", "textsf"}
-    keep_arg2 = {"href"}
-    drop_arg1 = {"fontsize", "selectfont", "color", "hspace", "vspace", "setlength", "setlist"}
-
+def _iter_resume_skill_lines(filepath: str) -> List[str]:
+    """Read a LaTeX resume file and return non-empty lines from its SKILLS section."""
+    if not os.path.exists(filepath):
+        return []
+    with open(filepath, "r", encoding="utf-8") as f:
+        cleaned = _strip_latex(f.read())
+    in_skills = False
     out: List[str] = []
-    i = 0
-    n = len(text)
-    while i < n:
-        if text[i] == "\\":
-            if i + 1 < n and text[i + 1] in "&%$#_{}":
-                out.append(" " if text[i + 1] == "$" else text[i + 1])
-                i += 2
-                continue
-            if i + 1 < n and text[i + 1] == "\\":
-                out.append("\n")
-                i += 2
-                continue
-            m = re.match(r"\\([a-zA-Z]+)\*?", text[i:])
-            if m:
-                cmd = m.group(1)
-                j = i + m.end()
-                # Skip optional [...] argument
-                if j < n and text[j] == "[":
-                    close_bracket = text.find("]", j)
-                    if close_bracket != -1:
-                        j = close_bracket + 1
-                if cmd == "section" and j < n and text[j] == "{":
-                    inner, end = _read_braced_group(text, j)
-                    out.append(f"\n## {_unwrap_latex_macros(inner)}\n")
-                    i = end
-                    continue
-                if cmd == "subsection" and j < n and text[j] == "{":
-                    inner, end = _read_braced_group(text, j)
-                    out.append(f"\n### {_unwrap_latex_macros(inner)}\n")
-                    i = end
-                    continue
-                if cmd == "item":
-                    out.append("\n- ")
-                    i = j
-                    continue
-                if cmd in keep_arg2 and j < n and text[j] == "{":
-                    _, after1 = _read_braced_group(text, j)
-                    if after1 < n and text[after1] == "{":
-                        label, end = _read_braced_group(text, after1)
-                        out.append(_unwrap_latex_macros(label))
-                        i = end
-                        continue
-                    i = after1
-                    continue
-                if cmd in keep_arg1 and j < n and text[j] == "{":
-                    inner, end = _read_braced_group(text, j)
-                    out.append(_unwrap_latex_macros(inner))
-                    i = end
-                    continue
-                if cmd in drop_arg1:
-                    # Drop up to two braced groups for \fontsize{11}{13}
-                    k = j
-                    while k < n and text[k] == "{":
-                        _, k = _read_braced_group(text, k)
-                        if cmd != "fontsize":
-                            break
-                    out.append(" ")
-                    i = k
-                    continue
-                if cmd in {"begin", "end"} and j < n and text[j] == "{":
-                    _, end = _read_braced_group(text, j)
-                    out.append("\n")
-                    i = end
-                    continue
-                if cmd in {"textless", "textgreater", "textbullet", "enskip", "quad", "qquad", "hfill", "par", "noindent", "normalfont", "footnotesize", "small", "large", "huge", "Huge", "scshape", "bfseries", "raggedright", "titlerule"}:
-                    repl = {"textless": "<", "textgreater": ">", "textbullet": "-", "par": "\n"}.get(cmd, " ")
-                    out.append(repl)
-                    i = j
-                    continue
-                # Generic macro: keep braced inner text instead of silently wiping content
-                if j < n and text[j] == "{":
-                    inner, end = _read_braced_group(text, j)
-                    out.append(_unwrap_latex_macros(inner))
-                    i = end
-                    continue
-                out.append(" ")
-                i = j
-                continue
-        out.append(text[i])
-        i += 1
-    return "".join(out)
-
-
-def _strip_latex(content: str) -> str:
-    """Convert a LaTeX resume file into clean, compact plain text starting at the first real section."""
-    body_start = content.find(r"\begin{document}")
-    if body_start != -1:
-        content = content[body_start + len(r"\begin{document}") :]
-    content = content.replace(r"\end{document}", "")
-
-    # Remove full-line and unescaped inline LaTeX comments
-    content = re.sub(r"(?m)^%.*$", "", content)
-    content = re.sub(r"(?<!\\)%.*$", "", content, flags=re.MULTILINE)
-
-    # Skip contact header and start at SKILLS / Professional Summary / first \section{...}
-    sec_match = re.search(r"\\section\*?\{(?:SKILLS|Skills|Professional Summary)\}", content, re.IGNORECASE)
-    if not sec_match:
-        sec_match = re.search(r"\\section\*?\{", content)
-    if sec_match:
-        content = content[sec_match.start() :]
-
-    content = _unwrap_latex_macros(content)
-    content = content.replace("--", "-").replace("---", "-")
-    content = re.sub(r"\{\s*|\s*\}", " ", content)
-    content = re.sub(r"[ \t]+", " ", content)
-    content = re.sub(r" *\n *", "\n", content)
-    content = re.sub(r"\n{3,}", "\n\n", content)
-    # Remove stray empty bullet lines
-    lines = [ln for ln in content.splitlines() if ln.strip() not in ("-", "•")]
-    return "\n".join(lines).strip()
+    for line in cleaned.splitlines():
+        ls = line.strip()
+        if ls.startswith("## "):
+            in_skills = ls[3:].strip().lower() == "skills"
+            continue
+        if in_skills and ls:
+            out.append(ls)
+    return out
 
 
 def load_clean_resumes() -> str:
@@ -500,19 +377,7 @@ def _extract_resume_skills() -> Set[str]:
     skills: Set[str] = set()
     for _, (filename, _) in RESUME_FILES.items():
         fp = os.path.join(PROFILE_DIR, filename)
-        if not os.path.exists(fp):
-            continue
-        with open(fp, "r", encoding="utf-8") as f:
-            content = f.read()
-        cleaned = _strip_latex(content)
-        in_skills = False
-        for line in cleaned.splitlines():
-            ls = line.strip()
-            if ls.startswith("## "):
-                in_skills = ls[3:].strip().lower() == "skills"
-                continue
-            if not in_skills or not ls:
-                continue
+        for ls in _iter_resume_skill_lines(fp):
             ls = re.sub(r"^-\s*", "", ls)
             # Strip category prefix like "Java & Spring:" or "AI (Applied):"
             ls = re.sub(r"^[^:]{2,40}:\s*", "", ls)
@@ -527,19 +392,7 @@ def build_compact_profile_summary(profile_text: str) -> str:
     resume_skills_block = []
     for name, (filename, _) in RESUME_FILES.items():
         fp = os.path.join(PROFILE_DIR, filename)
-        if not os.path.exists(fp):
-            continue
-        with open(fp, "r", encoding="utf-8") as f:
-            cleaned = _strip_latex(f.read())
-        in_skills = False
-        lines_out = []
-        for ln in cleaned.splitlines():
-            ls = ln.strip()
-            if ls.startswith("## "):
-                in_skills = ls[3:].strip().lower() == "skills"
-                continue
-            if in_skills and ls.startswith("- "):
-                lines_out.append(f"  {ls}")
+        lines_out = [f"  {ls}" for ls in _iter_resume_skill_lines(fp) if ls.startswith("- ")]
         if lines_out:
             resume_skills_block.append(f"### {name} Track\n" + "\n".join(lines_out))
 

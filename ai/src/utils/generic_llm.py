@@ -19,8 +19,12 @@ load_dotenv(_ENV_PATH)
 
 _LLMS_JSON_PATH = os.path.join(os.path.dirname(__file__), "LLMs.json")
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+if not logging.getLogger().handlers:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
+
+_DEFAULT_LLM_TIMEOUT_SECONDS = 60.0
+_LLM_CONFIG_CACHE: dict[str, Any] = {"mtime": None, "configs": {}}
 
 _DEFAULT_HF_MODELS = ["qwen2_5", "llama3_3_70b", "deepseek_v3", "llama3"]
 _PERMANENT_KEY_ERROR_MARKERS = (
@@ -71,13 +75,35 @@ def _parse_keys(env_var_name: str) -> list[str]:
     return [k.strip() for k in cleaned.split(",") if k.strip()]
 
 
+def _get_llm_timeout_seconds() -> float:
+    """Returns per-request LLM timeout from LLM_TIMEOUT_SECONDS, defaulting to 60s."""
+    raw = os.getenv("LLM_TIMEOUT_SECONDS")
+    if not raw:
+        return _DEFAULT_LLM_TIMEOUT_SECONDS
+    try:
+        val = float(raw)
+        return val if val > 0 else _DEFAULT_LLM_TIMEOUT_SECONDS
+    except ValueError:
+        logger.warning("Invalid LLM_TIMEOUT_SECONDS=%r; falling back to %.0fs.", raw, _DEFAULT_LLM_TIMEOUT_SECONDS)
+        return _DEFAULT_LLM_TIMEOUT_SECONDS
+
+
 def _load_llm_configs() -> dict[str, dict[str, Any]]:
-    """Loads HuggingFace model definitions from LLMs.json keyed by name."""
+    """Loads HuggingFace model definitions from LLMs.json keyed by name (mtime-cached)."""
     if not os.path.exists(_LLMS_JSON_PATH):
         return {}
+    try:
+        mtime = os.path.getmtime(_LLMS_JSON_PATH)
+    except OSError:
+        return {}
+    if _LLM_CONFIG_CACHE["mtime"] == mtime:
+        return _LLM_CONFIG_CACHE["configs"]
     with open(_LLMS_JSON_PATH, "r", encoding="utf-8") as f:
         items = json.load(f)
-    return {item["name"]: item for item in items if isinstance(item, dict) and "name" in item}
+    configs = {item["name"]: item for item in items if isinstance(item, dict) and "name" in item}
+    _LLM_CONFIG_CACHE["mtime"] = mtime
+    _LLM_CONFIG_CACHE["configs"] = configs
+    return configs
 
 
 def _extract_message_text(response: Any) -> str:
@@ -175,6 +201,7 @@ def _try_groq(query: str, temperature: float) -> Optional[str]:
         return None
 
     model_name = "openai/gpt-oss-120b"
+    timeout = _get_llm_timeout_seconds()
     for idx in active_indices:
         logger.info(f"Trying Groq key {idx + 1}/{len(groq_keys)}")
         try:
@@ -183,6 +210,7 @@ def _try_groq(query: str, temperature: float) -> Optional[str]:
                 groq_api_key=groq_keys[idx],
                 temperature=temperature,
                 max_retries=0,
+                request_timeout=timeout,
             )
             text = _extract_message_text(llm.invoke(query))
             if not text.strip():
@@ -190,7 +218,7 @@ def _try_groq(query: str, temperature: float) -> Optional[str]:
             _key_cursors["groq"] = (idx + 1) % len(groq_keys)
             return text
         except Exception as e:
-            logger.info(f"Error with Groq key {idx + 1}: {e}")
+            logger.warning(f"Error with Groq key {idx + 1}: {e}")
             if _is_permanent_key_error(e):
                 _permanent_exhausted_keys["groq"].add(idx)
             _key_cursors["groq"] = (idx + 1) % len(groq_keys)
@@ -217,11 +245,16 @@ def _try_gemini(query: str, temperature: float) -> Optional[str]:
         return None
 
     model_name = "gemini-3.5-flash-lite"
+    timeout = _get_llm_timeout_seconds()
     for idx in active_indices:
         logger.info(f"Trying Gemini key {idx + 1}/{len(gemini_keys)}")
         try:
             llm = ChatGoogleGenerativeAI(
-                model=model_name, google_api_key=gemini_keys[idx], temperature=temperature
+                model=model_name,
+                google_api_key=gemini_keys[idx],
+                temperature=temperature,
+                max_retries=0,
+                timeout=timeout,
             )
             text = _extract_message_text(llm.invoke(query))
             if not text.strip():
@@ -229,7 +262,7 @@ def _try_gemini(query: str, temperature: float) -> Optional[str]:
             _key_cursors["gemini"] = (idx + 1) % len(gemini_keys)
             return text
         except Exception as e:
-            logger.info(f"Error with Gemini key {idx + 1}: {e}")
+            logger.warning(f"Error with Gemini key {idx + 1}: {e}")
             if _is_permanent_key_error(e):
                 _permanent_exhausted_keys["gemini"].add(idx)
             _key_cursors["gemini"] = (idx + 1) % len(gemini_keys)
@@ -250,6 +283,7 @@ def _invoke_hf_with_langchain(cfg: dict[str, Any], token: str, query: str, tempe
         "temperature": temperature,
         "max_new_tokens": max_new_tokens,
         "task": task,
+        "timeout": int(_get_llm_timeout_seconds()),
     }
     if provider and provider not in ("auto", "huggingface"):
         endpoint_kwargs["provider"] = provider
@@ -269,7 +303,7 @@ def _invoke_hf_with_hub_client(cfg: dict[str, Any], token: str, query: str, temp
 
     provider = cfg.get("provider") or "auto"
     max_tokens = max(int(cfg.get("max_new_tokens", 512)), 2048)
-    client = InferenceClient(api_key=token, provider=provider)
+    client = InferenceClient(api_key=token, provider=provider, timeout=_get_llm_timeout_seconds())
     completion = client.chat_completion(
         model=cfg["model_id"],
         messages=[{"role": "user", "content": query}],
@@ -315,10 +349,10 @@ def _try_huggingface(
                 text = invoker(cfg, hf_keys[idx], query, temperature)
                 if not text.strip():
                     raise ValueError("Empty response returned by HuggingFace.")
-                _key_cursors["hf"] = idx
+                _key_cursors["hf"] = (idx + 1) % len(hf_keys)
                 return text
             except Exception as e:
-                logger.info(f"Error with HuggingFace key {idx + 1} on '{model_id}': {e}")
+                logger.warning(f"Error with HuggingFace key {idx + 1} on '{model_id}': {e}")
                 if _is_hf_model_error(e):
                     # Model/provider unavailable: try the next model without penalizing this token.
                     break

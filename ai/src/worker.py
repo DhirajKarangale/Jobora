@@ -1,7 +1,8 @@
+import logging
 import os
+import signal
 import sys
 import time
-import signal
 import redis
 from dotenv import load_dotenv
 
@@ -9,13 +10,17 @@ current_dir = os.path.dirname(os.path.abspath(__file__))
 if current_dir not in sys.path:
     sys.path.insert(0, current_dir)
 
-from workflow import manage_job_workflow
-from utils.redis import RedisClient
-
-sys.path.append(os.path.abspath(os.path.join(current_dir, "..")))
 from utils.generic_llm import AllTokensExhaustedException
+from utils.redis import RedisClient
+from workflow import manage_job_workflow
 
+_ENV_PATH = os.path.abspath(os.path.join(current_dir, "..", ".env"))
+load_dotenv(_ENV_PATH)
 load_dotenv()
+
+if not logging.getLogger().handlers:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(name)s - %(message)s")
+logger = logging.getLogger(__name__)
 
 running = True
 
@@ -43,40 +48,58 @@ def run_worker(worker_id: int = 1):
             msg_id, job_id, message_data = job_info
 
             if job_id:
-                print(f"[Worker {worker_id}] Picked up job: {job_id}")
+                logger.info("[Worker %d] Picked up job: %s", worker_id, job_id)
                 try:
                     outcome = manage_job_workflow(job_id=job_id, redis_handler=redis_handler, msg_id=msg_id)
                     if outcome is None:
-                        print(f"[Worker {worker_id}] Job {job_id} not found in DB; removed from stream.")
+                        logger.info("[Worker %d] Job %s not found in DB; removed from stream.", worker_id, job_id)
                         continue
-                    updated_job, is_eligible, fit_resume = outcome
+                    _, is_eligible, fit_resume = outcome
                     elig_str = "YES" if is_eligible else "NO"
                     res_str = fit_resume if fit_resume else "NONE"
-                    print(f"[Worker {worker_id}] Successfully updated job: {job_id} | Eligible: {elig_str} | Resume: {res_str}")
+                    logger.info(
+                        "[Worker %d] Updated job: %s | Eligible: %s | Resume: %s",
+                        worker_id,
+                        job_id,
+                        elig_str,
+                        res_str,
+                    )
                 except AllTokensExhaustedException as ate:
-                    print("\n" + "=" * 70)
-                    print(f"[Worker {worker_id} (PID: {os.getpid()})] STOPPING WORKER: {str(ate)}")
-                    print(f"[Worker {worker_id}] All environment API tokens are exhausted. Leaving job {job_id} queued.")
-                    print("=" * 70 + "\n")
+                    logger.critical(
+                        "[Worker %d (PID: %d)] Stopping worker — all LLM tokens exhausted (%s). Leaving job %s queued.",
+                        worker_id,
+                        os.getpid(),
+                        ate,
+                        job_id,
+                    )
                     running = False
                     break
                 except Exception as wf_err:
-                    print(f"[Worker {worker_id}] Processing failed for job {job_id}: {str(wf_err)}. Skipping DB update & moving to next job.")
+                    logger.exception(
+                        "[Worker %d] Processing failed for job %s: %s. Moving to next job.",
+                        worker_id,
+                        job_id,
+                        wf_err,
+                    )
             else:
                 redis_handler.acknowledge_job(msg_id)
                 redis_handler.remove_job_from_process_stream(msg_id)
 
         except AllTokensExhaustedException as ate:
-            print("\n" + "=" * 70)
-            print(f"[Worker {worker_id} (PID: {os.getpid()})] STOPPING WORKER: {str(ate)}")
-            print(f"[Worker {worker_id}] All environment API tokens are exhausted. Stopping worker.")
-            print("=" * 70 + "\n")
+            logger.critical(
+                "[Worker %d (PID: %d)] Stopping worker — all LLM tokens exhausted (%s).",
+                worker_id,
+                os.getpid(),
+                ate,
+            )
             running = False
             break
-        except redis.exceptions.ConnectionError:
+        except redis.exceptions.ConnectionError as conn_err:
+            logger.warning("[Worker %d] Redis connection error: %s. Retrying in 5s.", worker_id, conn_err)
             time.sleep(5)
         except Exception:
             if running:
+                logger.exception("[Worker %d] Unexpected worker loop error. Retrying in 2s.", worker_id)
                 time.sleep(2)
 
 
