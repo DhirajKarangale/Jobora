@@ -5,6 +5,7 @@ import { Card, CardHeader, CardTitle, CardContent, CardFooter } from "@/componen
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ApplyStatusButton } from "./ApplyStatusButton";
+import { DownloadResumeButton } from "@/components/DownloadResumeButton";
 import { Building2, Eye, ExternalLink } from "lucide-react";
 
 interface JobCardProps {
@@ -27,6 +28,16 @@ export function JobCard({
   const displayTitle = job.role || parsed.title || (job.description ? job.description.slice(0, 50) + "..." : "Software Engineer");
   const isApplied = Boolean(job.isApplied);
   const isExpired = Boolean(job.isExpired);
+  const matchedRole = job.matchedRole || (typeof parsed.data?.matched_role === "string" ? parsed.data.matched_role : null);
+  const matchScore =
+    typeof job.resumeMatchScore === "number"
+      ? job.resumeMatchScore
+      : typeof parsed.data?.resume_match_score === "number"
+        ? parsed.data.resume_match_score
+        : null;
+  const shortlistingChances =
+    job.shortlistingChances ||
+    (typeof parsed.data?.shortlisting_chances === "string" ? parsed.data.shortlisting_chances : null);
 
   const handleToggle = () => {
     if (job.id) {
@@ -91,6 +102,27 @@ export function JobCard({
           {displayTitle}
         </CardTitle>
 
+        {(matchedRole || matchScore !== null) && (
+          <div className="flex flex-col items-center gap-1 w-full">
+            {matchedRole && (
+              <span
+                className="text-[11px] font-medium text-teal-700 dark:text-teal-300 truncate max-w-full"
+                title={`Matched Role: ${matchedRole}`}
+              >
+                Matched: {matchedRole}
+              </span>
+            )}
+            {matchScore !== null && (
+              <Badge
+                variant="outline"
+                className="bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25 font-semibold text-[9px] uppercase tracking-wider px-2 py-0 rounded-full"
+              >
+                {Math.round(matchScore)}% Match{shortlistingChances ? ` · ${shortlistingChances.replace(/_/g, " ")}` : ""}
+              </Badge>
+            )}
+          </div>
+        )}
+
         <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
           <button
             onClick={() => onOpenDetail(job)}
@@ -105,6 +137,12 @@ export function JobCard({
             isPending={isPending}
             targetIsApply={targetIsApply}
             onToggle={handleToggle}
+            variant="inline"
+          />
+
+          <DownloadResumeButton
+            jobId={job.id}
+            resumePath={job.resumePath}
             variant="inline"
           />
         </div>

@@ -174,11 +174,15 @@ export interface DataJobFrontend {
   portal_link: string | null;
   role: string | null;
   fitResume?: string | null;
+  resumePath?: string | null;
+  matchedRole?: string | null;
+  resumeMatchScore?: number | null;
+  shortlistingChances?: string | null;
 }
 
 export async function getAllEligibleJobs(): Promise<DataJobFrontend[]> {
   const query = `
-    SELECT id, source, company, description, apply_link, (applied_date IS NOT NULL) AS isapplied, added_date, is_expired, portal_link, role, fit_resume
+    SELECT id, source, company, description, apply_link, (applied_date IS NOT NULL) AS isapplied, added_date, is_expired, portal_link, role, fit_resume, resume_path, matched_role, resume_match_score, shortlisting_chances
     FROM jobs
     WHERE fit_resume IS NOT NULL 
       AND fit_resume != 'NONE'
@@ -201,6 +205,10 @@ export async function getAllEligibleJobs(): Promise<DataJobFrontend[]> {
     portal_link: r.portal_link,
     role: r.role,
     fitResume: r.fit_resume,
+    resumePath: r.resume_path || null,
+    matchedRole: r.matched_role || null,
+    resumeMatchScore: r.resume_match_score !== null && r.resume_match_score !== undefined ? Number(r.resume_match_score) : null,
+    shortlistingChances: r.shortlisting_chances || null,
   }));
 }
 
@@ -431,7 +439,8 @@ export async function getAnalyticsData(filters: AnalyticsFilter): Promise<Analyt
       id, source, company, description, apply_link, 
       (applied_date IS NOT NULL) AS isapplied, 
       added_date, is_expired, portal_link,
-      applied_date, role, is_auto_apply, fit_resume
+      applied_date, role, is_auto_apply, fit_resume, resume_path,
+      matched_role, resume_match_score, shortlisting_chances
     FROM jobs
     ${filterQuery}
     ORDER BY added_date DESC
@@ -482,6 +491,10 @@ export async function getAnalyticsData(filters: AnalyticsFilter): Promise<Analyt
     role: r.role,
     isAutoApply: r.is_auto_apply !== null ? Boolean(r.is_auto_apply) : undefined,
     fitResume: r.fit_resume,
+    resumePath: r.resume_path || null,
+    matchedRole: r.matched_role || null,
+    resumeMatchScore: r.resume_match_score !== null && r.resume_match_score !== undefined ? Number(r.resume_match_score) : null,
+    shortlistingChances: r.shortlisting_chances || null,
   }));
 
   return {
@@ -597,6 +610,35 @@ export async function resetPendingJobStatus(jobId: string): Promise<boolean> {
 
   const { rowCount } = await pool.query(query, [jobId]);
   return (rowCount ?? 0) > 0;
+}
+
+export async function getJobResumeInfo(
+  jobId: string
+): Promise<{ id: string; resumePath: string | null; company: string | null; role: string | null } | null> {
+  if (!jobId || !isUuid(jobId)) return null;
+
+  const { rows } = await pool.query<{
+    id: string;
+    resume_path: string | null;
+    company: string | null;
+    role: string | null;
+  }>(
+    `
+    SELECT id, resume_path, company, role
+    FROM jobs
+    WHERE id = $1::uuid
+    LIMIT 1
+    `,
+    [jobId]
+  );
+
+  if (rows.length === 0) return null;
+  return {
+    id: String(rows[0].id),
+    resumePath: rows[0].resume_path || null,
+    company: rows[0].company || null,
+    role: rows[0].role || null,
+  };
 }
 
 export default pool;

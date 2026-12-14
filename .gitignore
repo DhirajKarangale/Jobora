@@ -194,3 +194,9 @@ Thumbs.db
 temp/
 edge-debug-profile/
 
+# Generated & Downloaded Resumes
+ai/resumes/
+DhirajKarangale/
+**/DhirajKarangale/
+DhirajKarangale.pdf
+

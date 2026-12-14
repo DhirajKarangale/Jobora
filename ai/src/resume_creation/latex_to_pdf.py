@@ -1,0 +1,432 @@
+import logging
+import os
+import re
+import tempfile
+import time
+from pathlib import Path
+from typing import Callable, List, Optional
+
+import pytinytex
+from pypdf import PdfReader
+
+from resume_creation.models import PdfBuildResult
+
+logger = logging.getLogger(__name__)
+
+_DEFAULT_ENGINE = "lualatex"
+_MAX_LLM_TIGHTEN_ROUNDS = 2
+_REQUIRED_TINYTEX_PACKAGES = (
+    "tex-gyre",
+    "lua-ul",
+    "titlesec",
+    "enumitem",
+    "babel-english",
+    "fontspec",
+    "xcolor",
+    "geometry",
+    "hyperref",
+    "luatexbase",
+    "luaotfload",
+)
+_LOCK_FILE = Path.home() / ".pytinytex.install.lock"
+_packages_verified = False
+_COMPACT_BLOCK_RE = re.compile(
+    r"\n?% JOBORA_COMPACT_START.*?% JOBORA_COMPACT_END\n?",
+    flags=re.DOTALL,
+)
+
+# Progressive, ATS-safe spacing overrides (keeps clean typography and readability)
+_LAYOUT_LEVELS = (
+    {
+        "name": "level_1_tight_margins",
+        "geometry": (
+            "\\geometry{\n"
+            "    letterpaper,\n"
+            "    left=0.30in,\n"
+            "    right=0.30in,\n"
+            "    top=0.30in,\n"
+            "    bottom=0.20in,\n"
+            "    headheight=0pt,\n"
+            "    headsep=0pt\n"
+            "}"
+        ),
+        "itemize_itemsep": "0.8pt",
+        "itemize_topsep": "0.8pt",
+        "skills_itemsep": "0.8pt",
+        "skills_topsep": "0.8pt",
+        "section_spacing": r"\titlespacing*{\section}{0pt}{2.4pt}{1.0pt}",
+        "subsection_spacing": r"\titlespacing*{\subsection}{0pt}{1.8pt}{0.4pt}",
+        "body_override": r"\linespread{0.97}\selectfont",
+    },
+    {
+        "name": "level_2_compact_spacing",
+        "geometry": (
+            "\\geometry{\n"
+            "    letterpaper,\n"
+            "    left=0.27in,\n"
+            "    right=0.27in,\n"
+            "    top=0.26in,\n"
+            "    bottom=0.17in,\n"
+            "    headheight=0pt,\n"
+            "    headsep=0pt\n"
+            "}"
+        ),
+        "itemize_itemsep": "0.35pt",
+        "itemize_topsep": "0.4pt",
+        "skills_itemsep": "0.4pt",
+        "skills_topsep": "0.4pt",
+        "section_spacing": r"\titlespacing*{\section}{0pt}{1.9pt}{0.8pt}",
+        "subsection_spacing": r"\titlespacing*{\subsection}{0pt}{1.4pt}{0.25pt}",
+        "body_override": r"\fontsize{9.4}{10.7}\selectfont\linespread{0.94}\selectfont",
+    },
+    {
+        "name": "level_3_ultra_compact_one_page",
+        "geometry": (
+            "\\geometry{\n"
+            "    letterpaper,\n"
+            "    left=0.24in,\n"
+            "    right=0.24in,\n"
+            "    top=0.22in,\n"
+            "    bottom=0.15in,\n"
+            "    headheight=0pt,\n"
+            "    headsep=0pt\n"
+            "}"
+        ),
+        "itemize_itemsep": "0.1pt",
+        "itemize_topsep": "0.2pt",
+        "skills_itemsep": "0.15pt",
+        "skills_topsep": "0.2pt",
+        "section_spacing": r"\titlespacing*{\section}{0pt}{1.4pt}{0.6pt}",
+        "subsection_spacing": r"\titlespacing*{\subsection}{0pt}{1.0pt}{0.15pt}",
+        "body_override": r"\fontsize{8.9}{10.1}\selectfont\linespread{0.91}\selectfont",
+    },
+)
+
+
+def _acquire_install_lock(timeout_s: float = 300.0) -> Optional[int]:
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            fd = os.open(str(_LOCK_FILE), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode("ascii", "ignore"))
+            return fd
+        except FileExistsError:
+            # Break stale locks older than 15 minutes
+            try:
+                if time.time() - _LOCK_FILE.stat().st_mtime > 900:
+                    _LOCK_FILE.unlink(missing_ok=True)
+                    continue
+            except OSError:
+                pass
+            time.sleep(1.0)
+    return None
+
+
+def _release_install_lock(fd: Optional[int]) -> None:
+    if fd is not None:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    try:
+        _LOCK_FILE.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _ensure_required_packages() -> None:
+    """Ensure font and LuaLaTeX packages not caught by .sty-only auto-install are present."""
+    global _packages_verified
+    if _packages_verified:
+        return
+    try:
+        raw = pytinytex.list_installed()
+        installed = {
+            item["name"] if isinstance(item, dict) else str(item)
+            for item in raw
+        }
+        missing = [pkg for pkg in _REQUIRED_TINYTEX_PACKAGES if pkg not in installed]
+        for pkg in missing:
+            logger.info("Installing required TinyTeX package: %s", pkg)
+            pytinytex.install(pkg)
+        _packages_verified = True
+    except Exception as err:
+        logger.warning("Could not pre-verify TinyTeX packages: %s", err)
+
+
+def ensure_tinytex_ready(auto_download: bool = True) -> None:
+    """Ensure TinyTeX and required LuaLaTeX font/layout packages are installed."""
+    try:
+        pytinytex.ensure_tinytex_installed()
+        if auto_download:
+            _ensure_required_packages()
+        return
+    except Exception:
+        if not auto_download:
+            raise
+
+    lock_fd = _acquire_install_lock()
+    try:
+        # Re-check in case another worker finished installing while waiting
+        try:
+            pytinytex.clear_path_cache()
+            pytinytex.ensure_tinytex_installed()
+            _ensure_required_packages()
+            return
+        except Exception:
+            pass
+
+        with tempfile.TemporaryDirectory() as download_dir:
+            try:
+                logger.info("Downloading TinyTeX (latest, variation=1) via PyTinyTeX...")
+                pytinytex.download_tinytex(
+                    version="latest",
+                    variation=1,
+                    download_folder=download_dir,
+                )
+            except RuntimeError as err:
+                if "platform" not in str(err).lower():
+                    raise
+                # PyTinyTeX 0.5.1 expects .zip on Windows; latest variation=1 moved to .exe,
+                # while latest variation=2 still ships as a full TeX Live .zip matching remote tlmgr.
+                logger.warning(
+                    "Latest TinyTeX variation=1 asset incompatible with PyTinyTeX downloader (%s); "
+                    "falling back to latest variation=2 zip.",
+                    err,
+                )
+                pytinytex.download_tinytex(
+                    version="latest",
+                    variation=2,
+                    download_folder=download_dir,
+                )
+
+        pytinytex.clear_path_cache()
+        pytinytex.ensure_tinytex_installed()
+        _ensure_required_packages()
+    finally:
+        _release_install_lock(lock_fd)
+
+
+def get_pdf_page_count(pdf_path: str) -> int:
+    reader = PdfReader(pdf_path)
+    return len(reader.pages)
+
+
+def _replace_list_spacing(block: str, itemsep: str, topsep: str) -> str:
+    block = re.sub(r"itemsep\s*=\s*[-+]?\d*\.?\d+\s*[a-z]+", f"itemsep={itemsep}", block)
+    block = re.sub(r"topsep\s*=\s*[-+]?\d*\.?\d+\s*[a-z]+", f"topsep={topsep}", block)
+    return block
+
+
+def apply_layout_tightening(latex_source: str, level: int) -> str:
+    """Apply deterministic spacing/margin adjustments without hiding or distorting text."""
+    idx = max(0, min(level - 1, len(_LAYOUT_LEVELS) - 1))
+    cfg = _LAYOUT_LEVELS[idx]
+
+    updated = _COMPACT_BLOCK_RE.sub("\n", latex_source)
+
+    # Replace \geometry{...} block if present
+    updated = re.sub(
+        r"\\geometry\s*\{[^}]*\}",
+        lambda _: cfg["geometry"],
+        updated,
+        count=1,
+        flags=re.DOTALL,
+    )
+
+    # Tighten itemize and skillslist spacing
+    updated = re.sub(
+        r"\\setlist\[itemize\]\s*\{[^}]*\}",
+        lambda m: _replace_list_spacing(m.group(0), cfg["itemize_itemsep"], cfg["itemize_topsep"]),
+        updated,
+        count=1,
+        flags=re.DOTALL,
+    )
+    updated = re.sub(
+        r"\\setlist\[skillslist\]\s*\{[^}]*\}",
+        lambda m: _replace_list_spacing(m.group(0), cfg["skills_itemsep"], cfg["skills_topsep"]),
+        updated,
+        count=1,
+        flags=re.DOTALL,
+    )
+
+    # Tighten \titlespacing*{\section} and \titlespacing*{\subsection}
+    updated = re.sub(
+        r"\\titlespacing\*\{\\section\}\{[^}]*\}\{[^}]*\}\{[^}]*\}",
+        lambda _: cfg["section_spacing"],
+        updated,
+        count=1,
+    )
+    updated = re.sub(
+        r"\\titlespacing\*\{\\subsection\}\{[^}]*\}\{[^}]*\}\{[^}]*\}",
+        lambda _: cfg["subsection_spacing"],
+        updated,
+        count=1,
+    )
+
+    # Inject compact body override right after \begin{document}
+    marker = r"\begin{document}"
+    pos = updated.find(marker)
+    if pos != -1:
+        compact_block = (
+            "\n% JOBORA_COMPACT_START\n"
+            f"{cfg['body_override']}\n"
+            "% JOBORA_COMPACT_END\n"
+        )
+        updated = updated[: pos + len(marker)] + compact_block + updated[pos + len(marker) :]
+
+    return updated
+
+
+def _compile_once(
+    latex_source: str,
+    tmpdir: str,
+    engine: str,
+    auto_install: bool,
+) -> tuple[bool, Optional[str], int, str]:
+    tex_path = os.path.join(tmpdir, "resume.tex")
+    with open(tex_path, "w", encoding="utf-8") as f:
+        f.write(latex_source)
+
+    compile_res = pytinytex.compile(
+        tex_path,
+        engine=engine,
+        output_dir=tmpdir,
+        num_runs=1,
+        auto_install=auto_install,
+        max_install_attempts=5,
+        extra_args=["-interaction=nonstopmode", "-halt-on-error"],
+    )
+
+    if not compile_res.success or not compile_res.pdf_path or not os.path.exists(compile_res.pdf_path):
+        err_lines = [f"{e.message} (line {e.line})" if e.line else e.message for e in compile_res.errors[:5]]
+        err_msg = "; ".join(err_lines) or (compile_res.output[-600:] if compile_res.output else "Unknown LaTeX error.")
+        return False, None, 0, err_msg
+
+    page_count = get_pdf_page_count(compile_res.pdf_path)
+    return True, compile_res.pdf_path, page_count, ""
+
+
+def _write_bytes_atomic(target_path: str, data: bytes) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".resume_", suffix=".tmp", dir=os.path.dirname(os.path.abspath(target_path)))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp_path, target_path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def compile_latex_to_pdf(
+    latex_source: str,
+    output_pdf_path: Optional[str] = None,
+    engine: str = _DEFAULT_ENGINE,
+    auto_install: bool = True,
+    llm_tighten_fn: Optional[Callable[[str, int], str]] = None,
+    allow_layout_override: bool = False,
+) -> PdfBuildResult:
+    """Compile LaTeX source to PDF via PyTinyTeX and enforce a strict 1-page output.
+
+    By default (`allow_layout_override=False`), the original template's margins,
+    font sizes, and spacing are preserved byte-for-byte; if the PDF exceeds 1 page,
+    only the wording is condensed via `llm_tighten_fn`.
+    """
+    if not latex_source or not latex_source.strip():
+        return PdfBuildResult(success=False, error="Empty LaTeX source provided.")
+
+    try:
+        ensure_tinytex_ready(auto_download=auto_install)
+    except Exception as err:
+        return PdfBuildResult(success=False, latex_source=latex_source, error=f"TinyTeX unavailable: {err}")
+
+    adjustments: List[str] = []
+    current_latex = latex_source
+
+    def _finalize(pdf_path: str, page_count: int, final_latex: str, ok: bool, err: Optional[str] = None) -> PdfBuildResult:
+        pdf_bytes = Path(pdf_path).read_bytes() if pdf_path and os.path.exists(pdf_path) else None
+        saved_path = None
+        if ok and output_pdf_path and pdf_bytes:
+            _write_bytes_atomic(output_pdf_path, pdf_bytes)
+            saved_path = os.path.abspath(output_pdf_path)
+        return PdfBuildResult(
+            success=ok,
+            pdf_bytes=pdf_bytes,
+            pdf_path=saved_path,
+            page_count=page_count,
+            latex_source=final_latex,
+            layout_adjustments=adjustments,
+            error=err,
+        )
+
+    with tempfile.TemporaryDirectory(prefix="jobora_latex_") as tmpdir:
+        # Step 1: Compile with the EXACT original template formatting
+        ok, pdf_path, pages, err = _compile_once(current_latex, tmpdir, engine=engine, auto_install=auto_install)
+        if not ok:
+            return PdfBuildResult(success=False, latex_source=current_latex, layout_adjustments=adjustments, error=err)
+
+        if pages == 1 and pdf_path:
+            return _finalize(pdf_path, pages, current_latex, ok=True)
+
+        last_pdf_path = pdf_path
+        last_pages = pages
+
+        # Step 2: Condense wording ONLY (keeps exact original margins, font size, and spacing)
+        if llm_tighten_fn is not None:
+            llm_base_latex = current_latex
+            for rnd in range(1, _MAX_LLM_TIGHTEN_ROUNDS + 1):
+                logger.info(
+                    "Resume is %d pages with original layout; condensing wording round %d (layout locked).",
+                    last_pages,
+                    rnd,
+                )
+                try:
+                    condensed_latex = llm_tighten_fn(llm_base_latex, last_pages)
+                except Exception as llm_err:
+                    if type(llm_err).__name__ == "AllTokensExhaustedException":
+                        raise
+                    logger.warning("LLM one-page wording condense round %d failed: %s", rnd, llm_err)
+                    break
+
+                ok, cand_pdf, cand_pages, cand_err = _compile_once(
+                    condensed_latex, tmpdir, engine=engine, auto_install=auto_install
+                )
+                if not ok:
+                    logger.warning("Condensed LaTeX round %d failed to compile: %s", rnd, cand_err)
+                    continue
+
+                adjustments.append(f"llm_content_condense_round_{rnd}")
+                llm_base_latex = condensed_latex
+                current_latex = condensed_latex
+                last_pdf_path = cand_pdf
+                last_pages = cand_pages
+                if cand_pages == 1 and cand_pdf:
+                    return _finalize(cand_pdf, cand_pages, condensed_latex, ok=True)
+
+        # Step 3: Optional layout override ONLY when explicitly opted in
+        if allow_layout_override:
+            for level in range(1, len(_LAYOUT_LEVELS) + 1):
+                tightened = apply_layout_tightening(current_latex, level)
+                ok, cand_pdf, cand_pages, cand_err = _compile_once(
+                    tightened, tmpdir, engine=engine, auto_install=auto_install
+                )
+                if not ok:
+                    logger.warning("Layout tightening level %d failed to compile: %s", level, cand_err)
+                    continue
+                adjustments.append(_LAYOUT_LEVELS[level - 1]["name"])
+                last_pdf_path = cand_pdf
+                last_pages = cand_pages
+                if cand_pages == 1 and cand_pdf:
+                    return _finalize(cand_pdf, cand_pages, tightened, ok=True)
+
+        return _finalize(
+            last_pdf_path or "",
+            last_pages,
+            current_latex,
+            ok=False,
+            err=f"Resume still exceeds one page ({last_pages} pages) with original template format.",
+        )

@@ -6,3 +6,5 @@ langchain-groq
 langchain-google-genai
 langchain-huggingface
 huggingface_hub
+pytinytex
+pypdf

@@ -7,6 +7,7 @@ export const ENDPOINTS = {
   JOBS_ELIGIBLE: "/api/jobs/eligible",
   JOBS_APPLY: "/api/jobs/apply",
   JOBS_EXPIRED: "/api/jobs/expired",
+  JOB_RESUME_DOWNLOAD: (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}/resume/download`,
   ANALYTICS: "/api/analytics",
   ANALYTICS_FILTERS: "/api/analytics/filters",
   PENDING_JOBS: "/api/automation/pending-jobs",

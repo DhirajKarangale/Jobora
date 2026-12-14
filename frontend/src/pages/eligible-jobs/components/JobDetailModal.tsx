@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ApplyStatusButton } from "./ApplyStatusButton";
 import { ExpiredStatusButton } from "./ExpiredStatusButton";
+import { DownloadResumeButton } from "@/components/DownloadResumeButton";
 import {
   ExternalLink,
   Building2,
@@ -46,6 +47,9 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
   const data = parsed.data;
   const sections = getStructuredJobSections(data);
   const jobTitle = job.role || parsed.title || job.companyName || "Job Details";
+  const matchedRole = job.matchedRole || sections.matchedRole;
+  const resumeMatchScore = typeof job.resumeMatchScore === "number" ? job.resumeMatchScore : sections.resumeMatchScore;
+  const shortlistingChances = job.shortlistingChances || sections.shortlistingChances;
 
   const isPending = isToggling && toggleVariables?.jobId === job.id;
   const targetIsApply = toggleVariables?.targetState ?? true;
@@ -106,6 +110,16 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
             {sections.matchTier === "HIGH" && (
               <Badge variant="outline" className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20 font-semibold px-2 py-0.5 text-[10px] uppercase">
                 High Match
+              </Badge>
+            )}
+            {resumeMatchScore !== null && (
+              <Badge variant="outline" className="bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25 font-semibold px-2 py-0.5 text-[10px] uppercase">
+                Match: {Math.round(resumeMatchScore)}%{shortlistingChances ? ` · ${shortlistingChances.replace(/_/g, " ")}` : ""}
+              </Badge>
+            )}
+            {matchedRole && (
+              <Badge variant="outline" className="bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25 font-semibold px-2 py-0.5 text-[10px]">
+                Matched Role: {matchedRole}
               </Badge>
             )}
           </div>
@@ -331,6 +345,12 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
               isPending={isPending}
               targetIsApply={targetIsApply}
               onToggle={handleToggle}
+              variant="button"
+            />
+
+            <DownloadResumeButton
+              jobId={job.id}
+              resumePath={job.resumePath}
               variant="button"
             />
 

@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Globe, Building2, Eye, ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
+import { DownloadResumeButton } from "@/components/DownloadResumeButton";
 import type { Job } from "@/types";
 
 interface AnalyticsJobTableProps {
@@ -33,6 +34,7 @@ export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelect
               <th className="px-6 py-4 font-semibold">Source</th>
               <th className="px-6 py-4 font-semibold">Company</th>
               <th className="px-6 py-4 font-semibold">Role</th>
+              <th className="px-6 py-4 font-semibold">Matched Role</th>
               <th className="px-6 py-4 font-semibold">Status</th>
               <th className="px-6 py-4 font-semibold text-right">Actions</th>
             </tr>
@@ -65,6 +67,24 @@ export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelect
                   </div>
                 </td>
                 <td className="px-6 py-4">
+                  {(job.matchedRole || typeof job.resumeMatchScore === 'number') ? (
+                    <div className="flex flex-col gap-1 max-w-[200px]">
+                      {job.matchedRole && (
+                        <span className="truncate text-xs font-medium text-foreground/90" title={job.matchedRole}>
+                          {job.matchedRole}
+                        </span>
+                      )}
+                      {typeof job.resumeMatchScore === 'number' && (
+                        <Badge variant="outline" className="w-fit bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25 text-[10px] px-1.5 py-0 font-semibold">
+                          {Math.round(job.resumeMatchScore)}%{job.shortlistingChances ? ` · ${job.shortlistingChances.replace(/_/g, ' ')}` : ''}
+                        </Badge>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">-</span>
+                  )}
+                </td>
+                <td className="px-6 py-4">
                   {job.isApplied ? (
                     <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20">Applied</Badge>
                   ) : job.isEligible === undefined ? (
@@ -79,6 +99,11 @@ export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelect
                 </td>
                 <td className="px-6 py-4 text-right">
                   <div className="flex justify-end items-center gap-1">
+                    <DownloadResumeButton
+                      jobId={job.id}
+                      resumePath={job.resumePath}
+                      variant="icon"
+                    />
                     {job.portal_link && (
                       <a 
                         href={job.portal_link} 
@@ -116,7 +141,7 @@ export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelect
             ))}
             {jobsList.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-6 py-12 text-center text-muted-foreground">
+                <td colSpan={7} className="px-6 py-12 text-center text-muted-foreground">
                   No jobs found matching the selected filters.
                 </td>
               </tr>

@@ -1,7 +1,7 @@
 import axios from "axios";
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useState } from "react";
-import type { Job, ParsedJobData, ParsedDescriptionResult, ToggleAppliedResponse, ToggleExpiredResponse } from "@/types";
+import type { Job, ParsedJobData, ParsedDescriptionResult, ToggleAppliedResponse, ToggleExpiredResponse, DownloadResumeResponse } from "@/types";
 import { BASE_URL, ENDPOINTS } from "./constants";
 
 export const api = axios.create({
@@ -11,7 +11,7 @@ export const api = axios.create({
   },
 });
 
-export type { Job, ParsedJobData, ParsedDescriptionResult, ToggleAppliedResponse, ToggleExpiredResponse };
+export type { Job, ParsedJobData, ParsedDescriptionResult, ToggleAppliedResponse, ToggleExpiredResponse, DownloadResumeResponse };
 
 export function parseJobDescription(description: string | null): ParsedDescriptionResult {
   if (!description) return { isJson: false, data: null, raw: "", title: "" };
@@ -36,6 +36,11 @@ export interface StructuredJobSections {
   matchTier: "HIGH" | "STRETCH" | "NO" | null;
   secondaryResume: string | null;
   eligibilityReason: string | null;
+  matchedRole: string | null;
+  resumeMatchScore: number | null;
+  shortlistingChances: string | null;
+  resumeMatchSummary: string | null;
+  resumeOptimizationAttempts: number | null;
 }
 
 function cleanStringList(items: unknown): string[] {
@@ -85,6 +90,26 @@ export function getStructuredJobSections(data: ParsedJobData | null): Structured
     typeof data?.eligibility_reason === "string" && data.eligibility_reason.trim()
       ? data.eligibility_reason.trim()
       : null;
+  const matchedRole =
+    typeof data?.matched_role === "string" && data.matched_role.trim()
+      ? data.matched_role.trim()
+      : null;
+  const resumeMatchScore =
+    typeof data?.resume_match_score === "number" && Number.isFinite(data.resume_match_score)
+      ? data.resume_match_score
+      : null;
+  const shortlistingChances =
+    typeof data?.shortlisting_chances === "string" && data.shortlisting_chances.trim()
+      ? data.shortlisting_chances.trim().toUpperCase()
+      : null;
+  const resumeMatchSummary =
+    typeof data?.resume_match_summary === "string" && data.resume_match_summary.trim()
+      ? data.resume_match_summary.trim()
+      : null;
+  const resumeOptimizationAttempts =
+    typeof data?.resume_optimization_attempts === "number" && Number.isFinite(data.resume_optimization_attempts)
+      ? data.resume_optimization_attempts
+      : null;
 
   return {
     coreSkills,
@@ -97,6 +122,11 @@ export function getStructuredJobSections(data: ParsedJobData | null): Structured
     matchTier,
     secondaryResume,
     eligibilityReason,
+    matchedRole,
+    resumeMatchScore,
+    shortlistingChances,
+    resumeMatchSummary,
+    resumeOptimizationAttempts,
   };
 }
 
@@ -180,6 +210,19 @@ export async function toggleJobApplied(jobId: string, isApplied: boolean): Promi
 export async function toggleJobExpired(jobId: string, isExpired: boolean): Promise<ToggleExpiredResponse> {
   const response = await api.post<ToggleExpiredResponse>(ENDPOINTS.JOBS_EXPIRED, { jobId, isExpired });
   return response.data;
+}
+
+export async function downloadResume(jobId: string): Promise<DownloadResumeResponse> {
+  try {
+    const response = await api.post<DownloadResumeResponse>(ENDPOINTS.JOB_RESUME_DOWNLOAD(jobId));
+    return response.data;
+  } catch (err: any) {
+    const message =
+      err?.response?.status === 404
+        ? "Resume not available"
+        : err?.response?.data?.error || "Resume not available";
+    throw new Error(message);
+  }
 }
 
 export interface AnalyticsFilter {

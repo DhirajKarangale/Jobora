@@ -42,20 +42,37 @@ def sanitize_data(obj: Any) -> Any:
 def fix_invalid_json_syntax(json_str: str) -> str:
     json_str = re.sub(r",\s*([\}\]])", r"\1", json_str)
     json_str = re.sub(r"(?<=[{,])\s*'([^'\"]+)'\s*:", r'"\1":', json_str)
+    # Repair missing commas between adjacent JSON properties/elements across newlines
+    json_str = re.sub(r'([\]}"\d]|true|false|null)[ \t]*\r?\n([ \t]*(?:"|\{|\[))', r"\1,\n\2", json_str)
     return json_str
 
 
-def extract_json(raw_text: Any) -> Dict[str, Any]:
-    cleaned = clean_text(raw_text)
-    cleaned = re.sub(r"```(?:json)?", "", cleaned, flags=re.IGNORECASE).strip()
+def _extract_raw_text(raw_text: Any) -> str:
+    if hasattr(raw_text, "content"):
+        text = raw_text.content
+    elif isinstance(raw_text, dict) and "content" in raw_text:
+        text = raw_text.get("content", "")
+    else:
+        text = str(raw_text)
+    if not isinstance(text, str):
+        return ""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"</?think>", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"```(?:json)?", "", text, flags=re.IGNORECASE).strip()
+    return text
 
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
+
+def extract_json(raw_text: Any) -> Dict[str, Any]:
+    # Parse raw text BEFORE clean_text() converts curly quotes (\u201c/\u201d) into
+    # unescaped literal ASCII double quotes that break valid JSON strings.
+    raw = _extract_raw_text(raw_text)
+    start = raw.find("{")
+    end = raw.rfind("}")
 
     if start == -1 or end == -1 or end <= start:
-        raise ValueError("No JSON object found in model output: " + cleaned[:100])
+        raise ValueError("No JSON object found in model output: " + raw[:100])
 
-    json_string = cleaned[start : end + 1]
+    json_string = raw[start : end + 1]
 
     try:
         parsed_dict = json.loads(json_string)
@@ -63,9 +80,24 @@ def extract_json(raw_text: Any) -> Dict[str, Any]:
     except json.JSONDecodeError:
         pass
 
+    # Fallback: try syntax repair (trailing commas, single-quoted keys, missing newline commas)
     fixed_json_string = fix_invalid_json_syntax(json_string)
     try:
         parsed_dict = json.loads(fixed_json_string)
         return sanitize_data(parsed_dict)
-    except json.JSONDecodeError as e:
-        raise ValueError(f"Failed to decode JSON after syntax repair: {e}")
+    except json.JSONDecodeError:
+        pass
+
+    # Last fallback: clean HTML entities before retrying syntax repair
+    cleaned = clean_text(raw_text)
+    cleaned = re.sub(r"```(?:json)?", "", cleaned, flags=re.IGNORECASE).strip()
+    c_start = cleaned.find("{")
+    c_end = cleaned.rfind("}")
+    if c_start != -1 and c_end > c_start:
+        try:
+            parsed_dict = json.loads(fix_invalid_json_syntax(cleaned[c_start : c_end + 1]))
+            return sanitize_data(parsed_dict)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Failed to decode JSON after syntax repair: {e}")
+
+    raise ValueError("No JSON object found in model output: " + cleaned[:100])

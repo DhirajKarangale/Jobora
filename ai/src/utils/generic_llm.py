@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 import sys
 from typing import Any, Optional
 
@@ -209,6 +210,8 @@ def _try_groq(query: str, temperature: float) -> Optional[str]:
                 model_name=model_name,
                 groq_api_key=groq_keys[idx],
                 temperature=temperature,
+                max_tokens=2500,
+                reasoning_effort="low",
                 max_retries=0,
                 request_timeout=timeout,
             )
@@ -222,9 +225,14 @@ def _try_groq(query: str, temperature: float) -> Optional[str]:
             if _is_permanent_key_error(e):
                 _permanent_exhausted_keys["groq"].add(idx)
             _key_cursors["groq"] = (idx + 1) % len(groq_keys)
-            # If the prompt itself exceeds Groq's per-request TPM payload limit (413),
+            # If the prompt itself exceeds Groq's per-request TPM payload limit (413 or Requested > Limit),
             # cycling identical requests across remaining keys will fail identically.
-            if _get_http_status_code(e) == 413 or "request too large" in str(e).lower():
+            err_lower = str(e).lower()
+            req_limit_match = re.search(r"limit\s+(\d+).*?requested\s+(\d+)", err_lower)
+            exceeds_tpm_limit = bool(
+                req_limit_match and int(req_limit_match.group(2)) > int(req_limit_match.group(1))
+            )
+            if _get_http_status_code(e) == 413 or "request too large" in err_lower or exceeds_tpm_limit:
                 logger.info("Prompt exceeds Groq payload/TPM limit; falling back to next provider immediately.")
                 break
     return None

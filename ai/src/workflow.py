@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 from utils.db import init_db, get_job, update_job
 from graphs.graph import (
     VALID_RESUMES,
@@ -7,13 +8,20 @@ from graphs.graph import (
     process_job_description,
     select_resume_deterministically,
 )
+from resume_creation import (
+    check_direct_company_apply_link,
+    ensure_resume_path_column,
+    run_resume_creation_pipeline,
+)
 from utils.generic_llm import AllTokensExhaustedException
 
 logger = logging.getLogger(__name__)
 MAX_JOB_RETRIES = 3
+_resume_column_verified = False
 
 
 def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
+    global _resume_column_verified
     if not job_id:
         raise ValueError("job_id must be non-empty.")
 
@@ -21,6 +29,9 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
     job = None
     try:
         conn = init_db()
+        if not _resume_column_verified:
+            ensure_resume_path_column(conn)
+            _resume_column_verified = True
         job = get_job(conn, job_id)
 
         if not job:
@@ -75,10 +86,65 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
             fit_resume = "NONE"
             structured_data.pop("secondary_resume", None)
 
+        resume_path = None
+        matched_role = None
+        resume_match_score = None
+        shortlisting_chances = None
+        if is_eligible and fit_resume in VALID_RESUMES:
+            enable_resume_creation = os.getenv("ENABLE_RESUME_CREATION", "true").strip().lower() not in (
+                "0", "false", "no", "off"
+            )
+            if enable_resume_creation:
+                is_direct_link, link_reason = check_direct_company_apply_link(job)
+                if not is_direct_link:
+                    logger.info(
+                        "Skipping resume creation for job %s (%s - %s): %s",
+                        job_id,
+                        job.get("company"),
+                        job.get("role"),
+                        link_reason,
+                    )
+                else:
+                    resume_result = run_resume_creation_pipeline(
+                        job=job,
+                        profile_name=fit_resume,
+                        structured_data=structured_data,
+                        cleaned_text=str(result.get("cleaned_description") or ""),
+                        conn=conn,
+                        persist_path=False,
+                    )
+                    if not resume_result.skipped:
+                        structured_data.update(resume_result.to_metadata_dict())
+                        matched_role = resume_result.matched_role or None
+                        resume_match_score = round(float(resume_result.matching_score), 2)
+                        shortlisting_chances = resume_result.shortlisting_chances or None
+                        if resume_result.success and resume_result.resume_path:
+                            resume_path = resume_result.resume_path
+                            logger.info(
+                                "Generated resume for job %s: %s (matched_role=%s, score=%.1f%%, chances=%s, pages=%d, attempts=%d)",
+                                job_id,
+                                resume_path,
+                                matched_role,
+                                resume_result.matching_score,
+                                resume_result.shortlisting_chances,
+                                resume_result.page_count,
+                                resume_result.optimization_attempts,
+                            )
+                        else:
+                            logger.warning(
+                                "Resume creation did not produce a saved PDF for job %s: %s",
+                                job_id,
+                                resume_result.error,
+                            )
+
         structured_json = json.dumps(structured_data, ensure_ascii=False)
         update_fields = {
             "description": structured_json,
             "fit_resume": fit_resume,
+            "resume_path": resume_path,
+            "matched_role": matched_role,
+            "resume_match_score": resume_match_score,
+            "shortlisting_chances": shortlisting_chances,
         }
 
         updated_job = update_job(conn, job_id, update_fields)

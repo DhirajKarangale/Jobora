@@ -1,0 +1,113 @@
+import logging
+import os
+import re
+import tempfile
+from typing import Optional
+
+from utils.db import update_job
+
+logger = logging.getLogger(__name__)
+
+_BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+AI_ROOT_DIR = os.path.abspath(os.path.join(_BASE_DIR, "..", ".."))
+DEFAULT_GENERATED_RESUMES_DIR = os.path.join(AI_ROOT_DIR, "resumes")
+
+
+def get_generated_resumes_dir(override_dir: Optional[str] = None) -> str:
+    if override_dir:
+        return os.path.abspath(override_dir)
+    env_dir = os.getenv("GENERATED_RESUMES_DIR", "").strip()
+    if env_dir:
+        return os.path.abspath(env_dir)
+    return DEFAULT_GENERATED_RESUMES_DIR
+
+
+def sanitize_filename_segment(value: str, fallback: str, max_len: int = 50) -> str:
+    text = str(value or "").strip().lower()
+    text = text.replace("c++", "cpp").replace("c#", "csharp").replace(".net", "dotnet")
+    text = re.sub(r"[^a-z0-9]+", "_", text)
+    text = re.sub(r"_+", "_", text).strip("_")
+    if not text:
+        return fallback
+    return text[:max_len].rstrip("_") or fallback
+
+
+def build_resume_filename(company: str, role: str, extension: str = ".pdf") -> str:
+    company_slug = sanitize_filename_segment(company, fallback="company")
+    role_slug = sanitize_filename_segment(role, fallback="role")
+    ext = extension if extension.startswith(".") else f".{extension}"
+    return f"resume_{company_slug}_{role_slug}{ext}"
+
+
+def save_generated_resume(
+    pdf_bytes: bytes,
+    company: str,
+    role: str,
+    output_dir: Optional[str] = None,
+) -> str:
+    if not pdf_bytes:
+        raise ValueError("Cannot save empty resume PDF bytes.")
+
+    target_dir = get_generated_resumes_dir(output_dir)
+    os.makedirs(target_dir, exist_ok=True)
+
+    filename = build_resume_filename(company, role, extension=".pdf")
+    target_path = os.path.abspath(os.path.join(target_dir, filename))
+
+    # Write atomically so partial PDFs are never served to the downloader
+    fd, tmp_path = tempfile.mkstemp(prefix=".resume_", suffix=".tmp", dir=target_dir)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(pdf_bytes)
+        os.replace(tmp_path, target_path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+    logger.info("[ResumeManager] Saved final resume to %s", target_path)
+    return target_path
+
+
+def resume_file_exists(resume_path: Optional[str]) -> bool:
+    return bool(resume_path and os.path.isfile(resume_path))
+
+
+def ensure_resume_path_column(conn) -> None:
+    """Idempotently ensure resume columns exist on `jobs`."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS resume_path TEXT;")
+            cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS matched_role TEXT;")
+            cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS resume_match_score NUMERIC(5,2);")
+            cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS shortlisting_chances TEXT;")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def persist_resume_metadata(
+    conn,
+    job_id: str,
+    resume_path: Optional[str],
+    matched_role: Optional[str] = None,
+    resume_match_score: Optional[float] = None,
+    shortlisting_chances: Optional[str] = None,
+):
+    return update_job(
+        conn,
+        job_id,
+        {
+            "resume_path": resume_path,
+            "matched_role": matched_role,
+            "resume_match_score": resume_match_score,
+            "shortlisting_chances": shortlisting_chances,
+        },
+    )
+
+
+def persist_resume_path(conn, job_id: str, resume_path: Optional[str]):
+    return update_job(conn, job_id, {"resume_path": resume_path})

@@ -2,6 +2,7 @@ import type { Job } from "@/types";
 import { parseJobDescription, getStructuredJobSections } from "@/api/queries";
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
+import { DownloadResumeButton } from "@/components/DownloadResumeButton";
 import {
   Building2,
   Globe,
@@ -32,6 +33,9 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
   const data = parsed.data;
   const sections = getStructuredJobSections(data);
   const jobTitle = job.role || parsed.title || "Software Engineer Generic";
+  const matchedRole = job.matchedRole || sections.matchedRole;
+  const resumeMatchScore = typeof job.resumeMatchScore === "number" ? job.resumeMatchScore : sections.resumeMatchScore;
+  const shortlistingChances = job.shortlistingChances || sections.shortlistingChances;
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -84,8 +88,23 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
                   High Match
                 </Badge>
               )}
+              {resumeMatchScore !== null && (
+                <Badge variant="outline" className="bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25 font-semibold px-2 py-0.5 text-xs">
+                  Match: {Math.round(resumeMatchScore)}%{shortlistingChances ? ` · ${shortlistingChances.replace(/_/g, " ")}` : ""}
+                </Badge>
+              )}
+              {matchedRole && (
+                <Badge variant="outline" className="bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25 font-semibold px-2 py-0.5 text-xs">
+                  Matched Role: {matchedRole}
+                </Badge>
+              )}
 
               <div className="flex items-center gap-2 ml-auto">
+                <DownloadResumeButton
+                  jobId={job.id}
+                  resumePath={job.resumePath}
+                  variant="button"
+                />
                 {job.portal_link && (
                   <a href={job.portal_link} target="_blank" rel="noreferrer" className="text-xs font-semibold bg-muted hover:bg-muted/80 text-foreground px-2.5 py-1 rounded-full transition-colors flex items-center gap-1">
                     <Globe className="w-3.5 h-3.5" /> Portal Link

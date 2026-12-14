@@ -13,6 +13,10 @@ export interface Job {
   role?: string | null;
   isAutoApply?: boolean;
   fitResume?: string | null;
+  resumePath?: string | null;
+  matchedRole?: string | null;
+  resumeMatchScore?: number | null;
+  shortlistingChances?: string | null;
 }
 
 export interface ParsedJobData {
@@ -34,6 +38,14 @@ export interface ParsedJobData {
   match_tier?: "HIGH" | "STRETCH" | "NO" | string;
   secondary_resume?: string | null;
   eligibility_reason?: string;
+  resume_profile?: string;
+  matched_role?: string;
+  resume_match_score?: number;
+  shortlisting_chances?: "VERY_HIGH" | "HIGH" | "MEDIUM" | "LOW" | string;
+  resume_optimization_attempts?: number;
+  resume_best_attempt?: number;
+  resume_page_count?: number;
+  resume_match_summary?: string;
   [key: string]: any;
 }
 
@@ -54,4 +66,11 @@ export interface ToggleExpiredResponse {
   success: boolean;
   jobId: string;
   isExpired: boolean;
+}
+
+export interface DownloadResumeResponse {
+  success: boolean;
+  fileName?: string;
+  savedPath?: string;
+  error?: string;
 }
