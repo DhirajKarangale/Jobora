@@ -19,8 +19,10 @@ async function extractJobIds(page: Page): Promise<string[]> {
             const url = new URL(href);
             const path = url.pathname;
             const slug = path.replace("/job-listings-", "");
-            const match = slug.match(/-([0-9a-zA-Z]+)$/);
-            return match ? match[1] : slug;
+            const numericMatch = slug.match(/-(\d{6,})$/);
+            if (numericMatch) return numericMatch[1];
+            const fallbackMatch = slug.match(/-([0-9a-zA-Z]{6,})$/);
+            return fallbackMatch && /\d/.test(fallbackMatch[1]) ? fallbackMatch[1] : "";
           } catch {
             return "";
           }

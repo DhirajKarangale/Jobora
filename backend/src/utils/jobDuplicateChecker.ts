@@ -66,21 +66,44 @@ const GENERIC_ROOT_SEGMENTS = new Set([
   "job",
   "careers",
   "career",
+  "career-listing",
+  "career-listings",
   "openings",
+  "all-openings",
+  "current-openings",
+  "open-positions",
   "positions",
   "opportunities",
   "apply",
   "search",
+  "search-jobs",
   "search-results",
+  "results",
   "work-with-us",
+  "join-our-team",
+  "we-are-hiring",
   "about",
   "about-us",
   "home",
+  "index",
+  "default",
   "index.html",
   "how-jobgether-works",
   "join-us",
   "hiring",
   "job-listings",
+  "all",
+  "overview",
+  "english",
+  "corp",
+  "corporate",
+  "global",
+  "int",
+  "intl",
+  "international",
+  "india",
+  "embed",
+  "job_board",
 ]);
 
 const GENERIC_FULL_PATHS = new Set([
@@ -88,9 +111,25 @@ const GENERIC_FULL_PATHS = new Set([
   "/profile/all-jobs",
   "/jobs/search",
   "/jobs/search-results",
+  "/jobs/results",
   "/careers/jobs",
   "/careers/search",
+  "/careers/search-results",
+  "/careers/career-listing",
+  "/career-listing",
+  "/embed/job_board",
 ]);
+
+const NON_JOB_PATH_PREFIXES = [
+  "/blog",
+  "/news",
+  "/newsroom",
+  "/media/press-releases",
+  "/press-release",
+  "/press-releases",
+  "/why",
+  "/supplychain",
+];
 
 const SHARED_PORTAL_HOSTS = new Set([
   "linkedin.com",
@@ -104,11 +143,45 @@ const SHARED_PORTAL_HOSTS = new Set([
   "jobs.lever.co",
   "jobs.ashbyhq.com",
   "jobs.smartrecruiters.com",
+  "jobs.jobvite.com",
+  "ats.rippling.com",
+  "jobs.workable.com",
+  "apply.workable.com",
+  "jobs.bamboohr.com",
+  "careers.icims.com",
+  "usource.ripplehire.com",
+  "jobs.sapphireventures.com",
+  "app.dover.com",
+  "jobs.gem.com",
+  "recruitee.com",
+  "breezy.hr",
+]);
+
+const GENERIC_ID_TOKENS = new Set([
+  "null",
+  "undefined",
+  "none",
+  "apply",
+  "search",
+  "jobs",
+  "job",
+  "all-jobs",
+  "careers",
+  "career",
+  "openings",
+  "home",
+  "index",
+  "india",
+  "pune",
+  "bangalore",
+  "bengaluru",
+  "hyderabad",
+  "remote",
 ]);
 
 function isGenericIdToken(val: string): boolean {
   const s = val.trim().toLowerCase();
-  return !s || s === "null" || s === "undefined" || s === "none";
+  return !s || s.length < 3 || GENERIC_ID_TOKENS.has(s);
 }
 
 function unwrapRedirectUrl(rawUrl: string): string | null {
@@ -189,7 +262,10 @@ export function extractPortalJobIdFromUrl(rawUrl: string): string | null {
 
     if (host.endsWith("cutshort.io")) {
       const csMatch = path.match(/\/job\/([^/?#]+)/i);
-      if (csMatch && csMatch[1]) return csMatch[1].trim().toLowerCase();
+      if (csMatch && csMatch[1]) {
+        const slug = csMatch[1].trim().toLowerCase();
+        if (!isGenericIdToken(slug)) return slug;
+      }
     }
   } catch {
     return null;
@@ -199,8 +275,64 @@ export function extractPortalJobIdFromUrl(rawUrl: string): string | null {
 }
 
 function stripLeadingLocale(pathname: string): string {
-  // Strips /en-us, /en-gb, /en, /us/en when followed by another path segment
-  return pathname.replace(/^\/(?:[a-z]{2}(?:-[a-z]{2})?)(?:\/[a-z]{2})?(?=\/[^/]+)/i, "");
+  // Iteratively strip leading locale/region prefixes like /en-us, /in-en, /us/en, /xx/en, /en_us, /corp/en, /en/india
+  let p = pathname;
+  for (let i = 0; i < 3; i++) {
+    const next = p.replace(
+      /^\/(?:[a-z]{2}(?:[-_][a-z]{2})?|corp|global|english|india)(?=\/|$)/i,
+      ""
+    );
+    if (next === p) break;
+    p = next;
+  }
+  return p || "/";
+}
+
+function stripKnownFileExt(segment: string): string {
+  return segment.replace(/\.(?:html?|aspx?|jsp)$/i, "");
+}
+
+function extractSpaHashRoute(rawHash: string): { route: string; idToken?: string } | null {
+  if (!rawHash || rawHash.length < 3) return null;
+  const h = rawHash.replace(/^#/, "").trim();
+  // Only treat hashbang / SPA route / detail hashes as job routes (ignore plain anchors like #roles, #content, #openings)
+  const isRouteHash =
+    h.startsWith("!/") ||
+    h.startsWith("/") ||
+    /^detail\/job\//i.test(h) ||
+    /^job[s]?[/-]\d/i.test(h);
+  if (!isRouteHash) return null;
+
+  const qIdx = h.indexOf("?");
+  const hashPathPart = (qIdx >= 0 ? h.slice(0, qIdx) : h)
+    .replace(/^!?\/+/, "")
+    .replace(/\/+$/, "")
+    .toLowerCase();
+  if (!hashPathPart) return null;
+
+  const keptHashParams: [string, string][] = [];
+  if (qIdx >= 0) {
+    try {
+      const sp = new URLSearchParams(h.slice(qIdx + 1));
+      for (const [k, v] of sp.entries()) {
+        const lk = k.toLowerCase();
+        const lv = v.trim().toLowerCase();
+        if (!lv || lk.startsWith("utm_") || TRACKING_QUERY_PARAMS.has(lk)) continue;
+        keptHashParams.push([lk, lv]);
+      }
+      keptHashParams.sort((a, b) => (a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0])));
+    } catch {}
+  }
+
+  const hashSegs = hashPathPart.split("/").filter(Boolean);
+  const lastHashSeg = hashSegs[hashSegs.length - 1] || "";
+  const idMatch = lastHashSeg.match(/(\d{5,}|[a-f0-9]{8}-[a-f0-9-]{27})$/i);
+  const hashQuery = keptHashParams.length > 0 ? `?${keptHashParams.map(([k, v]) => `${k}=${v}`).join("&")}` : "";
+
+  return {
+    route: `#${hashPathPart}${hashQuery}`,
+    idToken: idMatch ? idMatch[1].toLowerCase() : (lastHashSeg.length >= 6 ? lastHashSeg : undefined),
+  };
 }
 
 function stripActionSuffix(pathname: string): string {
@@ -234,6 +366,7 @@ export function analyzeJobUrl(rawUrl: string | null | undefined): AnalyzedJobUrl
   const rawPath = parsed.pathname.replace(/\/+/g, "/").replace(/\/+$/, "").toLowerCase();
   const basePath = stripActionSuffix(rawPath);
   const localeFreePath = stripActionSuffix(stripLeadingLocale(basePath));
+  const spaHash = extractSpaHashRoute(parsed.hash);
 
   // Filter out tracking/noise query parameters while keeping meaningful job/search params
   const hasUtmOrTracking = Array.from(parsed.searchParams.keys()).some(k => {
@@ -256,41 +389,66 @@ export function analyzeJobUrl(rawUrl: string | null | undefined): AnalyzedJobUrl
   const queryStr = keptParams.length > 0 ? `?${keptParams.map(([k, v]) => `${k}=${v}`).join("&")}` : "";
 
   const segments = basePath.split("/").filter(Boolean);
+  const localeFreeSegments = localeFreePath.split("/").filter(Boolean);
   const lastSeg = segments[segments.length - 1] || "";
 
-  // Check if URL is non-specific (bare homepage, generic careers/listing page, ATS board root)
-  const isBareHome = basePath === "" || basePath === "/";
-  const isGenericPathOnly = segments.length > 0 && segments.every(s => GENERIC_ROOT_SEGMENTS.has(s));
-  const isGenericFullPath = GENERIC_FULL_PATHS.has(basePath);
+  // Check generic/localized homepages and non-job paths against BOTH raw and locale-free paths
+  const isBareHome =
+    basePath === "" ||
+    basePath === "/" ||
+    localeFreePath === "" ||
+    localeFreePath === "/";
+  const isGenericSeg = (s: string) => {
+    const clean = stripKnownFileExt(s);
+    return (
+      GENERIC_ROOT_SEGMENTS.has(s) ||
+      GENERIC_ROOT_SEGMENTS.has(clean) ||
+      /^[a-z]{2}(?:[-_][a-z]{2})?$/i.test(clean)
+    );
+  };
+  const isGenericPathOnly =
+    (segments.length > 0 && segments.every(isGenericSeg)) ||
+    (localeFreeSegments.length > 0 && localeFreeSegments.every(isGenericSeg));
+  const isGenericFullPath =
+    GENERIC_FULL_PATHS.has(basePath) || GENERIC_FULL_PATHS.has(localeFreePath);
+  const isNonJobCorporatePath =
+    NON_JOB_PATH_PREFIXES.some(pref => localeFreePath === pref || localeFreePath.startsWith(pref + "/")) ||
+    (host.endsWith("linkedin.com") && /^\/company\/[^/]+\/jobs\/?$/i.test(localeFreePath)) ||
+    /^(?:home|index|default|en[_-]?us|en[_-]?gb|en[_-]?in|in[_-]?en)$/i.test(stripKnownFileExt(lastSeg));
   const isAtsBoardRootOnly =
     ((host === "boards.greenhouse.io" ||
       host === "job-boards.greenhouse.io" ||
       host === "jobs.lever.co" ||
       host === "jobs.ashbyhq.com" ||
       host === "jobs.smartrecruiters.com") &&
-      segments.length <= 1) ||
+      (segments.length <= 1 || basePath === "/embed/job_board")) ||
     (host.endsWith(".myworkdayjobs.com") && !basePath.includes("/job/") && !basePath.includes("/details/"));
 
-  const isNonSpecificPath = isBareHome || isGenericPathOnly || isGenericFullPath || isAtsBoardRootOnly;
+  const isNonSpecificPath =
+    isBareHome || isGenericPathOnly || isGenericFullPath || isNonJobCorporatePath || isAtsBoardRootOnly;
 
   const isJobIdentifyingParam = (key: string): boolean => {
-    return /^(?:gh_jid|ashby_jid|job_listing_slug|currentjobid|jk|id|jid|code|slug|role)$|(?:job|req|requisition|opening|position|vacancy|posting|listing|opp)/i.test(
+    return /^(?:gh_jid|ashby_jid|job_listing_slug|currentjobid|jk|id|jid|jobid|job_id|req|reqid|req_id|requisitionid|requisition_id|openingid|opening_id|positionid|position_id|postingid|posting_id|vacancyid|vacancy_id|listingid|listing_id|oppid|opp_id|code|slug)$/i.test(
       key
     );
   };
 
-  // Non-specific / search paths are ONLY valid if they carry a job-identifying query parameter (not search filters like ?matching=true)
-  if (isNonSpecificPath && !keptParams.some(([k]) => isJobIdentifyingParam(k))) {
+  // Non-specific / search paths are ONLY valid if they carry a REAL job-identifying query param OR an SPA job hash route!
+  if (isNonSpecificPath && !spaHash && !keptParams.some(([k]) => isJobIdentifyingParam(k))) {
     return invalid;
   }
 
   const canonicalKeys = new Set<string>();
   const sqlPatterns = new Set<string>();
   const portalJobId = extractPortalJobIdFromUrl(unwrapped) || undefined;
+  const hashSuffix = spaHash ? spaHash.route : "";
 
-  canonicalKeys.add(`${host}${basePath}${queryStr}`);
+  canonicalKeys.add(`${host}${basePath}${queryStr}${hashSuffix}`);
   if (localeFreePath !== basePath) {
-    canonicalKeys.add(`${host}${localeFreePath}${queryStr}`);
+    canonicalKeys.add(`${host}${localeFreePath}${queryStr}${hashSuffix}`);
+  }
+  if (spaHash?.idToken) {
+    sqlPatterns.add(`%${spaHash.idToken}%`);
   }
 
   // Portal-level canonical keys (handle slugged vs unslugged forms across portal DB records)

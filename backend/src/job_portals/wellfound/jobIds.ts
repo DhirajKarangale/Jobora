@@ -16,7 +16,7 @@ async function extractJobIds(page: Page): Promise<string[]> {
       for (const link of links) {
         const href = link.getAttribute("href") || "";
         if (!href.startsWith("/jobs/")) continue;
-        const slug = href.replace("/jobs/", "").trim();
+        const slug = href.replace("/jobs/", "").split(/[?#]/)[0].replace(/\/+$/, "").trim();
         if (!slug.match(/^\d+-/)) continue;
 
         // Check surrounding job card / container for "Applied" status

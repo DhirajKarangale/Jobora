@@ -29,7 +29,8 @@ export function isBlacklistedCompany(companyName: string | null | undefined): bo
   return blacklistedCompanies.some(blacklisted => {
     const cleanBlacklisted = blacklisted.toLowerCase().trim();
     if (!cleanBlacklisted) return false;
-    return normalized.includes(cleanBlacklisted);
+    const escaped = cleanBlacklisted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, 'i').test(normalized);
   });
 }
 
