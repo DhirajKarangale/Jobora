@@ -160,7 +160,17 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
         return updated_job, is_eligible, update_fields["fit_resume"]
 
     except AllTokensExhaustedException:
-        # Preserve message in Redis stream so a later worker restart can process it.
+        # Requeue as a fresh entry so a later worker restart picks it up immediately via ">".
+        if redis_handler and msg_id:
+            try:
+                if hasattr(redis_handler, "requeue_job"):
+                    redis_handler.requeue_job(job_id, msg_id)
+            except Exception:
+                logger.exception(
+                    "Failed to requeue job %s (msg_id=%s) after token exhaustion; leaving pending for reclaim.",
+                    job_id,
+                    msg_id,
+                )
         raise
     except Exception as e:
         if redis_handler and msg_id:

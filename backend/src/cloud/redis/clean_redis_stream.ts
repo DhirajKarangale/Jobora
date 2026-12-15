@@ -2,7 +2,9 @@ import { redis, connectRedis } from "./config.ts";
 import { pool } from "../db/index.ts";
 
 const GLOBAL_STREAM_KEY = process.env.REDIS_CONSUMER_PROCESS;
-const GLOBAL_GROUP_NAME = process.env.REDIS_CONSUMER_PROCESS;
+const GLOBAL_GROUP_NAME = process.env.REDIS_CONSUMER_PROCESS
+    ? `${process.env.REDIS_CONSUMER_PROCESS}_group`
+    : undefined;
 
 export async function clearEntireRedisStream(streamKey: string | undefined = GLOBAL_STREAM_KEY) {
     if (!streamKey) throw new Error("No stream key provided and REDIS_CONSUMER_PROCESS not set");

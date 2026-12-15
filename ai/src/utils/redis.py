@@ -1,10 +1,16 @@
+import logging
 import os
+import time
 import redis
 from dotenv import load_dotenv
 
 _ENV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
 load_dotenv(_ENV_PATH)
 load_dotenv()
+
+logger = logging.getLogger(__name__)
+DEFAULT_CLAIM_MIN_IDLE_MS = 600_000
+DEFAULT_CLAIM_INTERVAL_S = 30.0
 
 
 class RedisClient:
@@ -29,6 +35,25 @@ class RedisClient:
             raise ValueError(f"Environment variable 'REDIS_CHECK_RATE' must be an integer, got {check_rate_env!r}.") from err
         if self.check_rate_ms <= 0:
             raise ValueError(f"Environment variable 'REDIS_CHECK_RATE' must be > 0, got {self.check_rate_ms}.")
+
+        claim_min_idle_env = os.getenv("REDIS_CLAIM_MIN_IDLE_MS")
+        if claim_min_idle_env:
+            try:
+                self.claim_min_idle_ms = int(claim_min_idle_env)
+            except ValueError as err:
+                raise ValueError(
+                    f"Environment variable 'REDIS_CLAIM_MIN_IDLE_MS' must be an integer, got {claim_min_idle_env!r}."
+                ) from err
+            if self.claim_min_idle_ms <= 0:
+                raise ValueError(
+                    f"Environment variable 'REDIS_CLAIM_MIN_IDLE_MS' must be > 0, got {self.claim_min_idle_ms}."
+                )
+        else:
+            self.claim_min_idle_ms = DEFAULT_CLAIM_MIN_IDLE_MS
+
+        self._claim_interval_s = DEFAULT_CLAIM_INTERVAL_S
+        self._claim_cursor = "0-0"
+        self._next_claim_check = 0.0
 
         self.consumer_group = f"{self.stream_process}_group"
         self.consumer_name = f"worker_{self.worker_id}_{os.getpid()}"
@@ -57,7 +82,45 @@ class RedisClient:
             if "BUSYGROUP" not in str(e):
                 raise
 
+    def claim_abandoned_job(self):
+        result = self.client.xautoclaim(
+            name=self.stream_process,
+            groupname=self.consumer_group,
+            consumername=self.consumer_name,
+            min_idle_time=self.claim_min_idle_ms,
+            start_id=self._claim_cursor,
+            count=1,
+        )
+        next_id = result[0] if result else "0-0"
+        messages = result[1] if len(result) > 1 else []
+        self._claim_cursor = next_id or "0-0"
+
+        for msg_id, data in messages:
+            if not data:
+                self.acknowledge_job(msg_id)
+                self.remove_job_from_process_stream(msg_id)
+                continue
+            job_id = data.get("id") or data.get("job_id")
+            return msg_id, job_id, data
+
+        return None
+
     def check_and_get_job(self):
+        now = time.monotonic()
+        if now >= self._next_claim_check:
+            claimed = self.claim_abandoned_job()
+            if claimed is not None:
+                logger.info(
+                    "[Worker %d] Reclaimed abandoned job %s (msg_id=%s) idle >= %dms.",
+                    self.worker_id,
+                    claimed[1],
+                    claimed[0],
+                    self.claim_min_idle_ms,
+                )
+                return claimed
+            if self._claim_cursor == "0-0":
+                self._next_claim_check = now + self._claim_interval_s
+
         response = self.client.xreadgroup(
             groupname=self.consumer_group,
             consumername=self.consumer_name,
@@ -75,6 +138,20 @@ class RedisClient:
                 return msg_id, job_id, data
 
         return None
+
+    def cleanup_consumer(self):
+        try:
+            consumers = self.client.xinfo_consumers(self.stream_process, self.consumer_group)
+            for consumer in consumers:
+                if consumer.get("name") == self.consumer_name and consumer.get("pending", 0) == 0:
+                    self.client.xgroup_delconsumer(
+                        self.stream_process,
+                        self.consumer_group,
+                        self.consumer_name,
+                    )
+                    return
+        except redis.exceptions.RedisError:
+            pass
 
     def acknowledge_job(self, msg_id: str):
         self.client.xack(self.stream_process, self.consumer_group, msg_id)
