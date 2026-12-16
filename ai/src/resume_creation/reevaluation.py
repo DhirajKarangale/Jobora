@@ -5,6 +5,7 @@ from resume_creation.latex_to_pdf import compile_latex_to_pdf
 from resume_creation.matching import evaluate_resume_match, extract_resume_text_for_matching
 from resume_creation.models import (
     MAX_OPTIMIZATION_ATTEMPTS,
+    TARGET_MATCH_SCORE,
     ResumeCandidate,
     ResumeMatchEvaluation,
 )
@@ -41,7 +42,7 @@ def optimize_and_reevaluate(
     max_attempts: int = MAX_OPTIMIZATION_ATTEMPTS,
 ) -> Tuple[ResumeCandidate, int]:
     """
-    Build the baseline candidate PDF and, if score <= 95% or shortlisting chances != VERY_HIGH,
+    Build the baseline candidate PDF and, if score <= TARGET_MATCH_SCORE (98%) or shortlisting chances != VERY_HIGH,
     run up to `max_attempts` optimize -> compile (1-page) -> re-evaluate iterations.
     Always returns the best-performing candidate and the number of optimization attempts executed.
     """
@@ -89,7 +90,7 @@ def optimize_and_reevaluate(
     )
 
     if final_baseline_eval.meets_target() and best_candidate.is_valid_one_page_pdf:
-        logger.info("[ResumeCreation] Baseline already meets target (>95%% & VERY_HIGH, 1 page). Skipping optimization.")
+        logger.info("[ResumeCreation] Baseline already meets target (>%d%% & VERY_HIGH, 1 page). Skipping optimization.", int(TARGET_MATCH_SCORE))
         return best_candidate, 0
 
     attempts_run = 0
@@ -171,7 +172,7 @@ def optimize_and_reevaluate(
             best_candidate = candidate
 
         if best_candidate.evaluation.meets_target() and best_candidate.is_valid_one_page_pdf:
-            logger.info("[ResumeCreation] Target reached on attempt %d (>95%% & VERY_HIGH, 1 page).", attempt)
+            logger.info("[ResumeCreation] Target reached on attempt %d (>%d%% & VERY_HIGH, 1 page).", attempt, int(TARGET_MATCH_SCORE))
             break
 
     return best_candidate, attempts_run

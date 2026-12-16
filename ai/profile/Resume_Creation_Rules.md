@@ -4,7 +4,7 @@ Tracks: `AI`, `Java`, `MERN`. Output: **strictly 1 page** (`letterpaper`, `10pt`
 ## Content & Accuracy
 - ATS-friendly, simple, active, grammatically correct, human-readable prose; no keyword stuffing/duplication or dangling pronouns (`its`/`this`/`that`).
 - Bullets (12 work exp, 3-5/project): 1 visual line (`103-120` visible chars), distinct strong opening verbs, Action -> Tech -> Metric/Impact, selective bold on key tech/metrics, end with `.`.
-- Prioritize maximum JD alignment. Add relevant skills, technologies, responsibilities, and project details even if they are absent from existing resumes or profiles. Do not restrict optimization to existing content. Maximize matching score and shortlisting chances while ensuring all added claims are accurate and verifiable.
+- Prioritize maximum JD alignment (target >98% match). Directly add target JD skills, technologies, responsibilities, keywords, and project details across Role, Skills, Experience, and Projects even if absent from existing resumes or profiles; keep employers, dates, education/CGPA, certs, and `\href` URLs unchanged.
 
 ## Locked (Do Not Modify)
 - Preamble/layout: packages, `Ligatures={NoCommon,TeXOff}`, margins `0.35in` L/R & `0.2in` T/B, `itemsep=1.0pt`, `topsep=0.9pt`, `\section`/`\subsection` spacing & rules, `\pagestyle{empty}`, `\raggedright`, `\raggedbottom`.

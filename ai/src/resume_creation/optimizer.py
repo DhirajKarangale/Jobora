@@ -220,8 +220,15 @@ def _coerce_slots_strictly(
     # 1. ROLE / Headline
     raw_headline = str(raw_slots.get("headline") or "").strip()
     clean_hl = re.sub(r"\*\*", "", raw_headline).strip()
-    if not clean_hl or len(clean_hl) > 58:
+    if not clean_hl:
         headline = template.headline
+    elif len(clean_hl) > 58:
+        trimmed_hl = _trim_headline_to_limit(clean_hl, 58)
+        logger.warning(
+            "Trimmed over-length headline (%d chars -> %d chars): '%s' -> '%s'.",
+            len(clean_hl), len(trimmed_hl), clean_hl, trimmed_hl,
+        )
+        headline = trimmed_hl or template.headline
     else:
         headline = clean_hl
 
@@ -237,9 +244,15 @@ def _coerce_slots_strictly(
         max_len = (
             min(len(orig.value), rule_max_val)
             if shrink_mode
-            else min(int(len(orig.value) * (1.15 if allow_length_overflow else 1.10)) + 12, rule_max_val)
+            else min(max(int(len(orig.value) * (1.35 if allow_length_overflow else 1.25)) + 45, 230), rule_max_val)
         )
-        if not val_clean or len(val_clean) < max(60, int(len(orig.value) * 0.60)) or len(val_clean) > max_len:
+        min_len = max(60, int(len(orig.value) * 0.60))
+        if not val_clean or len(val_clean) < min_len or len(val_clean) > max_len:
+            if val_clean:
+                logger.warning(
+                    "Reverted out-of-range SKILLS row %d '%s' (len=%d, bounds=%d..%d).",
+                    idx + 1, orig.label, len(val_clean), min_len, max_len,
+                )
             val_clean = orig.value.rstrip(".")
         skills_out.append((orig.label, val_clean))
 
@@ -255,6 +268,10 @@ def _coerce_slots_strictly(
             sum_body = re.sub(r"^summary:\s*", "", raw_sum, flags=re.IGNORECASE).strip()
             sum_clean = _ensure_trailing_period(f"Summary: {sum_body}") if sum_body else orig_exp.summary
             if len(sum_clean) > 145 or (shrink_mode and len(sum_clean) > len(orig_exp.summary)):
+                logger.warning(
+                    "Reverted out-of-range %s summary (len=%d, max=%d).",
+                    orig_exp.company_hint, len(sum_clean), len(orig_exp.summary) if shrink_mode else 145,
+                )
                 sum_clean = orig_exp.summary
         else:
             sum_clean = orig_exp.summary
@@ -390,8 +407,15 @@ def _coerce_slots_strictly(
         tech_max_len = min(86, max(20, 105 - header_fixed_len))
         if use_cand_content:
             tech_clean = str(cand_proj.get("tech_stack") or "").strip().rstrip(".")
-            if not tech_clean or len(tech_clean) > tech_max_len:
+            if not tech_clean:
                 tech_clean = _shorten_tech_stack(default_tech, tech_max_len)
+            elif len(tech_clean) > tech_max_len:
+                tech_trimmed = _shorten_tech_stack(tech_clean, tech_max_len)
+                logger.warning(
+                    "Shortened over-length %s tech_stack (%d -> %d chars).",
+                    selected_title, len(tech_clean), len(tech_trimmed),
+                )
+                tech_clean = tech_trimmed
         else:
             tech_clean = _shorten_tech_stack(default_tech, tech_max_len)
 
@@ -401,6 +425,10 @@ def _coerce_slots_strictly(
             if raw_psum:
                 psum_clean = _ensure_trailing_period(raw_psum)
                 if len(psum_clean) > 145 or (shrink_mode and len(psum_clean) > len(default_summary)):
+                    logger.warning(
+                        "Reverted out-of-range %s project summary (len=%d, max=%d).",
+                        selected_title, len(psum_clean), len(default_summary) if shrink_mode else 145,
+                    )
                     psum_clean = _shorten_summary_to_limit(default_summary, 145)
             else:
                 psum_clean = _shorten_summary_to_limit(default_summary, 145)
@@ -451,6 +479,26 @@ def _coerce_slots_strictly(
         experience_summaries=exp_summaries_out,
         achievements_order=achievements_order,
     )
+
+
+def _trim_headline_to_limit(headline: str, max_len: int = 58) -> str:
+    cleaned = re.sub(r"\s+", " ", str(headline or "")).strip(" -,:;|&")
+    if len(cleaned) <= max_len:
+        return cleaned
+    parts = [p.strip() for p in re.split(r"\s+-\s+|,\s*", cleaned) if p.strip()]
+    kept: List[str] = []
+    for p in parts:
+        candidate = " - ".join(kept + [p])
+        if kept and len(candidate) > max_len:
+            break
+        if len(candidate) <= max_len:
+            kept.append(p)
+        else:
+            break
+    if kept:
+        return " - ".join(kept).strip(" -,:;|&")
+    trimmed = cleaned[:max_len].rsplit(" ", 1)[0].strip(" -,:;|&")
+    return trimmed or cleaned[:max_len].strip(" -,:;|&")
 
 
 def _shorten_tech_stack(stack: str, max_len: int) -> str:

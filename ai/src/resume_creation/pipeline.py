@@ -25,9 +25,9 @@ def run_resume_creation_pipeline(
     """
     Execute the complete Resume Creation workflow for a shortlisted job:
     1. Resume Selection & Matching
-    2. Resume Optimization (if score <= 95% or shortlisting != VERY_HIGH)
+    2. Resume Optimization (if score <= 98% or shortlisting != VERY_HIGH)
     3. LaTeX to PDF Conversion via PyTinyTeX (strictly 1 page)
-    4. Re-evaluation (max 2 optimization attempts, keep best)
+    4. Re-evaluation (max 3 optimization attempts, keep best)
     5. Resume Management (save as resume_companyname_jobrole.pdf in ai/resumes)
     """
     if profile_name not in VALID_RESUMES:
