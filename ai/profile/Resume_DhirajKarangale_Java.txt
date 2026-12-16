@@ -68,7 +68,7 @@
 % --- NAME & CONTACT ---
 \noindent{\huge\bfseries Dhiraj Karangale}\hfill{\fontsize{11}{13}\selectfont Full Stack Engineer - Software Engineer}\hspace*{0.25in}\par\vspace{3pt}
 \noindent{\small
-+91 7620320595 \hspace{6pt}%
+7620320595 \hspace{6pt}%
 \href{mailto:dakarangale02@gmail.com}{\underLine{dakarangale02@gmail.com}} \hspace{6pt}%
 \href{https://www.linkedin.com/in/dhiraj-karangale-464ab91bb/}{\underLine{linkedin.com/in/dhiraj-karangale-464ab91bb}} \hspace{6pt}%
 \href{https://github.com/DhirajKarangale}{\underLine{github.com/dhirajkarangale}} \hspace{6pt}%
