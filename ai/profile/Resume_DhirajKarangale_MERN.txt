@@ -3,7 +3,7 @@
 
 \usepackage{fontspec}
 \setmainfont{TeX Gyre Termes}[
-    Ligatures=NoCommon
+    Ligatures={NoCommon,TeXOff}
 ]
 \usepackage{titlesec}
 \usepackage{xcolor}
@@ -33,9 +33,9 @@
 \setlist[itemize]{
     label={\textbullet},
     labelsep=0.5em,
-    itemsep=1.15pt,
+    itemsep=1.0pt,
     parsep=0pt,
-    topsep=1pt,
+    topsep=0.9pt,
     partopsep=0pt,
     leftmargin=*
 }
@@ -45,9 +45,9 @@
 \setlist[skillslist]{
     label={},
     leftmargin=0pt,
-    itemsep=1.15pt,
+    itemsep=1.0pt,
     parsep=0pt,
-    topsep=1pt,
+    topsep=0.9pt,
     partopsep=0pt
 }
 
@@ -57,7 +57,7 @@
   \bfseries\raggedright\large
 }{}{0em}{}[\color{black}\titlerule]
 
-\titlespacing*{\subsection}{0pt}{2.6pt}{0.6pt}
+\titlespacing*{\subsection}{0pt}{2.4pt}{0.6pt}
 \titleformat{\subsection}{
   \normalsize\bfseries
 }{}{0em}{}
@@ -81,30 +81,37 @@
 \section{SKILLS}
 \begin{skillslist}
     \item \textbf{Frontend:} React 18/19, Next.js, TypeScript, JavaScript (ES6+), HTML5, CSS3, Redux Toolkit, Zustand, TanStack Query, React Router, Micro-Frontends (Module Federation), Tailwind CSS, Vite, Code Splitting, Lazy Loading, Memoization, Jest, React Testing Library
-    \item \textbf{Backend:} Node.js, Express.js, NestJS, REST APIs, GraphQL, gRPC, BFF, Middleware, WebSockets, Server-Sent Events (SSE), JWT, OAuth 2.0, RBAC, HTTP-Only Cookies, Rate Limiting, Stripe API (Payment Gateway), Idempotency, Outbox Pattern, Dead-Letter Queues
+    \item \textbf{Backend:} Node.js, Express.js, NestJS, REST APIs, GraphQL, gRPC, BFF, Middleware, WebSockets, Server-Sent Events (SSE), Authentication (JWT, Google OAuth 2.0, HTTP-Only Cookie Sessions, Token Refresh), RBAC, Rate Limiting, Stripe API (Payment Gateway), Idempotency, Outbox Pattern, Dead-Letter Queues
     \item \textbf{Databases \& Caching:} SQL, NoSQL, MongoDB, Cassandra, PostgreSQL, MySQL, MSSQL, SQLite, Redis (Streams, Pub/Sub, Cache-Aside), Schema Design, Normalization, B-Tree Indexing, Query Optimization, Connection Pooling, ACID Transactions, CTEs
     \item \textbf{DevOps \& Cloud:} Docker, Kubernetes, CI/CD (Jenkins, GitHub Actions), Git, Vercel, Microservices, AWS, GCP, System Design, SOLID
     \item \textbf{AI (Applied):} GenAI, LLMs, RAG, Prompt Engineering, Context Compaction, Semantic Caching, Structured Outputs, Token Streaming
 \end{skillslist}
 
-% --- EXPERIENCE ---
-\section{EXPERIENCE}
+% --- WORK EXPERIENCE ---
+\section{WORK EXPERIENCE}
 
-\subsection{Infosys, \normalfont\small Specialist Programmer - Software Development Engineer (Aug 2024 - Present)}
+\subsection{Specialist Programmer - Software Development Engineer\hfill{\normalfont\small Aug 2024 - Present}}
+\noindent\textbf{Infosys}\hfill{\small Pune, Maharashtra, India}\par\vspace{2pt}
+\noindent{\small Summary: Built React 18 Micro-Frontends, reusable TypeScript libraries, real-time AI interfaces, and scalable cloud-native microservices.}\par\vspace{1.5pt}
 \begin{itemize}
-    \item Owned end-to-end \textbf{React 18} and \textbf{TypeScript} Micro-Frontends (Module Federation, \textbf{Zustand}, Tailwind CSS), decoupling a legacy monolith into independently deployable apps with code splitting, memoization, lazy loading, and \textbf{Jenkins CI/CD}.
-    \item Built reusable \textbf{React} libraries, incl. a DOM-based PDF and editable PPTX export engine, replacing manual slide work; wrote \textbf{Jest} and \textbf{React Testing Library} tests, resolved render bottlenecks, and scaled adoption across \textbf{7+ projects by 3 teams}.
-    \item Delivered \textbf{Transcript-to-PDD}, converting meetings into Process Design Documents (PDDs) in \textbf{under 5 min} (\textbf{95\%+} faster), with a \textbf{React 18} UI (SSE streaming, optimistic updates, error boundaries, accessible forms) and an async \textbf{MSSQL} backend.
-    \item Architected \textbf{DB Wiki}, turning \textbf{2,500+ undocumented SQL and NoSQL tables} into searchable docs by introspecting system catalogs (schemas, keys, constraints, indexes), with MD5 schema-drift tracking, metadata APIs, and structured logging.
-    \item Implemented DB Wiki's plain-English-to-SQL engine with \textbf{CTEs}, deterministic validation, schema qualification, \textbf{RBAC}, input sanitization, prompt-injection defense, and semantic and prompt caching, cutting query latency by \textbf{40\%} and token costs by \textbf{50\%}.
-    \item Scaled fault-tolerant \textbf{REST} and \textbf{gRPC} (Protobuf) microservices on \textbf{AWS} (S3, Parameter Store) and \textbf{GCP} (Cloud Run, Cloud SQL, Redis) with async workers and retries; composite \textbf{B-Tree indexing} and connection pooling boosted API throughput by \textbf{25\%}.
+    \item Owned \textbf{React 18} and \textbf{TypeScript} Micro-Frontends (Module Federation, \textbf{Zustand}, Tailwind CSS) replacing a legacy monolith.
+    \item Shipped independently deployable apps with code splitting, memoization, lazy loading, and automated \textbf{Jenkins CI/CD}.
+    \item Built reusable \textbf{React} libraries, including a DOM-based PDF and editable PPTX export engine replacing manual slide prep.
+    \item Wrote \textbf{Jest} and \textbf{React Testing Library} tests, fixed render bottlenecks, and scaled adoption across \textbf{7+ projects by 3 teams}.
+    \item Delivered \textbf{Transcript-to-PDD} (meetings to Process Design Documents) in \textbf{under 5 min} (\textbf{95\%+} faster) on async \textbf{MSSQL}.
+    \item Engineered the PDD \textbf{React 18} UI with \textbf{SSE} streaming, optimistic updates, error boundaries, and accessible forms.
+    \item Architected \textbf{DB Wiki} on \textbf{2,500+ undocumented SQL and NoSQL tables}, introspecting schemas, keys, constraints, indexes.
+    \item Added MD5 schema-drift tracking, metadata APIs, and structured logging to build searchable \textbf{DB Wiki} catalog docs.
+    \item Implemented \textbf{DB Wiki}'s plain-English-to-SQL engine with \textbf{CTEs}, deterministic validation, schema qualification, and \textbf{RBAC}.
+    \item Hardened SQL with input sanitization, prompt-injection defense, semantic/prompt caching (-40\% latency, -50\% token cost).
+    \item Scaled \textbf{REST} and \textbf{gRPC} (Protobuf) services on \textbf{AWS} (S3, Parameter Store) and \textbf{GCP} (Cloud Run, Cloud SQL, Redis).
+    \item Integrated async workers, retries, composite \textbf{B-Tree indexing}, and connection pooling, lifting API throughput \textbf{25\%}.
 \end{itemize}
 
-\subsection{Saral Group, \normalfont\small Full-Stack Developer Intern (Jan 2024 - Jun 2024)}
-\begin{itemize}
-    \item Created responsive \textbf{React} collaboration UIs with \textbf{WebSockets} for real-time messaging, live state sync, and optimistic updates.
-    \item Delivered \textbf{Node.js} REST APIs with \textbf{JWT} HTTP-only cookie sessions, token refresh flows, and \textbf{Google OAuth 2.0} authentication.
-\end{itemize}
+% --- EDUCATION ---
+\section{EDUCATION}
+
+\subsection{{\normalfont\small\textbf{Bachelor of Engineering in Computer Engineering}, Sinhgad College of Engineering, Pune (SPPU), CGPA: 8.18/10\hfill 2021 - 2024}}
 
 % --- ACHIEVEMENTS ---
 \section{ACHIEVEMENTS}
@@ -120,29 +127,30 @@
 \section{PROJECTS}
 
 \subsection{\href{https://github.com/DhirajKarangale/Jobora}{\underLine{Jobora}} \normalfont\small (2026) - React, TypeScript, Node.js, Express.js, SQL, Redis, Puppeteer, LLMs}
+\noindent{\small Automates job hunting end-to-end: discovers roles across platforms, matches them to user profiles, and auto-applies.}\par\vspace{1pt}
 \begin{itemize}
-    \item Automates job hunting end-to-end: discovers roles across platforms, matches them to user profiles, and auto-applies.
-    \item Built an interactive \textbf{React} and \textbf{TypeScript} dashboard for candidate-profile setup, eligibility scoring, application lifecycle tracking, and market analytics, featuring reusable components, multi-filter search, and responsive layouts.
-    \item Engineered \textbf{Node.js} and \textbf{Express.js} REST APIs with \textbf{Puppeteer} browser automation to scrape and auto-apply to eligible jobs, LLM job parsing, normalized \textbf{SQL} schemas (composite \textbf{B-Tree indexes}), and rate-limited \textbf{Redis} queues with retries.
+    \item Built an interactive \textbf{React/TypeScript} dashboard for profile setup, eligibility scoring, tracking, and market analytics.
+    \item Created reusable components, multi-filter search, and responsive layouts across the full application lifecycle.
+    \item Engineered \textbf{Node.js/Express.js} REST APIs with \textbf{Puppeteer} automation to scrape and auto-apply to eligible roles.
+    \item Added LLM parsing, normalized \textbf{SQL} schemas (composite \textbf{B-Tree indexes}), and rate-limited \textbf{Redis} queues with retries.
 \end{itemize}
 
 \subsection{\href{https://satyamark.vercel.app/}{\underLine{SatyaMark}} \normalfont\small (2025) - React, Node.js, SQL, Redis Streams, WebSockets, LLMs}
+\noindent{\small Verifies text claims and AI-generated images in real time using live web evidence, reasoning, and confidence scores.}\par\vspace{1pt}
 \begin{itemize}
-    \item Verifies text claims and AI-generated images in real time using live web evidence, reasoning, and confidence scores.
-    \item Published \href{https://www.npmjs.com/package/satyamark-react}{\textbf{\underLine{satyamark-react}}} on npm (\textbf{4K+ downloads}), a lightweight, embeddable \textbf{React} SDK streaming live verification badges, cited web evidence, reasoning traces, and confidence scores over \textbf{WebSockets} with smooth real-time updates.
-    \item Developed \textbf{Node.js} APIs, \textbf{SQL} persistence, and fault-tolerant \textbf{Redis Streams} worker pools with exponential backoff, \textbf{dead-letter queues (DLQ)}, abandoned-job recovery, and API failover, delivering AI-assisted fact-checks with \textbf{90\%+ faithfulness}.
+    \item Published \href{https://www.npmjs.com/package/satyamark-react}{\textbf{\underLine{satyamark-react}}} (\textbf{4K+ npm downloads}), a lightweight, embeddable \textbf{React} SDK for live verification badges.
+    \item Streamed cited web evidence, reasoning traces, and confidence scores over \textbf{WebSockets} with smooth real-time updates.
+    \item Developed \textbf{Node.js} APIs, \textbf{SQL} persistence, and \textbf{Redis Streams} worker pools with exponential backoff and \textbf{DLQ}.
+    \item Implemented abandoned-job recovery and API failover, delivering AI-assisted fact-checks with \textbf{90\%+ faithfulness}.
 \end{itemize}
 
 \subsection{\href{https://fuse-phi.vercel.app/}{\underLine{FUSE}} \normalfont\small (2025) - React, TypeScript, Redux Toolkit, Node.js, Express.js, SQL, WebSockets, Cloudinary}
+\noindent{\small Connects users through interest-based community feeds, engagement-ranked trending posts, and real-time media chat.}\par\vspace{1pt}
 \begin{itemize}
-    \item Connects users through interest-based community feeds, engagement-ranked trending posts, and real-time media chat.
-    \item Created a mobile-first \textbf{React} and \textbf{TypeScript} SPA with \textbf{Redux Toolkit} for predictable global state, customizable interest-based feeds, instant image previews via \textbf{Cloudinary} CDN, Tailwind CSS, and smooth \textbf{Framer Motion} transitions.
-    \item Built \textbf{Node.js} and \textbf{Express.js} REST APIs with input validation middleware, normalized \textbf{SQL} schemas across interest verticals, engagement-driven trending-post ranking, and bidirectional \textbf{WebSocket} rooms for instant text and image messaging.
+    \item Created a mobile-first \textbf{React/TypeScript} SPA with \textbf{Redux Toolkit} for predictable state and customizable feeds.
+    \item Integrated \textbf{Cloudinary} CDN image previews, Tailwind CSS, and smooth \textbf{Framer Motion} transitions across screens.
+    \item Built \textbf{Node.js/Express.js} REST APIs, input validation middleware, and normalized \textbf{SQL} schemas across verticals.
+    \item Implemented engagement-ranked trending posts and bidirectional \textbf{WebSocket} rooms for media chat and live state sync.
 \end{itemize}
-
-% --- EDUCATION ---
-\section{EDUCATION}
-
-\subsection{Sinhgad College of Engineering, Pune (SPPU), \normalfont\small B.E. Computer Engineering, CGPA: 8.18/10 (2021 - 2024)}
 
 \end{document}

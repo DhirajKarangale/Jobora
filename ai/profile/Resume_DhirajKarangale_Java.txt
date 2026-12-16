@@ -3,7 +3,7 @@
 
 \usepackage{fontspec}
 \setmainfont{TeX Gyre Termes}[
-    Ligatures=NoCommon
+    Ligatures={NoCommon,TeXOff}
 ]
 \usepackage{titlesec}
 \usepackage{xcolor}
@@ -33,9 +33,9 @@
 \setlist[itemize]{
     label={\textbullet},
     labelsep=0.5em,
-    itemsep=1.15pt,
+    itemsep=1.0pt,
     parsep=0pt,
-    topsep=1pt,
+    topsep=0.9pt,
     partopsep=0pt,
     leftmargin=*
 }
@@ -45,9 +45,9 @@
 \setlist[skillslist]{
     label={},
     leftmargin=0pt,
-    itemsep=1.15pt,
+    itemsep=1.0pt,
     parsep=0pt,
-    topsep=1pt,
+    topsep=0.9pt,
     partopsep=0pt
 }
 
@@ -57,7 +57,7 @@
   \bfseries\raggedright\large
 }{}{0em}{}[\color{black}\titlerule]
 
-\titlespacing*{\subsection}{0pt}{2.6pt}{0.6pt}
+\titlespacing*{\subsection}{0pt}{2.4pt}{0.6pt}
 \titleformat{\subsection}{
   \normalsize\bfseries
 }{}{0em}{}
@@ -81,30 +81,37 @@
 \section{SKILLS}
 \begin{skillslist}
     \item \textbf{Java \& Spring:} Java (17/21), Spring Boot, Spring Security, Spring Data JPA, Hibernate, Unit Testing (JUnit 5, Mockito), Controller-Service-Repository, OOP, SOLID, Concurrency \& Multithreading, Data Structures \& Algorithms (DSA)
-    \item \textbf{Backend \& APIs:} Microservices, REST APIs, gRPC (Protobuf), WebSockets, Server-Sent Events (SSE), JWT, OAuth 2.0, RBAC, Rate Limiting, Middleware, Input Validation, API Security
+    \item \textbf{Backend \& APIs:} Microservices, REST APIs, gRPC (Protobuf), WebSockets (Mattermost), Server-Sent Events (SSE), JWT, Google OAuth 2.0, HTTP-Only Cookie Sessions, Token Refresh, RBAC, Rate Limiting, Middleware, Input Validation, API Security
     \item \textbf{Databases \& Redis:} SQL, NoSQL, PostgreSQL, MySQL, MSSQL, MongoDB, Redis (Streams, Pub/Sub, Cache-Aside), Dead-Letter Queues (DLQ), Schema Design, B-Tree Indexing, Query Optimization, EXPLAIN ANALYZE, HikariCP, ACID, CTEs
     \item \textbf{Distributed \& Cloud:} Distributed Systems, Scalability, Event-Driven, Message Queues, Worker Pools, Transactional Outbox, Idempotency, Fault Tolerance, System Design (HLD/LLD), Docker, Git, CI/CD (Jenkins, GitHub Actions), AWS, GCP
-    \item \textbf{Frontend \& AI:} React, TypeScript, JS (ES6+), TanStack Query, Redux Toolkit; Applied AI (LLMs, RAG, Semantic Caching)
+    \item \textbf{Frontend \& AI:} React, TypeScript, JS (ES6+), TanStack Query, Redux Toolkit, State Sync; Applied AI (LLMs, RAG, Semantic Caching)
 \end{skillslist}
 
-% --- EXPERIENCE ---
-\section{EXPERIENCE}
+% --- WORK EXPERIENCE ---
+\section{WORK EXPERIENCE}
 
-\subsection{Infosys, \normalfont\small Specialist Programmer - Software Development Engineer (Aug 2024 - Present)}
+\subsection{Specialist Programmer - Software Development Engineer\hfill{\normalfont\small Aug 2024 - Present}}
+\noindent\textbf{Infosys}\hfill{\small Pune, Maharashtra, India}\par\vspace{2pt}
+\noindent{\small Summary: Built Java Spring Boot microservices, cloud-native backend APIs, distributed worker pipelines, and database-backed enterprise platforms.}\par\vspace{1.5pt}
 \begin{itemize}
-    \item Developed \textbf{Java (17/21)} and \textbf{Spring Boot} microservices exposing REST and \textbf{gRPC (Protobuf)} APIs for internal enterprise workflows, deployed on AWS (S3, Parameter Store) and GCP (Cloud Run, Cloud SQL) via Jenkins CI/CD.
-    \item Optimized slow \textbf{PostgreSQL} and MySQL queries using EXPLAIN ANALYZE, composite \textbf{B-Tree indexes}, and tuned \textbf{HikariCP} connection pooling in Spring Boot services, boosting peak API throughput by \textbf{25\%}.
-    \item Architected \textbf{DB Wiki}, enabling teams to search and query \textbf{2,500+ undocumented SQL and NoSQL tables} in plain English; introspected PostgreSQL system catalogs (keys, constraints, FKs) with MD5 schema-drift tracking.
-    \item Hardened DB Wiki's plain-English-to-SQL backend with BM25/TF-IDF query caching, schema qualification, \textbf{Role-Based Access Control (RBAC)}, and prompt-injection defense, cutting latency \textbf{40\%} and LLM token costs \textbf{50\%}.
-    \item Scaled \textbf{Transcript-to-PDD} (meetings to Process Design Documents) with async \textbf{Redis Streams} worker pools, MSSQL state persistence, and AWS S3, streaming live updates via SSE to React (\textbf{under 5 min} turnaround, \textbf{95\%+} faster).
-    \item Delivered a reusable React export engine converting live DOM dashboards into multi-page PDFs and editable PPTX decks (\mbox{no screenshots}), adopted across \textbf{7+ projects by 3 teams}.
+    \item Developed \textbf{Java (17/21)} and \textbf{Spring Boot} microservices exposing REST and \textbf{gRPC (Protobuf)} APIs for internal teams.
+    \item Deployed backend services to \textbf{AWS} (S3, Parameter Store) and \textbf{GCP} (Cloud Run, Cloud SQL) via \textbf{Jenkins CI/CD}.
+    \item Optimized \textbf{PostgreSQL} and MySQL queries with EXPLAIN ANALYZE and composite \textbf{B-Tree indexes} in production.
+    \item Tuned \textbf{HikariCP} connection pooling in \textbf{Spring Boot} services, boosting peak API throughput by \textbf{25\%} under load.
+    \item Architected \textbf{DB Wiki}, enabling plain-English search and queries across \textbf{2,500+ undocumented SQL and NoSQL tables}.
+    \item Introspected \textbf{PostgreSQL system catalogs} (keys, constraints, FKs) with MD5 schema-drift tracking for reliable metadata.
+    \item Accelerated \textbf{DB Wiki} via \textbf{BM25/TF-IDF} query caching and schema qualification (-40\% latency, -50\% token cost).
+    \item Enforced \textbf{Role-Based Access Control (RBAC)} and \textbf{prompt-injection defense} on \textbf{DB Wiki}'s plain-English-to-SQL API.
+    \item Scaled \textbf{Transcript-to-PDD} (meetings to Process Design Documents) via async \textbf{Redis Streams} worker pools and \textbf{AWS S3}.
+    \item Persisted workflow state in \textbf{MSSQL} and streamed live updates over \textbf{SSE} to \textbf{React} (\textbf{under 5 min} PDD, \textbf{95\%+} faster).
+    \item Engineered a reusable \textbf{React} export engine turning live DOM dashboards into multi-page PDFs and editable PPTX decks.
+    \item Rolled out the DOM export library (no screenshots) across \textbf{7+ projects by 3 teams}, replacing manual slide work.
 \end{itemize}
 
-\subsection{Saral Group, \normalfont\small Full-Stack Developer Intern (Jan 2024 - Jun 2024)}
-\begin{itemize}
-    \item Engineered backend REST APIs with \textbf{JWT} HTTP-only cookie sessions, token refresh flows, and \textbf{Google OAuth 2.0} auth.
-    \item Integrated APIs with responsive React UIs via \textbf{WebSockets} (Mattermost) for live team chat and state sync.
-\end{itemize}
+% --- EDUCATION ---
+\section{EDUCATION}
+
+\subsection{{\normalfont\small\textbf{Bachelor of Engineering in Computer Engineering}, Sinhgad College of Engineering, Pune (SPPU), CGPA: 8.18/10\hfill 2021 - 2024}}
 
 % --- ACHIEVEMENTS ---
 \section{ACHIEVEMENTS}
@@ -120,27 +127,28 @@
 \section{PROJECTS}
 
 \subsection{\href{https://github.com/DhirajKarangale/ConsentManagement}{\underLine{Consent Management}} \normalfont\small (2025) - Java 17/21, Spring Boot, Spring Security, Spring Data JPA, PostgreSQL, React}
+\noindent{\small Data-privacy platform for India's DPDP Act, 2023, managing end-to-end consent requests, approvals, and revocations.}\par\vspace{1pt}
 \begin{itemize}
-    \item Data-privacy platform for India's \textbf{DPDP Act, 2023}, managing consent requests, approvals, and revocations.
-    \item Built a modular \textbf{Java} and \textbf{Spring Boot} backend using Controller-Service-Repository layering, \textbf{Spring Security} session auth, and 4-role RBAC for User, Company, Consent Manager, and Data Protection Board.
-    \item Implemented consent lifecycles and immutable audit trails via \textbf{Spring Data JPA} and \textbf{PostgreSQL} (ACID transactions), paired with a React, TypeScript, and TanStack Query UI for cached server state and role-guarded routes.
+    \item Built a modular \textbf{Java} and \textbf{Spring Boot} backend using Controller-Service-Repository layering for clean separation.
+    \item Enforced \textbf{Spring Security} session auth and 4-role \textbf{RBAC} (User, Company, Consent Manager, Data Protection Board).
+    \item Implemented consent lifecycles and immutable audit trails via \textbf{Spring Data JPA} and \textbf{PostgreSQL} (ACID transactions).
+    \item Developed a responsive \textbf{React}, \textbf{TypeScript}, and \textbf{TanStack Query} UI for cached server state and role-guarded routes.
 \end{itemize}
 
 \subsection{\href{https://satyamark.vercel.app/}{\underLine{SatyaMark}} \normalfont\small (2025) - PostgreSQL, Redis Streams, DLQ, WebSockets, Distributed Workers, React}
+\noindent{\small Async claim- and image-verification backend streaming evidence-backed AI fact-checks with fault-tolerant workers.}\par\vspace{1pt}
 \begin{itemize}
-    \item Engineered an async claim- and image-verification backend with \textbf{Redis Streams} worker pools, exponential backoff, dead-letter queues, abandoned-job recovery, and third-party API failover backed by \textbf{PostgreSQL}.
-    \item Streamed real-time results and evidence over \textbf{WebSockets} for AI-assisted fact-checks (\textbf{90\%+ faithfulness}); published \href{https://www.npmjs.com/package/satyamark-react}{\textbf{\underLine{satyamark-react}}} (\textbf{4K+ npm downloads}) to embed live verification badges.
+    \item Engineered \textbf{Redis Streams} worker pools backed by \textbf{PostgreSQL} with exponential backoff and \textbf{dead-letter queues}.
+    \item Added abandoned-job recovery and third-party API failover to handle high-throughput verification jobs reliably.
+    \item Streamed AI fact-checks (\textbf{90\%+ faithfulness}) over \textbf{WebSockets}; published \href{https://www.npmjs.com/package/satyamark-react}{\textbf{\underLine{satyamark-react}}} (\textbf{4K+ downloads}).
 \end{itemize}
 
 \subsection{\href{https://github.com/DhirajKarangale/Jobora}{\underLine{Jobora}} \normalfont\small (2026) - PostgreSQL, B-Tree Indexing, Redis Queues, REST APIs, TypeScript, React}
+\noindent{\small Automated job-search backend that ingests listings, matches roles to profiles, and dispatches rate-limited applications.}\par\vspace{1pt}
 \begin{itemize}
-    \item Designed an automated job-search backend with ingestion pipelines, normalized \textbf{PostgreSQL} schemas (composite B-Tree indexes), REST APIs, and LLM-based parsing to score roles against candidate profiles.
-    \item Orchestrated rate-limited \textbf{Redis} task queues with concurrency control and retries for automated submissions, exposing application status and market analytics to a React and TypeScript dashboard.
+    \item Designed ingestion pipelines, REST APIs, and normalized \textbf{PostgreSQL} schemas with composite \textbf{B-Tree indexes}.
+    \item Integrated LLM-based job description parsing and eligibility scoring to match discovered roles to candidate profiles.
+    \item Orchestrated rate-limited \textbf{Redis} task queues with concurrency control and retries, powering a \textbf{React/TypeScript} UI.
 \end{itemize}
-
-% --- EDUCATION ---
-\section{EDUCATION}
-
-\subsection{Sinhgad College of Engineering, Pune (SPPU), \normalfont\small B.E. Computer Engineering, CGPA: 8.18/10 (2021 - 2024)}
 
 \end{document}

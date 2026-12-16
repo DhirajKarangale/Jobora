@@ -3,7 +3,7 @@
 
 \usepackage{fontspec}
 \setmainfont{TeX Gyre Termes}[
-    Ligatures=NoCommon
+    Ligatures={NoCommon,TeXOff}
 ]
 \usepackage{titlesec}
 \usepackage{xcolor}
@@ -33,9 +33,9 @@
 \setlist[itemize]{
     label={\textbullet},
     labelsep=0.5em,
-    itemsep=1.15pt,
+    itemsep=1.0pt,
     parsep=0pt,
-    topsep=1pt,
+    topsep=0.9pt,
     partopsep=0pt,
     leftmargin=*
 }
@@ -45,9 +45,9 @@
 \setlist[skillslist]{
     label={},
     leftmargin=0pt,
-    itemsep=1.15pt,
+    itemsep=1.0pt,
     parsep=0pt,
-    topsep=1pt,
+    topsep=0.9pt,
     partopsep=0pt
 }
 
@@ -57,7 +57,7 @@
   \bfseries\raggedright\large
 }{}{0em}{}[\color{black}\titlerule]
 
-\titlespacing*{\subsection}{0pt}{2.6pt}{0.6pt}
+\titlespacing*{\subsection}{0pt}{2.4pt}{0.6pt}
 \titleformat{\subsection}{
   \normalsize\bfseries
 }{}{0em}{}
@@ -83,27 +83,34 @@
     \item \textbf{Agentic AI:} Generative AI (GenAI), Large Language Models (LLMs), Multi-Agent Orchestration, LangGraph, LangChain, ReAct, Model Context Protocol (MCP), Claude Agent SDK, Google ADK, A2A Protocol, Function Calling, Agent Memory, LLM Gateway
     \item \textbf{RAG \& Models:} Retrieval-Augmented Generation (Hybrid RAG), Dense and Sparse Retrieval, Vector DBs (Qdrant, FAISS), Cross-Encoder Reranking, BM25, \mbox{Vision-Language Models}, PyTorch, Hugging Face, Faster-Whisper, OpenAI (GPT), Claude, Gemini, Llama
     \item \textbf{Evals \& Guardrails:} Prompt \& Context Engineering, Structured Outputs (Pydantic, JSON Schema), Prompt \& Semantic Caching, Token \& Latency Optimization, LLM Evaluation, LLM-as-a-Judge, LangSmith, Langfuse, Ragas, AI Guardrails, Zero-Trust RBAC
-    \item \textbf{Full-Stack \& Cloud:} Python (AsyncIO), FastAPI, TypeScript, React, Node.js, SQL, PostgreSQL, REST APIs, Redis, Dead-Letter Queues, SSE (Server Sent Events), WebSockets, Docker, CI/CD, AWS (Bedrock, S3), GCP (Vertex AI, Cloud Run), Snowflake Cortex
+    \item \textbf{Full-Stack \& Cloud:} Python (AsyncIO), FastAPI, TypeScript, React, Node.js, SQL, PostgreSQL, REST APIs, Redis, Dead-Letter Queues, SSE (Server Sent Events), WebSockets, Docker, CI/CD, AWS (Bedrock, S3), GCP (Vertex AI, Cloud Run), Snowflake Cortex, JWT, Google OAuth 2.0, HTTP-Only Cookie Sessions, Token Refresh, Authentication, Optimistic Updates, Live State Sync, Messaging
 \end{skillslist}
 
-% --- EXPERIENCE ---
-\section{EXPERIENCE}
+% --- WORK EXPERIENCE ---
+\section{WORK EXPERIENCE}
 
-\subsection{Infosys, \normalfont\small Specialist Programmer - Software Development Engineer (Aug 2024 - Present)}
+\subsection{Specialist Programmer - Software Development Engineer\hfill{\normalfont\small Aug 2024 - Present}}
+\noindent\textbf{Infosys}\hfill{\small Pune, Maharashtra, India}\par\vspace{2pt}
+\noindent{\small Summary: Built enterprise agentic AI platforms, multimodal document intelligence systems, and distributed microservices for business teams.}\par\vspace{1.5pt}
 \begin{itemize}
-    \item Built \textbf{DB Wiki}, an enterprise \textbf{NL2SQL (Natural Language to SQL / Text-to-SQL)} platform over \textbf{2,500+ tables}, introspecting \textbf{PostgreSQL system catalogs} (MD5 drift tracking) into searchable \textbf{LLM wikis} for plain-English queries.
-    \item Orchestrated \textbf{DB Wiki}'s \textbf{LangGraph} agents (Navigator discovery, \textbf{ReAct} Planner, \textbf{CTE SQL} Writer, Validator) with a \textbf{BM25/TF-IDF semantic cache}, \textbf{prompt caching}, and token headroom, cutting latency \textbf{40\%} and token costs \textbf{50\%}.
-    \item Enforced \textbf{RBAC (Role-Based Access Control)} guardrails, \textbf{prompt-injection defense}, and deterministic-to-semantic \textbf{post-LLM SQL validation} (syntax, cross-schema checks, \textbf{hallucination detection}) with auto-retry loops in \textbf{DB Wiki}.
-    \item Developed \textbf{Universal Document Extraction (UDE)}, a schema-driven \textbf{IDP} platform on \textbf{GCP (Cloud Run)} turning PDFs, images, Excel, and CSV into structured outputs via \textbf{layout-aware OCR} and \textbf{LLM-as-a-Judge} evals (\textbf{80\%} faster; \textbf{Google Buildathon Winner}).
-    \item Engineered \textbf{Transcript-to-PDD}, converting meeting videos and transcripts into \textbf{Process Design Documents (PDDs)} via \textbf{LangGraph HITL} checkpointing, \textbf{context compaction}, and \textbf{OCR/VLM} mapping, cutting turnaround to \textbf{under 5 min} (\textbf{95\%+} reduction).
-    \item Scaled \textbf{Python (FastAPI)} and \textbf{Redis Streams} consumer-group pipelines on \textbf{AWS} and \textbf{GCP} with \textbf{SSE} live token streaming to \textbf{React} UIs; tuned \textbf{PostgreSQL} composite \textbf{B-Tree indexes}, boosting API throughput by \textbf{25\%}.
+    \item Built \textbf{DB Wiki}, an enterprise \textbf{NL2SQL (Natural Language to SQL)} platform for plain-English queries over \textbf{2,500+ tables}.
+    \item Introspected \textbf{PostgreSQL system catalogs} with MD5 schema-drift tracking into searchable \textbf{LLM wikis} for \textbf{Text-to-SQL}.
+    \item Orchestrated \textbf{DB Wiki}'s \textbf{LangGraph} multi-agent pipeline (Navigator, \textbf{ReAct} Planner, \textbf{CTE SQL} Writer, and Validator).
+    \item Engineered a \textbf{BM25/TF-IDF semantic cache}, \textbf{prompt caching}, and token headroom, cutting latency \textbf{40\%} and costs \textbf{50\%}.
+    \item Enforced \textbf{RBAC} query guardrails, \textbf{prompt-injection defense}, and \textbf{post-LLM SQL validation} with auto-retry loops.
+    \item Implemented deterministic-to-semantic SQL checks in \textbf{DB Wiki} for syntax, cross-schema rules, and \textbf{hallucination detection}.
+    \item Developed \textbf{Universal Document Extraction (UDE)}, a schema-driven \textbf{IDP} platform on \textbf{GCP Cloud Run} (\textbf{Buildathon Winner}).
+    \item Parsed PDFs, images, Excel, and CSV to structured outputs via \textbf{layout-aware OCR} and \textbf{LLM-as-a-Judge} evals (\textbf{80\%} faster).
+    \item Architected \textbf{Transcript-to-PDD} to convert meeting videos and transcripts into \textbf{Process Design Documents (PDDs)}.
+    \item Applied \textbf{LangGraph HITL} checkpointing, \textbf{context compaction}, and \textbf{OCR/VLM} mapping (PDDs \textbf{under 5 min}, \textbf{95\%+} faster).
+    \item Scaled \textbf{FastAPI}, \textbf{Redis Streams} consumer groups on \textbf{AWS/GCP}, and \textbf{SSE} live streaming to responsive \textbf{React} UIs.
+    \item Optimized \textbf{Python} backend services and \textbf{PostgreSQL} composite \textbf{B-Tree indexes}, boosting peak API throughput \textbf{25\%}.
 \end{itemize}
 
-\subsection{Saral Group, \normalfont\small Full-Stack Developer Intern (Jan 2024 - Jun 2024)}
-\begin{itemize}
-    \item Built responsive \textbf{React} collaboration UIs with \textbf{WebSockets} for real-time messaging, live state sync, and optimistic updates.
-    \item Developed \textbf{Node.js} REST APIs with \textbf{JWT} HTTP-only cookie sessions, token refresh flows, and \textbf{Google OAuth 2.0} authentication.
-\end{itemize}
+% --- EDUCATION ---
+\section{EDUCATION}
+
+\subsection{{\normalfont\small\textbf{Bachelor of Engineering in Computer Engineering}, Sinhgad College of Engineering, Pune (SPPU), CGPA: 8.18/10\hfill 2021 - 2024}}
 
 % --- ACHIEVEMENTS ---
 \section{ACHIEVEMENTS}
@@ -119,28 +126,30 @@
 \section{PROJECTS}
 
 \subsection{\href{https://customer360-theta.vercel.app/}{\underLine{Customer 360}} \normalfont\small (2026) - LangGraph, MCP, Google ADK, Hybrid RAG, Snowflake Cortex, FAISS, Docker, PostgreSQL}
+\noindent{\small Enterprise multi-agent AI copilot unifying customer/policy data and interaction logs for proactive recommendations.}\par\vspace{1pt}
 \begin{itemize}
-    \item Architected a production-ready \textbf{multi-agent AI copilot} on \textbf{Snowpark Container Services} unifying \textbf{PostgreSQL} policy data and Snowflake logs via \textbf{hybrid RAG} (Arctic Embed, \textbf{FAISS}), \textbf{ReAct} tools, and read-only \textbf{Text-to-SQL}.
-    \item Engineered \textbf{multi-tier agent memory} (LangGraph state, Redis sliding-window, episodic) and an \textbf{LLM Gateway} with \textbf{multi-provider fallback cascades} (Gemini, Groq Llama, Cortex) and exhaustion handling, cutting costs \textbf{35\%} via \textbf{semantic caching}.
-    \item Built an autonomous \textbf{Next Best Action} engine via \textbf{MCP}, \textbf{Google ADK}, and \textbf{Pydantic} schemas with \textbf{zero-trust RBAC} tenant isolation, validating \textbf{92\%+ faithfulness} in \textbf{LangSmith} golden-dataset regression evals (\textbf{LLM-as-a-Judge}).
+    \item Architected a \textbf{multi-agent AI copilot} on \textbf{Snowpark Container Services} unifying \textbf{PostgreSQL} policy data and Snowflake.
+    \item Implemented \textbf{hybrid RAG} (Arctic Embed, \textbf{FAISS}), \textbf{ReAct} tools, and read-only \textbf{Text-to-SQL} for grounded recall.
+    \item Engineered \textbf{multi-tier agent memory} (LangGraph state, Redis sliding-window, and episodic memory) for context continuity.
+    \item Built an \textbf{LLM Gateway} with \textbf{multi-provider fallbacks} (Gemini, Groq Llama, Cortex) and \textbf{semantic caching} (\textbf{-35\%} cost).
+    \item Developed a \textbf{Next Best Action} engine (\textbf{MCP}, \textbf{Google ADK}, \textbf{Pydantic}, \textbf{zero-trust RBAC}); \textbf{92\%+} \textbf{LangSmith} evals.
 \end{itemize}
 
 \subsection{\href{https://github.com/DhirajKarangale/Mira}{\underLine{MIRA}} \normalfont\small (2026) - LangGraph, Local-First RAG, Qdrant, VLMs, Faster-Whisper, React, TypeScript, FastAPI}
+\noindent{\small Privacy-first personal AI assistant turning desktop activity into a local searchable knowledge base with voice chat.}\par\vspace{1pt}
 \begin{itemize}
-    \item Architected a \textbf{privacy-first AI assistant} in \textbf{FastAPI} and \textbf{React} using cyclic \textbf{LangGraph} state machines and \textbf{local-first hybrid RAG} (dense search, \textbf{cross-encoder reranking}, temporal search) for proactive daily workflows.
-    \item Engineered an event-driven multimodal pipeline (\textbf{Redis Streams}, perceptual-hash deduplication, \textbf{layout-aware OCR}, \textbf{VLM} enrichment) indexing 1024-dim local \textbf{Qwen} embeddings into \textbf{Qdrant} with layered memory and \textbf{SQLCipher}.
-    \item Integrated on-device \textbf{Voice AI} (Faster-Whisper STT, local neural TTS) at \textbf{sub-850ms} latency with strict context minimization.
+    \item Architected a \textbf{privacy-first AI assistant} in \textbf{FastAPI}, \textbf{React}, and \textbf{TypeScript} with cyclic \textbf{LangGraph} state machines.
+    \item Implemented \textbf{local-first hybrid RAG} (dense search, \textbf{cross-encoder reranking}, temporal search) for daily workflows.
+    \item Engineered \textbf{Redis Streams} multimodal ingestion with perceptual-hash dedup, \textbf{layout-aware OCR}, and \textbf{VLM} enrichment.
+    \item Indexed 1024-dim local \textbf{Qwen} embeddings in \textbf{Qdrant} with layered memory, \textbf{SQLCipher}, and \textbf{sub-850ms} \textbf{Voice AI} (STT/TTS).
 \end{itemize}
 
 \subsection{\href{https://satyamark.vercel.app/}{\underLine{SatyaMark}} \normalfont\small (2025) - Claude Agent SDK, LangGraph, Multimodal RAG, Redis Streams, WebSockets, React, Node.js}
+\noindent{\small Open-source multimodal trust platform delivering real-time, evidence-backed verification for text claims and images.}\par\vspace{1pt}
 \begin{itemize}
-    \item Built an open-source, production-grade \textbf{multimodal verification platform} via \textbf{Claude Agent SDK}, \textbf{LangGraph}, and live web search for \textbf{Map-Reduce} fact-checking across 5+ sources (\textbf{90\%+ faithfulness}, calibrated confidence) and AI image forensics.
-    \item Engineered fault-tolerant \textbf{Redis Streams} worker pools with \textbf{exponential backoff}, \textbf{dead-letter queues (DLQ)}, API failover, and \textbf{WebSocket} streaming; published \href{https://www.npmjs.com/package/satyamark-react}{\textbf{\underLine{satyamark-react}}} on npm (\textbf{4K+ downloads}).
+    \item Built \textbf{Map-Reduce} fact-checking via \textbf{Claude Agent SDK}, \textbf{LangGraph}, and web search (\textbf{90\%+} faithfulness, 5+ sources).
+    \item Added calibrated confidence scoring and AI image forensics across multimodal text and image verification workflows.
+    \item Engineered \textbf{Redis Streams} workers (backoff, \textbf{DLQ}, failover, \textbf{WebSockets}); published \href{https://www.npmjs.com/package/satyamark-react}{\textbf{\underLine{satyamark-react}}} (\textbf{4K+ downloads}).
 \end{itemize}
-
-% --- EDUCATION ---
-\section{EDUCATION}
-
-\subsection{Sinhgad College of Engineering, Pune (SPPU), \normalfont\small B.E. Computer Engineering, CGPA: 8.18/10 (2021 - 2024)}
 
 \end{document}
