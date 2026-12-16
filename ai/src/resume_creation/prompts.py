@@ -273,13 +273,13 @@ SLOT-FILLING INSTRUCTIONS (ALL OTHER LAYOUT/PREAMBLE/CONTACT/EDUCATION/URLS ARE 
 1. `headline` (Role): Mirror the target JD role title and core specialization cleanly, ASCII '-' only, max 58 chars, concise. (Renderer syncs `pdftitle` automatically.)
 2. `skills`: EXACT same row count ({len(template_payload.get("skills", []))}). Copy each row's exact `label` verbatim. Front-load and directly incorporate ALL JD mandatory, preferred, and secondary skills, languages, frameworks, cloud/infra tools, databases, and methodologies in the appropriate rows using exact JD spelling. NO trailing period. Keep balanced lengths (125-300 chars for 5 rows; up to 375 chars if 4 rows).
 3. `experience`: EXACT same company count and bullet count per company.
-   - `summary`: 1 line, MUST start with `Summary: `, max 145 visible chars, end with `.`. Mirror the target JD role, domain, and primary stack.
+   - `summary`: 1 line, MUST start with `Summary: `, max 145 visible chars INCLUDING `Summary: ` (so keep description <= 136 chars), end with `.`. Mirror the target JD role, domain, and primary stack.
    - `bullets`: Rewrite bullets to directly incorporate JD responsibilities, domain context, workflows, and exact JD technologies/tools. Keep 1 visual line each (`103-120` visible chars), distinct strong opening verbs, Action -> Tech -> Metric/Impact, end with `.`, selectively wrap key JD tech/metrics in `**bold**`.
 4. `achievements_order`: Permutation of `[0..{max(0, ach_count - 1)}]` prioritizing the most role-relevant existing achievements (do NOT rewrite achievement text or drop links).
 5. `projects`: EXACT same count ({len(proj_slots)}) and bullet count per slot: {slot_bullet_counts}.
    - Choose and order {len(proj_slots)} DISTINCT projects from PROJECT_CATALOG (most relevant first) using each project's exact `title` (preserves verified URLs and inline links).
    - `tech_stack`: Replace generic catalog tech with the target JD's exact stack/frameworks/tools (do NOT copy `default_tech_stack` verbatim when JD technologies differ), 1 line, max 86 chars, and visible header `<title> (<year>) - <tech_stack>` max 105 chars.
-   - `summary`: Reframe directly for the target JD domain, users, and problem space; 1 line, MUST start with `Summary: `, max 145 visible chars, end with `.`.
+   - `summary`: Reframe directly for the target JD domain, users, and problem space; 1 line, MUST start with `Summary: `, max 145 visible chars INCLUDING `Summary: ` (keep description <= 136 chars), end with `.`.
    - `bullets`: Rewrite bullets (do NOT copy catalog highlights verbatim) to demonstrate hands-on production depth with target JD frameworks, tools, architecture patterns, domain workflows, and measurable outcomes; 1 visual line each (`103-120` visible chars), distinct opening verbs per project, end with `.`, preserve any inline package/link names from `inline_links` so hyperlinks remain intact.
 
 CRITICAL CHARACTER SAFETY RULES (FOR JSON CONTENT):

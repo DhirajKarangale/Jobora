@@ -145,8 +145,9 @@ def markdown_inline_to_latex(
     cleaned = cleaned.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
     cleaned = cleaned.replace("\u2019", "'").replace("\u2018", "'")
     cleaned = cleaned.replace("\u201c", '"').replace("\u201d", '"')
-    cleaned = cleaned.replace("\u2013", "-").replace("\u2014", "-")
-    cleaned = cleaned.replace("\u00a0", " ")
+    for dash_ch in ("\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212"):
+        cleaned = cleaned.replace(dash_ch, "-")
+    cleaned = cleaned.replace("\u2044", "/").replace("\u00a0", " ")
     cleaned = re.sub(r"[\U00010000-\U0010ffff]", "", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
 
@@ -411,7 +412,8 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
 
 def _normalize_summary_latex(raw_summary: str) -> str:
     """Normalize a summary line with mandatory 'Summary: ' prefix and trailing period."""
-    clean_body = re.sub(r"^summary:\s*", "", (raw_summary or "").strip(), flags=re.IGNORECASE).strip()
+    clean = re.sub(r"\*\*", "", (raw_summary or "").strip()).strip()
+    clean_body = re.sub(r"^summary:\s*", "", clean, flags=re.IGNORECASE).strip()
     if not clean_body:
         return ""
     prefixed = f"Summary: {clean_body}"
@@ -513,9 +515,7 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
     for orig_proj, new_proj in zip(template.projects, content.projects):
         header_prefix = str(new_proj.get("header_prefix") or orig_proj.header_prefix).strip()
         new_tech = str(new_proj.get("tech_stack") or orig_proj.tech_stack).strip()
-        new_summary = str(
-            new_proj.get("summary") if new_proj.get("summary") is not None else orig_proj.summary
-        ).strip()
+        new_summary = str(new_proj.get("summary") or orig_proj.summary or "").strip()
         new_bullets = list(new_proj.get("bullets") or [])
         inline_links = (
             dict(new_proj["inline_links"])

@@ -584,6 +584,9 @@ def validate_pdf_against_rules(
                 f"Extracted PDF section order mismatch: expected {list(REQUIRED_SECTION_ORDER)}, got {found_order}."
             )
 
+    if "Summary: Summary:" in stripped:
+        issues.append("Extracted PDF text contains duplicate 'Summary: Summary:' prefix.")
+
     summary_count = stripped.count("Summary:")
     if summary_count == 0:
         issues.append("Extracted PDF text is missing mandatory 'Summary:' prefixes in WORK EXPERIENCE and PROJECTS.")
@@ -591,6 +594,17 @@ def validate_pdf_against_rules(
         issues.append(
             f"Extracted PDF text has only {summary_count}/4 mandatory 'Summary:' prefixes (1 WORK EXPERIENCE + 3 PROJECTS)."
         )
+    elif len(positions) == len(REQUIRED_SECTION_ORDER):
+        pos_map = dict(positions)
+        if [p[1] for p in positions] == sorted(p[1] for p in positions):
+            exp_pdf = stripped[pos_map["WORK EXPERIENCE"] : pos_map["EDUCATION"]]
+            proj_pdf = stripped[pos_map["PROJECTS"] :]
+            if exp_pdf.count("Summary:") < 1:
+                issues.append("Extracted PDF text WORK EXPERIENCE section is missing mandatory 'Summary:' prefix.")
+            if proj_pdf.count("Summary:") != 3:
+                issues.append(
+                    f"Extracted PDF text PROJECTS section must contain 3 'Summary:' prefixes, found {proj_pdf.count('Summary:')}."
+                )
 
     if reference_latex:
         ref_email = re.search(r"mailto:([^}\s]+)", reference_latex)

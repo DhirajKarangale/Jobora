@@ -362,7 +362,7 @@ def _coerce_slots_strictly(
                 for lk, lv in cat_match.inline_links.items():
                     target_inline_links.setdefault(lk, lv)
             default_tech = orig_proj.tech_stack
-            default_summary = orig_proj.summary
+            default_summary = _format_summary_with_prefix(orig_proj.summary, 145)
             fallback_bullets = list(orig_proj.bullets)
             used_titles.add(selected_title.lower())
         else:
