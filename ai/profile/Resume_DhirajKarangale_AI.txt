@@ -93,7 +93,7 @@
     \item Orchestrated \textbf{DB Wiki}'s \textbf{LangGraph} agents (Navigator discovery, \textbf{ReAct} Planner, \textbf{CTE SQL} Writer, Validator) with a \textbf{BM25/TF-IDF semantic cache}, \textbf{prompt caching}, and token headroom, cutting latency \textbf{40\%} and token costs \textbf{50\%}.
     \item Enforced \textbf{RBAC (Role-Based Access Control)} guardrails, \textbf{prompt-injection defense}, and deterministic-to-semantic \textbf{post-LLM SQL validation} (syntax, cross-schema checks, \textbf{hallucination detection}) with auto-retry loops in \textbf{DB Wiki}.
     \item Developed \textbf{Universal Document Extraction (UDE)}, a schema-driven \textbf{IDP} platform on \textbf{GCP (Cloud Run)} turning PDFs, images, Excel, and CSV into structured outputs via \textbf{layout-aware OCR} and \textbf{LLM-as-a-Judge} evals (\textbf{80\%} faster; \textbf{Google Buildathon Winner}).
-    \item Engineered \textbf{Transcript-to-PDD}, converting meeting videos and transcripts into \textbf{Process Design Documents (PDDs)} via \textbf{LangGraph HITL} checkpointing, \textbf{context compaction}, and \textbf{OCR/VLM} mapping, cutting turnaround to \textbf{\textless 5 min} (\textbf{95\%+} reduction).
+    \item Engineered \textbf{Transcript-to-PDD}, converting meeting videos and transcripts into \textbf{Process Design Documents (PDDs)} via \textbf{LangGraph HITL} checkpointing, \textbf{context compaction}, and \textbf{OCR/VLM} mapping, cutting turnaround to \textbf{under 5 min} (\textbf{95\%+} reduction).
     \item Scaled \textbf{Python (FastAPI)} and \textbf{Redis Streams} consumer-group pipelines on \textbf{AWS} and \textbf{GCP} with \textbf{SSE} live token streaming to \textbf{React} UIs; tuned \textbf{PostgreSQL} composite \textbf{B-Tree indexes}, boosting API throughput by \textbf{25\%}.
 \end{itemize}
 
@@ -127,7 +127,7 @@
 \begin{itemize}
     \item Architected a \textbf{privacy-first AI assistant} in \textbf{FastAPI} and \textbf{React} using cyclic \textbf{LangGraph} state machines and \textbf{local-first hybrid RAG} (dense search, \textbf{cross-encoder reranking}, temporal search) for proactive daily workflows.
     \item Engineered an event-driven multimodal pipeline (\textbf{Redis Streams}, perceptual-hash deduplication, \textbf{layout-aware OCR}, \textbf{VLM} enrichment) indexing 1024-dim local \textbf{Qwen} embeddings into \textbf{Qdrant} with layered memory and \textbf{SQLCipher}.
-    \item Integrated on-device \textbf{Voice AI} (Faster-Whisper STT, local neural TTS) at \textbf{\textless 850ms} latency with strict context minimization.
+    \item Integrated on-device \textbf{Voice AI} (Faster-Whisper STT, local neural TTS) at \textbf{sub-850ms} latency with strict context minimization.
 \end{itemize}
 
 \subsection{\href{https://satyamark.vercel.app/}{\underLine{SatyaMark}} \normalfont\small (2025) - Claude Agent SDK, LangGraph, Multimodal RAG, Redis Streams, WebSockets, React, Node.js}

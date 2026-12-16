@@ -94,7 +94,7 @@
     \item Optimized slow \textbf{PostgreSQL} and MySQL queries using EXPLAIN ANALYZE, composite \textbf{B-Tree indexes}, and tuned \textbf{HikariCP} connection pooling in Spring Boot services, boosting peak API throughput by \textbf{25\%}.
     \item Architected \textbf{DB Wiki}, enabling teams to search and query \textbf{2,500+ undocumented SQL and NoSQL tables} in plain English; introspected PostgreSQL system catalogs (keys, constraints, FKs) with MD5 schema-drift tracking.
     \item Hardened DB Wiki's plain-English-to-SQL backend with BM25/TF-IDF query caching, schema qualification, \textbf{Role-Based Access Control (RBAC)}, and prompt-injection defense, cutting latency \textbf{40\%} and LLM token costs \textbf{50\%}.
-    \item Scaled \textbf{Transcript-to-PDD} (meetings to Process Design Documents) with async \textbf{Redis Streams} worker pools, MSSQL state persistence, and AWS S3, streaming live updates via SSE to React (\textbf{\textless 5 min} turnaround, \textbf{95\%+} faster).
+    \item Scaled \textbf{Transcript-to-PDD} (meetings to Process Design Documents) with async \textbf{Redis Streams} worker pools, MSSQL state persistence, and AWS S3, streaming live updates via SSE to React (\textbf{under 5 min} turnaround, \textbf{95\%+} faster).
     \item Delivered a reusable React export engine converting live DOM dashboards into multi-page PDFs and editable PPTX decks (\mbox{no screenshots}), adopted across \textbf{7+ projects by 3 teams}.
 \end{itemize}
 
