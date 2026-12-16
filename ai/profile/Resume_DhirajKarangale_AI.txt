@@ -126,7 +126,7 @@
 \section{PROJECTS}
 
 \subsection{\href{https://customer360-theta.vercel.app/}{\underLine{Customer 360}} \normalfont\small (2026) - LangGraph, MCP, Google ADK, Hybrid RAG, Snowflake Cortex, FAISS, Docker, PostgreSQL}
-\noindent{\small Enterprise multi-agent AI copilot unifying customer/policy data and interaction logs for proactive recommendations.}\par\vspace{1pt}
+\noindent{\small Summary: Enterprise multi-agent AI copilot unifying customer/policy data and interaction logs for proactive recommendations.}\par\vspace{1pt}
 \begin{itemize}
     \item Architected a \textbf{multi-agent AI copilot} on \textbf{Snowpark Container Services} unifying \textbf{PostgreSQL} policy data and Snowflake.
     \item Implemented \textbf{hybrid RAG} (Arctic Embed, \textbf{FAISS}), \textbf{ReAct} tools, and read-only \textbf{Text-to-SQL} for grounded recall.
@@ -136,7 +136,7 @@
 \end{itemize}
 
 \subsection{\href{https://github.com/DhirajKarangale/Mira}{\underLine{MIRA}} \normalfont\small (2026) - LangGraph, Local-First RAG, Qdrant, VLMs, Faster-Whisper, React, TypeScript, FastAPI}
-\noindent{\small Privacy-first personal AI assistant turning desktop activity into a local searchable knowledge base with voice chat.}\par\vspace{1pt}
+\noindent{\small Summary: Privacy-first personal AI assistant turning desktop activity into a local searchable knowledge base with voice chat.}\par\vspace{1pt}
 \begin{itemize}
     \item Architected a \textbf{privacy-first AI assistant} in \textbf{FastAPI}, \textbf{React}, and \textbf{TypeScript} with cyclic \textbf{LangGraph} state machines.
     \item Implemented \textbf{local-first hybrid RAG} (dense search, \textbf{cross-encoder reranking}, temporal search) for daily workflows.
@@ -145,7 +145,7 @@
 \end{itemize}
 
 \subsection{\href{https://satyamark.vercel.app/}{\underLine{SatyaMark}} \normalfont\small (2025) - Claude Agent SDK, LangGraph, Multimodal RAG, Redis Streams, WebSockets, React, Node.js}
-\noindent{\small Open-source multimodal trust platform delivering real-time, evidence-backed verification for text claims and images.}\par\vspace{1pt}
+\noindent{\small Summary: Open-source multimodal trust platform delivering real-time, evidence-backed verification for text claims and images.}\par\vspace{1pt}
 \begin{itemize}
     \item Built \textbf{Map-Reduce} fact-checking via \textbf{Claude Agent SDK}, \textbf{LangGraph}, and web search (\textbf{90\%+} faithfulness, 5+ sources).
     \item Added calibrated confidence scoring and AI image forensics across multimodal text and image verification workflows.

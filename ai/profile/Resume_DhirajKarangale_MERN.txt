@@ -127,7 +127,7 @@
 \section{PROJECTS}
 
 \subsection{\href{https://github.com/DhirajKarangale/Jobora}{\underLine{Jobora}} \normalfont\small (2026) - React, TypeScript, Node.js, Express.js, SQL, Redis, Puppeteer, LLMs}
-\noindent{\small Automates job hunting end-to-end: discovers roles across platforms, matches them to user profiles, and auto-applies.}\par\vspace{1pt}
+\noindent{\small Summary: Automates job hunting end-to-end: discovers roles across platforms, matches them to user profiles, and auto-applies.}\par\vspace{1pt}
 \begin{itemize}
     \item Built an interactive \textbf{React/TypeScript} dashboard for profile setup, eligibility scoring, tracking, and market analytics.
     \item Created reusable components, multi-filter search, and responsive layouts across the full application lifecycle.
@@ -136,7 +136,7 @@
 \end{itemize}
 
 \subsection{\href{https://satyamark.vercel.app/}{\underLine{SatyaMark}} \normalfont\small (2025) - React, Node.js, SQL, Redis Streams, WebSockets, LLMs}
-\noindent{\small Verifies text claims and AI-generated images in real time using live web evidence, reasoning, and confidence scores.}\par\vspace{1pt}
+\noindent{\small Summary: Verifies text claims and AI-generated images in real time using live web evidence, reasoning, and confidence scores.}\par\vspace{1pt}
 \begin{itemize}
     \item Published \href{https://www.npmjs.com/package/satyamark-react}{\textbf{\underLine{satyamark-react}}} (\textbf{4K+ npm downloads}), a lightweight, embeddable \textbf{React} SDK for live verification badges.
     \item Streamed cited web evidence, reasoning traces, and confidence scores over \textbf{WebSockets} with smooth real-time updates.
@@ -145,7 +145,7 @@
 \end{itemize}
 
 \subsection{\href{https://fuse-phi.vercel.app/}{\underLine{FUSE}} \normalfont\small (2025) - React, TypeScript, Redux Toolkit, Node.js, Express.js, SQL, WebSockets, Cloudinary}
-\noindent{\small Connects users through interest-based community feeds, engagement-ranked trending posts, and real-time media chat.}\par\vspace{1pt}
+\noindent{\small Summary: Connects users through interest-based community feeds, engagement-ranked trending posts, and real-time media chat.}\par\vspace{1pt}
 \begin{itemize}
     \item Created a mobile-first \textbf{React/TypeScript} SPA with \textbf{Redux Toolkit} for predictable state and customizable feeds.
     \item Integrated \textbf{Cloudinary} CDN image previews, Tailwind CSS, and smooth \textbf{Framer Motion} transitions across screens.

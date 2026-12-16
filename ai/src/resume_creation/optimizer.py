@@ -168,6 +168,38 @@ def _shorten_summary_to_limit(text: str, max_len: int = 145) -> str:
     return (trimmed + ".") if trimmed else clean[: max_len - 1] + "."
 
 
+def _format_summary_with_prefix(raw_text: str, max_len: int = 145) -> str:
+    """Format a summary string with mandatory 'Summary: ' prefix within max_len chars."""
+    clean = re.sub(r"\*\*", "", str(raw_text or "")).strip()
+    clean = re.sub(r"^summary:\s*", "", clean, flags=re.IGNORECASE).strip()
+    if not clean:
+        return ""
+    return _shorten_summary_to_limit(f"Summary: {clean}", max_len)
+
+
+def _coerce_prefixed_summary(
+    raw_summary: Any,
+    default_summary: str,
+    label: str,
+    *,
+    shrink_mode: bool = False,
+) -> str:
+    """Coerce an LLM summary slot with mandatory 'Summary: ' prefix, period, and length guard."""
+    raw_clean = re.sub(r"\*\*", "", str(raw_summary or "")).strip()
+    body = re.sub(r"^summary:\s*", "", raw_clean, flags=re.IGNORECASE).strip()
+    if not body:
+        return default_summary
+    cand_clean = _ensure_trailing_period(f"Summary: {body}")
+    max_len = len(default_summary) if shrink_mode and default_summary else 145
+    if len(cand_clean) > 145 or (shrink_mode and default_summary and len(cand_clean) > len(default_summary)):
+        logger.warning(
+            "Reverted out-of-range %s summary (len=%d, max=%d).",
+            label, len(cand_clean), max_len,
+        )
+        return default_summary
+    return cand_clean
+
+
 def _fit_catalog_highlights(highlights: List[str], count: int) -> List[str]:
     """Select `count` highlights preserving relative order; prefer concise <= 120-char bullets."""
     if count <= 0 or not highlights:
@@ -213,7 +245,7 @@ def _coerce_slots_strictly(
     - WORK EXPERIENCE Summary: prefix (<= 145 chars, ends with '.') & bullets (<= 120 chars, end with '.').
     - ACHIEVEMENTS optional permutation-only reordering (preserves verbatim text & URLs).
     - PROJECTS: 3 distinct catalog projects, stack <= 86 chars, visible header <= 105 chars,
-      1-line summary (no 'Summary:', <= 145 chars, ends with '.'), bullets (<= 120 chars, end with '.').
+      1-line summary (Summary: prefix, <= 145 chars, ends with '.'), bullets (<= 120 chars, end with '.').
     """
     catalog = get_project_catalog()
 
@@ -263,18 +295,13 @@ def _coerce_slots_strictly(
     for e_idx, orig_exp in enumerate(template.experiences):
         cand_exp = llm_exps[e_idx] if e_idx < len(llm_exps) and isinstance(llm_exps[e_idx], dict) else {}
 
-        raw_sum = re.sub(r"\*\*", "", str(cand_exp.get("summary") or "")).strip()
-        if raw_sum:
-            sum_body = re.sub(r"^summary:\s*", "", raw_sum, flags=re.IGNORECASE).strip()
-            sum_clean = _ensure_trailing_period(f"Summary: {sum_body}") if sum_body else orig_exp.summary
-            if len(sum_clean) > 145 or (shrink_mode and len(sum_clean) > len(orig_exp.summary)):
-                logger.warning(
-                    "Reverted out-of-range %s summary (len=%d, max=%d).",
-                    orig_exp.company_hint, len(sum_clean), len(orig_exp.summary) if shrink_mode else 145,
-                )
-                sum_clean = orig_exp.summary
-        else:
-            sum_clean = orig_exp.summary
+        default_exp_summary = _format_summary_with_prefix(orig_exp.summary, 145)
+        sum_clean = _coerce_prefixed_summary(
+            cand_exp.get("summary"),
+            default_exp_summary,
+            orig_exp.company_hint,
+            shrink_mode=shrink_mode,
+        )
         exp_summaries_out.append(sum_clean)
 
         cand_bullets = cand_exp.get("bullets") if isinstance(cand_exp.get("bullets"), list) else []
@@ -352,10 +379,9 @@ def _coerce_slots_strictly(
                 else:
                     target_inline_links = {}
                 default_tech = orig_proj.tech_stack if not is_swapped else catalog_proj.default_tech_stack
-                default_summary = (
-                    orig_proj.summary
-                    if not is_swapped
-                    else _shorten_summary_to_limit(catalog_proj.summary, 145)
+                default_summary = _format_summary_with_prefix(
+                    orig_proj.summary if not is_swapped else catalog_proj.summary,
+                    145,
                 )
                 fallback_bullets = (
                     list(orig_proj.bullets)
@@ -383,7 +409,7 @@ def _coerce_slots_strictly(
                         for lk, lv in cat_fb.inline_links.items():
                             target_inline_links.setdefault(lk, lv)
                     default_tech = fallback_orig.tech_stack
-                    default_summary = fallback_orig.summary
+                    default_summary = _format_summary_with_prefix(fallback_orig.summary, 145)
                     raw_fb_bullets = list(fallback_orig.bullets)
                     fallback_bullets = _fit_catalog_highlights(raw_fb_bullets, len(orig_proj.bullets))
                 else:
@@ -398,7 +424,7 @@ def _coerce_slots_strictly(
                     target_header_prefix = cat_fb.header_prefix
                     target_inline_links = dict(cat_fb.inline_links)
                     default_tech = cat_fb.default_tech_stack
-                    default_summary = _shorten_summary_to_limit(cat_fb.summary, 145)
+                    default_summary = _format_summary_with_prefix(cat_fb.summary, 145)
                     fallback_bullets = _fit_catalog_highlights(cat_fb.highlights, len(orig_proj.bullets))
 
             used_titles.add(selected_title.lower())
@@ -420,20 +446,14 @@ def _coerce_slots_strictly(
             tech_clean = _shorten_tech_stack(default_tech, tech_max_len)
 
         if use_cand_content:
-            raw_psum = re.sub(r"\*\*", "", str(cand_proj.get("summary") or "")).strip()
-            raw_psum = re.sub(r"^summary:\s*", "", raw_psum, flags=re.IGNORECASE).strip()
-            if raw_psum:
-                psum_clean = _ensure_trailing_period(raw_psum)
-                if len(psum_clean) > 145 or (shrink_mode and len(psum_clean) > len(default_summary)):
-                    logger.warning(
-                        "Reverted out-of-range %s project summary (len=%d, max=%d).",
-                        selected_title, len(psum_clean), len(default_summary) if shrink_mode else 145,
-                    )
-                    psum_clean = _shorten_summary_to_limit(default_summary, 145)
-            else:
-                psum_clean = _shorten_summary_to_limit(default_summary, 145)
+            psum_clean = _coerce_prefixed_summary(
+                cand_proj.get("summary"),
+                default_summary,
+                f"{selected_title} project",
+                shrink_mode=shrink_mode,
+            )
         else:
-            psum_clean = _shorten_summary_to_limit(default_summary, 145)
+            psum_clean = default_summary
 
         cand_bullets = (
             cand_proj.get("bullets")

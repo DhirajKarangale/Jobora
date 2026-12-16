@@ -279,7 +279,7 @@ SLOT-FILLING INSTRUCTIONS (ALL OTHER LAYOUT/PREAMBLE/CONTACT/EDUCATION/URLS ARE 
 5. `projects`: EXACT same count ({len(proj_slots)}) and bullet count per slot: {slot_bullet_counts}.
    - Choose and order {len(proj_slots)} DISTINCT projects from PROJECT_CATALOG (most relevant first) using each project's exact `title` (preserves verified URLs and inline links).
    - `tech_stack`: Replace generic catalog tech with the target JD's exact stack/frameworks/tools (do NOT copy `default_tech_stack` verbatim when JD technologies differ), 1 line, max 86 chars, and visible header `<title> (<year>) - <tech_stack>` max 105 chars.
-   - `summary`: Reframe directly for the target JD domain, users, and problem space; 1 line, NO `Summary:` prefix, max 145 visible chars, end with `.`.
+   - `summary`: Reframe directly for the target JD domain, users, and problem space; 1 line, MUST start with `Summary: `, max 145 visible chars, end with `.`.
    - `bullets`: Rewrite bullets (do NOT copy catalog highlights verbatim) to demonstrate hands-on production depth with target JD frameworks, tools, architecture patterns, domain workflows, and measurable outcomes; 1 visual line each (`103-120` visible chars), distinct opening verbs per project, end with `.`, preserve any inline package/link names from `inline_links` so hyperlinks remain intact.
 
 CRITICAL CHARACTER SAFETY RULES (FOR JSON CONTENT):
@@ -315,7 +315,7 @@ Return ONLY a valid JSON object (no markdown fences, no commentary, no double qu
   ],
   "achievements_order": [0, 1, 2, 3, 4],
   "projects": [
-    {{"title": "", "tech_stack": "", "summary": "", "bullets": [""]}}
+    {{"title": "", "tech_stack": "", "summary": "Summary: ...", "bullets": [""]}}
   ]
 }}
 """
@@ -335,7 +335,7 @@ MANDATORY RESUME CREATION RULES (COMPLETE, VERBATIM — FOLLOW EVERY RULE STRICT
 {full_rules}
 
 CONDENSING RULES (structured slot-filling mode):
-- Keep the EXACT same headline, exact skill category labels, exact skill row count (no trailing periods), exact companies, exact `Summary: ` prefix (max 145 chars, ends with `.`), exact project titles and order, exact project `tech_stack` (max 86 chars), and exact project `summary` (no `Summary:`, max 145 chars, ends with `.`).
+- Keep the EXACT same headline, exact skill category labels, exact skill row count (no trailing periods), exact companies, exact `Summary: ` prefix (max 145 chars, ends with `.`), exact project titles and order, exact project `tech_stack` (max 86 chars), and exact project `summary` with `Summary: ` prefix (max 145 chars, ends with `.`).
 - Keep bullets concise (1 line, max 120 visible chars, end with `.`), preserving ALL JD-aligned technical keywords, mandatory skills, inline package/link names, and metrics. Do NOT drop matched JD terms.
 - Do NOT output LaTeX commands or forbidden visible characters (`< > [ ] {{ }} " \\ ` | ^ _ * ? ! = ~ $ #`). Plain ASCII + `**bold**` only; write plain `&` and `%` (renderer escapes them for LaTeX).
 - Keep `achievements_order` as `[0..{max(0, ach_count - 1)}]`.
@@ -349,7 +349,7 @@ Return ONLY valid JSON with the exact keys:
   "skills": [{{"label": "", "value": ""}}],
   "experience": [{{"company": "", "summary": "Summary: ...", "bullets": [""]}}],
   "achievements_order": [0, 1, 2, 3, 4],
-  "projects": [{{"title": "", "tech_stack": "", "summary": "", "bullets": [""]}}]
+  "projects": [{{"title": "", "tech_stack": "", "summary": "Summary: ...", "bullets": [""]}}]
 }}
 """
 
@@ -374,7 +374,7 @@ REPAIR RULES:
 - Fix ONLY the exact lines/snippets needed to resolve every violation above and keep the resume compiling cleanly with LuaLaTeX to EXACTLY ONE PAGE.
 - Do NOT drop JD-aligned keywords/skills or alter employers, dates, education, or URLs; do NOT invent URLs.
 - Do NOT use forbidden characters (`< > [ ] {{ }} " \\ ` | ^ _ * ? ! = ~ $ #`) in visible text, and do NOT use forbidden macros (`\\textless`, `\\textgreater`, `\\textbar`, `\\textquotedbl`, `\\textbackslash`, `\\textasciitilde`, `\\textasciicircum`, `\\textunderscore`). Rephrase cleanly (e.g., `under 5 min`, `sub-850ms`, `over 95%`, ASCII `-`).
-- Keep `pdftitle` synchronized with the role headline using exact format `pdftitle={{Dhiraj Karangale - <exact headline> Resume}}`, keep `Summary: ` prefix on WORK EXPERIENCE summary, periods on all bullets/summaries, and NO trailing periods on SKILLS rows.
+- Keep `pdftitle` synchronized with the role headline using exact format `pdftitle={{Dhiraj Karangale - <exact headline> Resume}}`, keep `Summary: ` prefix on WORK EXPERIENCE and every PROJECTS summary, periods on all bullets/summaries, and NO trailing periods on SKILLS rows.
 - Return ONLY a valid JSON object (no markdown fences, no commentary) listing exact find/replace patches (JSON-escape backslashes properly as `\\\\`):
 {{
   "patches": [

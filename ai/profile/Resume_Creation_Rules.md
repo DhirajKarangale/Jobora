@@ -21,7 +21,7 @@ Tracks: `AI`, `Java`, `MERN`. Output: **strictly 1 page** (`letterpaper`, `10pt`
 - **`ACHIEVEMENTS`:** 5 single-line bullets (`<= 121` chars, end with `.`); keep existing `\href{...}{\textbf{\underLine{...}}}` links; may reorder for relevance.
 - **`PROJECTS`:** 3 distinct catalog projects (most relevant first). Per project:
   - `\subsection{\href{<URL>}{\underLine{<Name>}} \normalfont\small (<YYYY>) - <stack>}` (4-digit year, ASCII `-`, stack `<= 86` chars, visible header `<= 105` chars).
-  - `\noindent{\small <1-line>}\par\vspace{1pt}` (no bullet, no `Summary:`, `<= 145` chars, end with `.`).
+  - `\noindent{\small Summary: <1-line>}\par\vspace{1pt}` (no bullet, `Summary: ` mandatory, `<= 145` chars, end with `.`).
   - 3-5 bullets; preserve inline `\href` package/repo links.
 
 ## Character & LaTeX Safety

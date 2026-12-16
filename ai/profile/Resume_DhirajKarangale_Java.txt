@@ -127,7 +127,7 @@
 \section{PROJECTS}
 
 \subsection{\href{https://github.com/DhirajKarangale/ConsentManagement}{\underLine{Consent Management}} \normalfont\small (2025) - Java 17/21, Spring Boot, Spring Security, Spring Data JPA, PostgreSQL, React}
-\noindent{\small Data-privacy platform for India's DPDP Act, 2023, managing end-to-end consent requests, approvals, and revocations.}\par\vspace{1pt}
+\noindent{\small Summary: Data-privacy platform for India's DPDP Act, 2023, managing end-to-end consent requests, approvals, and revocations.}\par\vspace{1pt}
 \begin{itemize}
     \item Built a modular \textbf{Java} and \textbf{Spring Boot} backend using Controller-Service-Repository layering for clean separation.
     \item Enforced \textbf{Spring Security} session auth and 4-role \textbf{RBAC} (User, Company, Consent Manager, Data Protection Board).
@@ -136,7 +136,7 @@
 \end{itemize}
 
 \subsection{\href{https://satyamark.vercel.app/}{\underLine{SatyaMark}} \normalfont\small (2025) - PostgreSQL, Redis Streams, DLQ, WebSockets, Distributed Workers, React}
-\noindent{\small Async claim- and image-verification backend streaming evidence-backed AI fact-checks with fault-tolerant workers.}\par\vspace{1pt}
+\noindent{\small Summary: Async claim- and image-verification backend streaming evidence-backed AI fact-checks with fault-tolerant workers.}\par\vspace{1pt}
 \begin{itemize}
     \item Engineered \textbf{Redis Streams} worker pools backed by \textbf{PostgreSQL} with exponential backoff and \textbf{dead-letter queues}.
     \item Added abandoned-job recovery and third-party API failover to handle high-throughput verification jobs reliably.
@@ -144,7 +144,7 @@
 \end{itemize}
 
 \subsection{\href{https://github.com/DhirajKarangale/Jobora}{\underLine{Jobora}} \normalfont\small (2026) - PostgreSQL, B-Tree Indexing, Redis Queues, REST APIs, TypeScript, React}
-\noindent{\small Automated job-search backend that ingests listings, matches roles to profiles, and dispatches rate-limited applications.}\par\vspace{1pt}
+\noindent{\small Summary: Automated job-search backend that ingests listings, matches roles to profiles, and dispatches rate-limited applications.}\par\vspace{1pt}
 \begin{itemize}
     \item Designed ingestion pipelines, REST APIs, and normalized \textbf{PostgreSQL} schemas with composite \textbf{B-Tree indexes}.
     \item Integrated LLM-based job description parsing and eligibility scoring to match discovered roles to candidate profiles.

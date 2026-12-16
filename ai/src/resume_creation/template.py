@@ -409,6 +409,17 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
     )
 
 
+def _normalize_summary_latex(raw_summary: str) -> str:
+    """Normalize a summary line with mandatory 'Summary: ' prefix and trailing period."""
+    clean_body = re.sub(r"^summary:\s*", "", (raw_summary or "").strip(), flags=re.IGNORECASE).strip()
+    if not clean_body:
+        return ""
+    prefixed = f"Summary: {clean_body}"
+    if not prefixed.endswith("."):
+        prefixed += "."
+    return markdown_inline_to_latex(prefixed, allow_bold=False)
+
+
 def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots) -> str:
     """Render updated text slots strictly in Resume_Creation_Rules.md layout & section order."""
     if len(content.skills) != len(template.skills):
@@ -473,13 +484,9 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
             exp_lines.append(orig_exp.company_line)
         new_sum = (exp_summaries[e_idx] if e_idx < len(exp_summaries) else orig_exp.summary).strip()
         if orig_exp.summary or new_sum:
-            if new_sum and not new_sum.startswith("Summary: "):
-                clean_body = re.sub(r"^summary:\s*", "", new_sum, flags=re.IGNORECASE).strip()
-                new_sum = f"Summary: {clean_body}"
-            if new_sum and not new_sum.endswith("."):
-                new_sum += "."
-            sum_tex = markdown_inline_to_latex(new_sum, allow_bold=False)
-            exp_lines.append(f"{orig_exp.summary_prefix}{sum_tex}{orig_exp.summary_suffix}")
+            sum_tex = _normalize_summary_latex(new_sum)
+            if sum_tex:
+                exp_lines.append(f"{orig_exp.summary_prefix}{sum_tex}{orig_exp.summary_suffix}")
         exp_lines.append(r"\begin{itemize}")
         for b in new_bullets:
             exp_lines.append(f"    \\item {markdown_inline_to_latex(b, allow_bold=True)}")
@@ -501,7 +508,7 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
     else:
         achievements_part = template.achievements_block
 
-    # PROJECTS (3 distinct projects, exact header format, 1-line summary without 'Summary:', bullets)
+    # PROJECTS (3 distinct projects, exact header format, mandatory Summary: 1-line summary, bullets)
     proj_lines = [template.projects_header]
     for orig_proj, new_proj in zip(template.projects, content.projects):
         header_prefix = str(new_proj.get("header_prefix") or orig_proj.header_prefix).strip()
@@ -526,12 +533,9 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
         else:
             proj_lines.append(header_prefix + "}")
         if new_summary:
-            if new_summary.lower().startswith("summary:"):
-                new_summary = new_summary[len("summary:") :].strip()
-            if not new_summary.endswith("."):
-                new_summary += "."
-            psum_tex = markdown_inline_to_latex(new_summary, allow_bold=False)
-            proj_lines.append(f"{orig_proj.summary_prefix}{psum_tex}{orig_proj.summary_suffix}")
+            psum_tex = _normalize_summary_latex(new_summary)
+            if psum_tex:
+                proj_lines.append(f"{orig_proj.summary_prefix}{psum_tex}{orig_proj.summary_suffix}")
         proj_lines.append(r"\begin{itemize}")
         for b in new_bullets:
             proj_lines.append(

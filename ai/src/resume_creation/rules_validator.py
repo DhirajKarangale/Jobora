@@ -282,6 +282,19 @@ def _extract_list_items(block: str) -> List[str]:
     return [p.strip() for p in parts[1:] if p.strip()]
 
 
+def _validate_summary_text(sum_vis: str, label: str) -> List[str]:
+    """Validate mandatory 'Summary: ' prefix, trailing period, max length, and character rules."""
+    issues: List[str] = []
+    if not sum_vis.startswith("Summary: "):
+        issues.append(f"{label} must start with 'Summary: '.")
+    if not sum_vis.endswith("."):
+        issues.append(f"{label} must end with a period.")
+    if len(sum_vis) > 145:
+        issues.append(f"{label} exceeds 145 visible chars ({len(sum_vis)}).")
+    issues.extend(validate_visible_text(sum_vis, label))
+    return issues
+
+
 def validate_latex_against_rules(
     latex_source: str,
     reference_latex: str = "",
@@ -443,13 +456,7 @@ def validate_latex_against_rules(
         issues.append("WORK EXPERIENCE missing mandatory Summary line.")
     else:
         sum_vis = latex_fragment_to_visible_text(exp_sum_m.group(1))
-        if not sum_vis.startswith("Summary: "):
-            issues.append("WORK EXPERIENCE summary must start with 'Summary: '.")
-        if not sum_vis.endswith("."):
-            issues.append("WORK EXPERIENCE summary must end with a period.")
-        if len(sum_vis) > 145:
-            issues.append(f"WORK EXPERIENCE summary exceeds 145 visible chars ({len(sum_vis)}).")
-        issues.extend(validate_visible_text(sum_vis, "WORK EXPERIENCE summary"))
+        issues.extend(_validate_summary_text(sum_vis, "WORK EXPERIENCE summary"))
 
     exp_bullets = _extract_list_items(exp_blk)
     if len(exp_bullets) == 0 or len(exp_bullets) > 12:
@@ -514,13 +521,7 @@ def validate_latex_against_rules(
             issues.append(f"Project {p_idx + 1} missing 1-line summary (\\noindent{{\\small ...}}\\par\\vspace{{1pt}}).")
         else:
             psum_vis = latex_fragment_to_visible_text(psum_m.group(1))
-            if psum_vis.lower().startswith("summary:"):
-                issues.append(f"Project {p_idx + 1} summary must NOT start with 'Summary:'.")
-            if not psum_vis.endswith("."):
-                issues.append(f"Project {p_idx + 1} summary must end with a period.")
-            if len(psum_vis) > 145:
-                issues.append(f"Project {p_idx + 1} summary exceeds 145 visible chars ({len(psum_vis)}).")
-            issues.extend(validate_visible_text(psum_vis, f"Project {p_idx + 1} summary"))
+            issues.extend(_validate_summary_text(psum_vis, f"Project {p_idx + 1} summary"))
 
         p_bullets = _extract_list_items(p_body)
         if not (3 <= len(p_bullets) <= 5):
@@ -583,8 +584,13 @@ def validate_pdf_against_rules(
                 f"Extracted PDF section order mismatch: expected {list(REQUIRED_SECTION_ORDER)}, got {found_order}."
             )
 
-    if "Summary:" not in stripped:
-        issues.append("Extracted PDF text is missing mandatory 'Summary:' prefix in WORK EXPERIENCE.")
+    summary_count = stripped.count("Summary:")
+    if summary_count == 0:
+        issues.append("Extracted PDF text is missing mandatory 'Summary:' prefixes in WORK EXPERIENCE and PROJECTS.")
+    elif summary_count < 4:
+        issues.append(
+            f"Extracted PDF text has only {summary_count}/4 mandatory 'Summary:' prefixes (1 WORK EXPERIENCE + 3 PROJECTS)."
+        )
 
     if reference_latex:
         ref_email = re.search(r"mailto:([^}\s]+)", reference_latex)
