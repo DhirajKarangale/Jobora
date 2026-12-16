@@ -37,6 +37,13 @@ class ResumeMatchEvaluation:
     gaps: List[str] = field(default_factory=list)
     improvement_suggestions: List[str] = field(default_factory=list)
     summary: str = ""
+    partial_matches: List[str] = field(default_factory=list)
+    missing_mandatory: List[str] = field(default_factory=list)
+    critical_blockers: List[str] = field(default_factory=list)
+    dimension_scores: Dict[str, float] = field(default_factory=dict)
+    experience_fit: Dict[str, Any] = field(default_factory=dict)
+    raw_llm_score: Optional[float] = None
+    applied_caps: List[str] = field(default_factory=list)
 
     def meets_target(self) -> bool:
         return (

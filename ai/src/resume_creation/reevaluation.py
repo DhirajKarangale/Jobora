@@ -2,7 +2,7 @@ import logging
 from typing import Any, Dict, Tuple
 
 from resume_creation.latex_to_pdf import compile_latex_to_pdf
-from resume_creation.matching import evaluate_resume_match
+from resume_creation.matching import evaluate_resume_match, extract_resume_text_for_matching
 from resume_creation.models import (
     MAX_OPTIMIZATION_ATTEMPTS,
     ResumeCandidate,
@@ -13,7 +13,6 @@ from resume_creation.optimizer import (
     tighten_resume_latex_with_llm,
 )
 from utils.generic_llm import AllTokensExhaustedException
-from utils.latex_cleaner import _strip_latex
 
 logger = logging.getLogger(__name__)
 
@@ -58,16 +57,27 @@ def optimize_and_reevaluate(
         llm_tighten_fn=tighten_resume_latex_with_llm,
         allow_layout_override=False,
     )
+    final_baseline_latex = baseline_pdf.latex_source or baseline_latex
+    final_baseline_text = baseline_plain_text
+    final_baseline_eval = baseline_evaluation
+    if final_baseline_latex != baseline_latex:
+        final_baseline_text = extract_resume_text_for_matching(final_baseline_latex)
+        final_baseline_eval = evaluate_resume_match(
+            profile_name=profile_name,
+            resume_text=final_baseline_text,
+            job_info=job_info,
+        )
+
     best_candidate = ResumeCandidate(
         attempt=0,
         profile_name=profile_name,
-        latex_source=baseline_pdf.latex_source or baseline_latex,
-        plain_text=baseline_plain_text,
-        evaluation=baseline_evaluation,
+        latex_source=final_baseline_latex,
+        plain_text=final_baseline_text,
+        evaluation=final_baseline_eval,
         pdf_result=baseline_pdf,
     )
 
-    if baseline_evaluation.meets_target() and best_candidate.is_valid_one_page_pdf:
+    if final_baseline_eval.meets_target() and best_candidate.is_valid_one_page_pdf:
         logger.info("[ResumeCreation] Baseline already meets target (>95%% & VERY_HIGH, 1 page). Skipping optimization.")
         return best_candidate, 0
 
@@ -109,7 +119,7 @@ def optimize_and_reevaluate(
             allow_layout_override=False,
         )
         final_opt_latex = opt_pdf.latex_source or opt_latex
-        opt_plain_text = _strip_latex(final_opt_latex)
+        opt_plain_text = extract_resume_text_for_matching(final_opt_latex)
 
         if not opt_pdf.success:
             logger.warning(

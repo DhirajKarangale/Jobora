@@ -5,14 +5,68 @@ from resume_creation.models import ResumeMatchEvaluation
 from resume_creation.projects_catalog import build_project_catalog_prompt_payload
 
 
-def _build_full_job_payload(job_info: Dict[str, Any]) -> Dict[str, Any]:
-    """Build the complete, untrimmed job details payload sent to LLMs."""
-    structured = dict(job_info.get("structured_data") or {})
-    description_text = str(job_info.get("description_text") or "")
-    cleaned_description = str(job_info.get("cleaned_description") or "")
-    raw_description = str(job_info.get("raw_description") or "")
+def _build_full_job_payload(job_info: Dict[str, Any], *, include_eligibility_hints: bool = True) -> Dict[str, Any]:
+    """Build the complete, untrimmed job details payload sent to LLMs.
 
-    payload: Dict[str, Any] = {
+    For strict matching/scoring, pass include_eligibility_hints=False so prior
+    eligibility labels (fit_resume/match_tier/eligibility_reason) do not bias
+    the recruiter evaluation and duplicate raw/cleaned descriptions are omitted.
+    """
+    structured = dict(job_info.get("structured_data") or {})
+    description_text = str(job_info.get("description_text") or "").strip()
+    cleaned_description = str(job_info.get("cleaned_description") or "").strip()
+    raw_description = str(job_info.get("raw_description") or "").strip()
+
+    if not include_eligibility_hints:
+        # Remove upstream routing/eligibility verdicts that could anchor the scorer upward.
+        for biased_key in (
+            "fit_resume",
+            "secondary_resume",
+            "match_tier",
+            "role_category",
+            "role_priority",
+            "eligibility_reason",
+            "resume_profile",
+            "matched_role",
+            "resume_match_score",
+            "shortlisting_chances",
+            "resume_optimization_attempts",
+            "resume_best_attempt",
+            "resume_page_count",
+            "resume_match_summary",
+        ):
+            structured.pop(biased_key, None)
+
+        # Build a single complete job description without duplicating identical JSON/text copies.
+        full_jd = description_text or cleaned_description
+        if not full_jd and raw_description and not (raw_description.startswith("{") and raw_description.endswith("}")):
+            full_jd = raw_description
+
+        payload: Dict[str, Any] = {
+            "role": job_info.get("role", ""),
+            "company": job_info.get("company", ""),
+            "domain": job_info.get("domain", ""),
+            "experience": job_info.get("experience", ""),
+            "required_min_exp_years": job_info.get("required_min_exp_years"),
+            "required_max_exp_years": job_info.get("required_max_exp_years"),
+            "education": job_info.get("education", ""),
+            "location": job_info.get("location", ""),
+            "employment_type": job_info.get("employment_type", ""),
+            "required_core_skills": job_info.get("required_core_skills", []),
+            "preferred_skills": job_info.get("preferred_skills", []),
+            "secondary_skills": job_info.get("secondary_skills", []),
+            "responsibilities": job_info.get("responsibilities", []),
+            "extra": job_info.get("extra", []),
+            "job_description": full_jd,
+        }
+        # Preserve any additional unstructured keys from structured_data not already lifted above.
+        known_keys = set(payload.keys()) | {"core_skills", "role", "company", "salary"}
+        extra_structured = {k: v for k, v in structured.items() if k not in known_keys and v not in (None, "", [], {})}
+        if extra_structured:
+            payload["additional_job_fields"] = extra_structured
+        return payload
+
+    payload = {
         "id": job_info.get("id", ""),
         "role": job_info.get("role", ""),
         "company": job_info.get("company", ""),
@@ -54,58 +108,102 @@ def get_resume_matching_prompt(
     job_info: Dict[str, Any],
     keyword_telemetry: Dict[str, Any],
 ) -> str:
-    job_payload = _build_full_job_payload(job_info)
+    job_payload = _build_full_job_payload(job_info, include_eligibility_hints=False)
+    exp_fit = keyword_telemetry.get("experience_fit") or {}
+    compact_telemetry = {
+        "strict_required_exact_in_exp_or_projects": keyword_telemetry.get("required_matched_in_experience", []),
+        "strict_required_skills_list_only": keyword_telemetry.get("required_matched_skills_only", []),
+        "strict_required_partial_or_compound": keyword_telemetry.get("required_partial", []),
+        "strict_required_adjacent_only": keyword_telemetry.get("required_adjacent", []),
+        "strict_required_missing": keyword_telemetry.get("required_missing", []),
+        "strict_preferred_exact": keyword_telemetry.get("preferred_matched", []),
+        "strict_preferred_partial": keyword_telemetry.get("preferred_partial", []),
+        "strict_preferred_missing": keyword_telemetry.get("preferred_missing", []),
+        "strict_secondary_exact": keyword_telemetry.get("secondary_matched", []),
+        "strict_secondary_missing": keyword_telemetry.get("secondary_missing", []),
+        "experience_check": exp_fit,
+        "reference_date": keyword_telemetry.get("reference_date", ""),
+    }
 
-    return f"""You are a strict technical recruiter and ATS resume evaluator.
-Compare the candidate's "{profile_name}" resume against the complete job details below and return:
-1. "matching_score": honest number 0-100.
-2. "shortlisting_chances": "VERY_HIGH", "HIGH", "MEDIUM", or "LOW".
-3. "matched_role": concise role title this resume genuinely aligns with best for this target job.
+    return f"""You are a strict senior technical recruiter, Applicant Tracking System (ATS), and AI resume screener.
+Your job is to objectively evaluate how well the candidate's ACTUAL resume text matches the COMPLETE job description below.
+You must be skeptical, rigorous, and realistic — do NOT inflate scores, do NOT give benefit of the doubt, and do NOT assume any skill, tool, degree, certification, domain, or year of experience that is NOT explicitly supported by the resume text.
 
-RUBRIC (strict, calibrated):
-- Required core skills, prioritization & semantic categorization: 45 pts
-- Experience & project alignment + ordering of most relevant projects first: 25 pts
-- ATS keyword phrasing & clean role/headline alignment: 15 pts
-- Preferred / secondary skills coverage: 10 pts
-- Clarity, grammar, impact metrics & readability: 5 pts
+STRICT EVIDENCE RULES:
+1. Read EVERY requirement in the complete job description (not just the skill lists). Also catch mandatory requirements embedded inside prose/responsibilities.
+2. Distinguish clearly between:
+   - EXACT: Requirement explicitly present AND backed by concrete work experience or project evidence (slightly lower credit if mentioned only in the SKILLS list with zero bullet evidence).
+   - PARTIAL: Adjacent/related technology or partial coverage only (e.g. React is NOT Next.js; FAISS/Qdrant is NOT Pinecone; Jenkins is NOT GitHub Actions; Jest is NOT JUnit; Spring Boot is NOT Hibernate; NoSQL/Cassandra is NOT MongoDB; basic SQL is NOT database administration). Do NOT mark adjacent tools as EXACT.
+   - MISSING: Not explicitly supported anywhere in the resume.
+3. Years of experience MUST be computed strictly from the WORK EXPERIENCE dates shown on the resume as of {keyword_telemetry.get("reference_date", "today")}. Do NOT count college years, hackathons, or personal project years as professional work experience.
+4. A few matching buzzwords do NOT justify a high score. Missing mandatory skills, missing core frameworks/languages, wrong role/domain, or significant years-of-experience shortfalls MUST be penalized accurately in their OWN dimension and listed in critical_blockers when genuinely blocking.
+5. Score EACH dimension INDEPENDENTLY and proportionally to its own evidence — do NOT double-penalize or cascade one dimension's gap into unrelated dimensions (e.g., a 5-year YOE gap reduces experience_years, NOT mandatory_skills or preferred_qualifications; missing preferred tools reduces preferred_qualifications, NOT mandatory_skills).
+6. Do NOT reward resume formatting, bullet style, or project ordering — score actual job requirement satisfaction and hiring readiness.
+7. Set "preferred_applicable" to false ONLY if the job description has zero preferred/nice-to-have/bonus/secondary requirements.
 
-EVALUATION CHECKS:
-- Reward concise, natural headline alignment with the target role; penalize awkward or duplicated titles.
-- Reward keeping technical skills grouped under their matching category labels; penalize misplaced generic process terms inside specialized technical categories.
-- Reward crisp, active, impact-driven experience and project bullets with preserved quantitative metrics; penalize passive filler phrasing or grammatical errors.
-- Reward placing the most job-relevant projects first.
+SCORING DIMENSIONS (each an integer 0-100; Python computes the final weighted score):
+- mandatory_skills (35%): Proportional strictly to mandatory_requirements coverage (EXACT with work/project evidence ≈ 100%, EXACT skills-list-only ≈ 80%, PARTIAL/adjacent ≈ 45%, MISSING = 0%). Example: 7 of 10 EXACT and 3 MISSING ≈ 70; 0 of 7 EXACT ≈ 0-5.
+- experience_years (15%): Strictly relevant professional work experience duration & seniority vs job requirement (using resume dates only). Anchors: ratio >= 1.0 = 80-100 (adjust for relevance); ratio 0.75-0.99 = 68-82; ratio 0.50-0.74 = 42-62; ratio 0.35-0.49 = 25-38; ratio < 0.35 = 5-22.
+- responsibilities_alignment (15%): Overlap between actual duties/ownership in WORK EXPERIENCE bullets and the job's core responsibilities + target role/headline alignment. Score proportionally (e.g. matches 2 of 3 core duties ≈ 60-70, NOT 15).
+- projects_practical_depth (10%): Relevance and hands-on depth of projects and technical achievements toward the target stack (architecture, scale, testing, measurable outcomes). Score independently of YOE gaps.
+- domain_knowledge (10%): Explicit industry/product/technical domain overlap (e.g. fintech, healthcare, e-commerce, privacy/compliance, enterprise analytics, document AI, real-time comms). Generic software dev does NOT score high for a specialized domain (score 20-40 if adjacent, 0-15 if unrelated).
+- preferred_qualifications (10%): Proportional strictly to preferred/nice-to-have/secondary coverage (e.g. 2 of 3 EXACT ≈ 65-70; 0 of 4 ≈ 0-15).
+- required_qualifications (5%): Education/degree level, mandatory certifications, and non-skill mandatory qualifiers. If no special degree/cert is required and the candidate holds a relevant CS/engineering degree, score 85-95. If a required degree/cert is missing, score 0-40.
 
-SHORTLISTING GUIDE:
-- VERY_HIGH: score > 95 AND virtually all mandatory skills and core responsibilities are clearly evidenced.
-- HIGH: score 85-95 (strong fit with minor phrasing/secondary gaps).
-- MEDIUM: score 70-84 (partial match or weak phrasing alignment).
-- LOW: score < 70 (major core skill gaps).
+CRITICAL BLOCKERS:
+- List ONLY genuine hiring blockers (e.g. missing mandatory primary language/framework, severe YOE shortfall, wrong domain/role family, missing mandatory degree/certification). Leave empty [] if there are no true blockers.
 
-KEYWORD TELEMETRY (sanity check):
-{json.dumps(keyword_telemetry, ensure_ascii=False)}
+SHORTLISTING CHANCES GUIDE:
+- VERY_HIGH: >95% overall AND zero missing mandatory requirements AND zero critical blockers AND experience meets requirement.
+- HIGH: 80-95% overall AND zero critical blockers (strong fit, minor/secondary gaps only).
+- MEDIUM: 60-79% overall OR 1 material mandatory/experience gap (borderline, worth manual review).
+- LOW: <60% overall OR severe mandatory stack/YOE/domain mismatch (unlikely to pass recruiter screen).
 
-COMPLETE JOB DETAILS:
+DETERMINISTIC AUDIT TELEMETRY (strict lexical check; verify against full resume & JD):
+{json.dumps(compact_telemetry, ensure_ascii=False)}
+
+COMPLETE JOB DESCRIPTION & REQUIREMENTS:
 {json.dumps(job_payload, ensure_ascii=False)}
 
-FULL RESUME ({profile_name}):
+COMPLETE RESUME TEXT ({profile_name}):
 {resume_text}
 
 STRICT JSON RULES:
 - Return ONLY a valid JSON object (no markdown fences, no commentary).
+- Evaluate requirements FIRST before assigning dimension scores.
 - Do NOT put double quotes inside string values (use single quotes if needed).
-- Keep arrays concise (max 8 short items per array).
+- Keep arrays concise: max 10 items in mandatory_requirements, max 6 in preferred_requirements, max 8 in other arrays. Keep evidence notes short (<= 10 words).
 
 JSON SCHEMA:
 {{
-  "matching_score": 0,
-  "shortlisting_chances": "HIGH",
-  "matched_role": "",
+  "matched_role": "concise role title this resume genuinely aligns with for this job",
+  "mandatory_requirements": [
+    {{"req": "", "status": "EXACT|PARTIAL|MISSING", "evidence": "brief resume citation or NONE"}}
+  ],
+  "preferred_requirements": [
+    {{"req": "", "status": "EXACT|PARTIAL|MISSING"}}
+  ],
+  "preferred_applicable": true,
+  "dimension_scores": {{
+    "mandatory_skills": 0,
+    "experience_years": 0,
+    "responsibilities_alignment": 0,
+    "projects_practical_depth": 0,
+    "domain_knowledge": 0,
+    "preferred_qualifications": 0,
+    "required_qualifications": 0
+  }},
   "matched_keywords": [],
+  "partial_matches": [],
   "missing_keywords": [],
+  "missing_mandatory": [],
+  "critical_blockers": [],
   "strengths": [],
   "gaps": [],
   "improvement_suggestions": [],
-  "summary": "2 concise sentences explaining score and shortlisting chances."
+  "shortlisting_chances": "LOW",
+  "overall_recruiter_score": 0,
+  "summary": "2 concise, honest sentences summarizing exact strengths, major gaps, and shortlisting likelihood."
 }}
 """
 
