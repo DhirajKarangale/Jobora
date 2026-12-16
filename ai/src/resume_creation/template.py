@@ -7,13 +7,18 @@ from typing import Dict, List, Optional, Tuple
 class SkillSlot:
     label: str
     value: str
-    prefix_raw: str = ""  # exact raw prefix like "\item \textbf{Agentic AI:} "
+    prefix_raw: str = ""
+    mbox_terms: List[str] = field(default_factory=list)
 
 
 @dataclass
 class ExperienceSlot:
     header_line: str
+    company_line: str
     company_hint: str
+    summary_prefix: str
+    summary: str
+    summary_suffix: str
     bullets: List[str]
     target_lengths: List[int] = field(default_factory=list)
 
@@ -22,7 +27,12 @@ class ExperienceSlot:
 class ProjectSlot:
     header_prefix: str  # e.g. "\subsection{\href{...}{\underLine{Customer 360}} \normalfont\small (2026) - "
     title: str
+    year: str
+    url: str
     tech_stack: str
+    summary_prefix: str
+    summary: str
+    summary_suffix: str
     bullets: List[str]
     target_lengths: List[int] = field(default_factory=list)
     inline_links: Dict[str, str] = field(default_factory=dict)
@@ -43,19 +53,23 @@ class ResumeTemplate:
     skills_close: str
     experience_header: str
     experiences: List[ExperienceSlot]
+    education_block: str
+    achievements_header: str
+    achievement_items: List[str]
     achievements_block: str
     projects_header: str
     projects: List[ProjectSlot]
-    education_block: str
     trailing: str
 
 
 @dataclass
 class ResumeContentSlots:
     headline: str
-    skills: List[Tuple[str, str]]  # (label, plain/markdown-bold value)
+    skills: List[Tuple[str, str]]  # (label, plain value without trailing period)
     experiences: List[List[str]]   # bullet lists matching template.experiences lengths
-    projects: List[Dict[str, object]]  # [{"tech_stack": str, "bullets": list[str], optional "header_prefix": str, optional "inline_links": dict}]
+    projects: List[Dict[str, object]]  # [{"tech_stack", "summary", "bullets", optional "header_prefix", "inline_links"}]
+    experience_summaries: Optional[List[str]] = None
+    achievements_order: Optional[List[int]] = None
 
 
 _SECTION_RE = re.compile(r"^\\section\{([^}]+)\}\s*$", re.MULTILINE)
@@ -90,7 +104,6 @@ def _latex_inline_to_plain_bold(latex_frag: str) -> Tuple[str, Dict[str, str]]:
     links: Dict[str, str] = {}
 
     def _capture_href(m: re.Match) -> str:
-        url = m.group(1)
         inner = m.group(2)
         plain_inner = re.sub(r"\\(?:textbf|underLine|underline)\{([^{}]+)\}", r"\1", inner)
         plain_inner = re.sub(r"\\(?:textbf|underLine|underline)\{([^{}]+)\}", r"\1", plain_inner)
@@ -106,43 +119,28 @@ def _latex_inline_to_plain_bold(latex_frag: str) -> Tuple[str, Dict[str, str]]:
     )
     text = re.sub(r"\\textbf\{([^{}]+)\}", r"**\1**", text)
     text = re.sub(r"\\mbox\{([^{}]+)\}", r"\1", text)
-    text = text.replace(r"\textless ", "<").replace(r"\textless", "<")
-    text = text.replace(r"\textgreater ", ">").replace(r"\textgreater", ">")
-    text = text.replace(r"\%", "%").replace(r"\&", "&").replace(r"\$", "$").replace(r"\_", "_").replace(r"\#", "#")
+    text = text.replace(r"\%", "%").replace(r"\&", "&")
     text = re.sub(r"\s+", " ", text).strip()
     return text, links
 
 
 def _escape_latex_plain(text: str) -> str:
-    """Escape plain text characters safely for LuaLaTeX without breaking existing commands."""
-    # Protect placeholders for textless/textgreater
-    text = text.replace("<", "\x00LT\x00").replace(">", "\x00GT\x00")
-    replacements = {
-        "\\": r"\textbackslash{}",
-        "&": r"\&",
-        "%": r"\%",
-        "$": r"\$",
-        "#": r"\#",
-        "_": r"\_",
-        "{": r"\{",
-        "}": r"\}",
-        "~": r"\textasciitilde{}",
-        "^": r"\textasciicircum{}",
-    }
-    out = []
-    for ch in text:
-        out.append(replacements.get(ch, ch))
-    res = "".join(out)
-    res = res.replace("\x00LT\x00", r"\textless ").replace("\x00GT\x00", r"\textgreater ")
-    return res
+    """Escape ONLY allowed LaTeX symbols ('&' and '%') without emitting forbidden macros.
+
+    Forbidden visible characters (like <, >, #, $, _, ^, ~, \\, {, }) are left unescaped
+    so rule validation detects them and triggers clean LLM rephrasing instead of inserting
+    forbidden macros (\\textless, \\textbackslash, etc.) or silently changing meaning.
+    """
+    return (text or "").replace("&", r"\&").replace("%", r"\%")
 
 
 def markdown_inline_to_latex(
     text: str,
     restore_links: Optional[Dict[str, str]] = None,
     allow_bold: bool = True,
+    mbox_terms: Optional[List[str]] = None,
 ) -> str:
-    """Deterministically convert plain text (with optional **bold** markers) into safe LuaLaTeX."""
+    """Deterministically convert plain text (with optional **bold** markers) into rule-compliant LuaLaTeX."""
     cleaned = str(text or "")
     cleaned = cleaned.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
     cleaned = cleaned.replace("\u2019", "'").replace("\u2018", "'")
@@ -152,14 +150,11 @@ def markdown_inline_to_latex(
     cleaned = re.sub(r"[\U00010000-\U0010ffff]", "", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
 
-    # Strip accidental raw LaTeX bold/href wrappers if an LLM leaked them despite instructions
+    # Unwrap accidental raw LaTeX formatting wrappers if leaked in slot JSON
     cleaned = re.sub(r"\\textbf\{([^{}]+)\}", r"**\1**", cleaned)
     cleaned = re.sub(r"\\(?:emph|underline|underLine|mbox)\{([^{}]+)\}", r"\1", cleaned)
-    cleaned = cleaned.replace(r"\%", "%").replace(r"\&", "&").replace(r"\$", "$").replace(r"\_", "_").replace(r"\#", "#")
-    cleaned = cleaned.replace(r"\textless ", "<").replace(r"\textless", "<")
-    cleaned = cleaned.replace(r"\textgreater ", ">").replace(r"\textgreater", ">")
+    cleaned = cleaned.replace(r"\%", "%").replace(r"\&", "&")
 
-    # Convert **bold** segments safely
     if allow_bold:
         segments = re.split(r"(\*\*[^*]+\*\*)", cleaned)
         rendered_parts: List[str] = []
@@ -173,6 +168,13 @@ def markdown_inline_to_latex(
         latex = "".join(rendered_parts)
     else:
         latex = _escape_latex_plain(cleaned.replace("**", ""))
+
+    # Re-apply original \mbox{...} sparingly for hyphenated terms in SKILLS
+    if mbox_terms:
+        for term in mbox_terms:
+            esc = _escape_latex_plain(term)
+            if esc and esc in latex and (r"\mbox{" + esc + "}") not in latex:
+                latex = latex.replace(esc, r"\mbox{" + esc + "}", 1)
 
     # Restore exact original inline hyperlinks (e.g. satyamark-react npm link)
     if restore_links:
@@ -192,7 +194,7 @@ def _plain_length(text: str) -> int:
 
 
 def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
-    """Parse one of the original LaTeX resume templates into strict structural slots."""
+    """Parse a base LaTeX resume following Resume_Creation_Rules.md into strict structural slots."""
     raw_latex = raw_latex.replace("\r\n", "\n").replace("\r", "\n")
     begin_marker = r"\begin{document}"
     begin_idx = raw_latex.find(begin_marker)
@@ -205,11 +207,12 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
     trailing = raw_latex[end_idx:]
 
     bounds = _find_section_bounds(body)
-    for req in ("SKILLS", "EXPERIENCE", "ACHIEVEMENTS", "PROJECTS", "EDUCATION"):
+    exp_key = "WORK EXPERIENCE" if "WORK EXPERIENCE" in bounds else "EXPERIENCE"
+    for req in ("SKILLS", exp_key, "EDUCATION", "ACHIEVEMENTS", "PROJECTS"):
         if req not in bounds:
             raise ValueError(f"Template '{profile_name}' missing required section '{req}'.")
 
-    # Header block (before \section{SKILLS})
+    # Header block (before \section{SKILLS}) — preserves 3-line {\centering ... \par} verbatim
     header_raw = body[: bounds["SKILLS"][0]]
     hl_match = re.search(
         r"^(.*?\\fontsize\{[^}]+\}\{[^}]+\}\\selectfont\s*)([^}]+)(\}.*)$",
@@ -221,11 +224,11 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
     hl_line_start = hl_match.start()
     hl_line_end = hl_match.end()
     headline_prefix = header_raw[:hl_line_start] + hl_match.group(1)
-    headline = hl_match.group(2).replace(r"\&", "&").strip()
+    headline = hl_match.group(2).replace(r"\&", "&").replace(r"\%", "%").strip()
     headline_suffix = hl_match.group(3)
     contact_block = header_raw[hl_line_end:]
 
-    # SKILLS block (exact slot count & bold labels)
+    # SKILLS block (exact slot count & bold labels, preserving any \mbox terms)
     skills_raw = body[bounds["SKILLS"][0] : bounds["SKILLS"][1]]
     skills_header = bounds["SKILLS"][2]
     skill_items_raw = _extract_itemize_items(skills_raw)
@@ -233,16 +236,33 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
     for item in skill_items_raw:
         m = re.match(r"\\textbf\{([^}]+)\}\s*(.*)$", item, flags=re.DOTALL)
         if m:
-            label = m.group(1).replace(r"\&", "&").strip()
-            val_plain, _ = _latex_inline_to_plain_bold(m.group(2))
-            skills.append(SkillSlot(label=label, value=val_plain.replace("**", ""), prefix_raw=m.group(1)))
+            label = m.group(1).replace(r"\&", "&").replace(r"\%", "%").strip()
+            raw_val = m.group(2)
+            mbox_terms = [mt.strip() for mt in re.findall(r"\\mbox\{([^{}]+)\}", raw_val) if mt.strip()]
+            val_plain, _ = _latex_inline_to_plain_bold(raw_val)
+            skills.append(
+                SkillSlot(
+                    label=label,
+                    value=val_plain.replace("**", ""),
+                    prefix_raw=m.group(1),
+                    mbox_terms=mbox_terms,
+                )
+            )
         else:
+            mbox_terms = [mt.strip() for mt in re.findall(r"\\mbox\{([^{}]+)\}", item) if mt.strip()]
             val_plain, _ = _latex_inline_to_plain_bold(item)
-            skills.append(SkillSlot(label="", value=val_plain.replace("**", ""), prefix_raw=""))
+            skills.append(
+                SkillSlot(
+                    label="",
+                    value=val_plain.replace("**", ""),
+                    prefix_raw="",
+                    mbox_terms=mbox_terms,
+                )
+            )
 
-    # EXPERIENCE blocks (keep exact \subsection headers & exact bullet counts)
-    exp_raw = body[bounds["EXPERIENCE"][0] : bounds["EXPERIENCE"][1]]
-    exp_header = bounds["EXPERIENCE"][2]
+    # WORK EXPERIENCE blocks (preserve title/date \subsection, company/location line, Summary line, and bullets)
+    exp_raw = body[bounds[exp_key][0] : bounds[exp_key][1]]
+    exp_header = bounds[exp_key][2]
     exp_matches = list(re.finditer(r"^\\subsection\{.*$", exp_raw, flags=re.MULTILINE))
     experiences: List[ExperienceSlot] = []
     for i, m in enumerate(exp_matches):
@@ -250,7 +270,27 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
         sub_end = exp_matches[i + 1].start() if i + 1 < len(exp_matches) else len(exp_raw)
         sub_block = exp_raw[sub_start:sub_end]
         header_line = m.group(0).strip()
-        company_hint = re.sub(r"^\\subsection\{([^,\\]+).*$", r"\1", header_line).strip()
+
+        comp_m = re.search(r"^\\noindent\\textbf\{.*$", sub_block, flags=re.MULTILINE)
+        company_line = comp_m.group(0).strip() if comp_m else ""
+        comp_name_m = re.search(r"\\textbf\{([^}]+)\}", company_line)
+        company_hint = (
+            comp_name_m.group(1).strip()
+            if comp_name_m
+            else re.sub(r"^\\subsection\{([^,\\]+).*$", r"\1", header_line).strip()
+        )
+
+        sum_m = re.search(r"^(\\noindent\{\\small\s*)(.*?)(\}\\par\\vspace\{[^}]+\})\s*$", sub_block, flags=re.MULTILINE)
+        if sum_m:
+            summary_prefix = sum_m.group(1)
+            summary_plain, _ = _latex_inline_to_plain_bold(sum_m.group(2))
+            summary = summary_plain.replace("**", "").strip()
+            summary_suffix = sum_m.group(3)
+        else:
+            summary_prefix = r"\noindent{\small "
+            summary = ""
+            summary_suffix = r"}\par\vspace{1.5pt}"
+
         items_raw = _extract_itemize_items(sub_block)
         bullets: List[str] = []
         lengths: List[int] = []
@@ -261,16 +301,27 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
         experiences.append(
             ExperienceSlot(
                 header_line=header_line,
+                company_line=company_line,
                 company_hint=company_hint,
+                summary_prefix=summary_prefix,
+                summary=summary,
+                summary_suffix=summary_suffix,
                 bullets=bullets,
                 target_lengths=lengths,
             )
         )
 
-    # ACHIEVEMENTS (kept 100% verbatim)
-    achievements_block = body[bounds["ACHIEVEMENTS"][0] : bounds["ACHIEVEMENTS"][1]].strip()
+    # EDUCATION (kept 100% verbatim immediately after WORK EXPERIENCE)
+    education_block = body[bounds["EDUCATION"][0] : bounds["EDUCATION"][1]].strip()
+    education_block = re.sub(r"\n% --- [A-Z ]+ ---\s*$", "", education_block).strip()
 
-    # PROJECTS blocks (preserve exact count, \href/\underLine titles, and bullet counts)
+    # ACHIEVEMENTS (kept verbatim, optionally reorderable by index without changing text or URLs)
+    achievements_raw = body[bounds["ACHIEVEMENTS"][0] : bounds["ACHIEVEMENTS"][1]].strip()
+    achievements_block = re.sub(r"\n% --- [A-Z ]+ ---\s*$", "", achievements_raw).strip()
+    achievements_header = bounds["ACHIEVEMENTS"][2]
+    achievement_items = _extract_itemize_items(achievements_block)
+
+    # PROJECTS blocks (preserve count, \href/\underLine header, 1-line summary, and bullet counts)
     proj_raw = body[bounds["PROJECTS"][0] : bounds["PROJECTS"][1]]
     proj_header = bounds["PROJECTS"][2]
     proj_matches = list(re.finditer(r"^\\subsection\{.*$", proj_raw, flags=re.MULTILINE))
@@ -281,17 +332,32 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
         sub_block = proj_raw[sub_start:sub_end]
         header_line = m.group(0).strip()
 
-        # Split "\subsection{... (YYYY) - " + tech_stack + "}"
-        hm = re.match(r"^(\\subsection\{.*?\(\d{4}\)\s*-\s*)([^}]*)\}\s*$", header_line)
+        hm = re.match(r"^(\\subsection\{.*?\((\d{4})\)\s*-\s*)([^}]*)\}\s*$", header_line)
         if hm:
             header_prefix = hm.group(1)
-            tech_stack = hm.group(2).replace(r"\&", "&").strip()
+            year = hm.group(2)
+            tech_stack = hm.group(3).replace(r"\&", "&").replace(r"\%", "%").strip()
         else:
             header_prefix = header_line[:-1] if header_line.endswith("}") else header_line
+            ym = re.search(r"\((\d{4})\)", header_line)
+            year = ym.group(1) if ym else ""
             tech_stack = ""
 
+        url_m = re.search(r"\\href\{([^}]+)\}", header_line)
+        url = url_m.group(1).strip() if url_m else ""
         title_m = re.search(r"\\underLine\{([^}]+)\}", header_line)
         title = title_m.group(1).replace(r"\&", "&").strip() if title_m else f"Project {i + 1}"
+
+        psum_m = re.search(r"^(\\noindent\{\\small\s*)(.*?)(\}\\par\\vspace\{[^}]+\})\s*$", sub_block, flags=re.MULTILINE)
+        if psum_m:
+            psum_prefix = psum_m.group(1)
+            psum_plain, _ = _latex_inline_to_plain_bold(psum_m.group(2))
+            psum = psum_plain.replace("**", "").strip()
+            psum_suffix = psum_m.group(3)
+        else:
+            psum_prefix = r"\noindent{\small "
+            psum = ""
+            psum_suffix = r"}\par\vspace{1pt}"
 
         items_raw = _extract_itemize_items(sub_block)
         bullets = []
@@ -307,15 +373,17 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
             ProjectSlot(
                 header_prefix=header_prefix,
                 title=title,
+                year=year,
+                url=url,
                 tech_stack=tech_stack,
+                summary_prefix=psum_prefix,
+                summary=psum,
+                summary_suffix=psum_suffix,
                 bullets=bullets,
                 target_lengths=lengths,
                 inline_links=inline_links,
             )
         )
-
-    # EDUCATION (kept 100% verbatim)
-    education_block = body[bounds["EDUCATION"][0] : bounds["EDUCATION"][1]].strip()
 
     return ResumeTemplate(
         profile_name=profile_name,
@@ -331,16 +399,18 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
         skills_close=r"\end{skillslist}",
         experience_header=exp_header,
         experiences=experiences,
+        education_block=education_block,
+        achievements_header=achievements_header,
+        achievement_items=achievement_items,
         achievements_block=achievements_block,
         projects_header=proj_header,
         projects=projects,
-        education_block=education_block,
         trailing=trailing,
     )
 
 
 def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots) -> str:
-    """Render updated plain/bold text slots strictly inside the original LaTeX template format."""
+    """Render updated text slots strictly in Resume_Creation_Rules.md layout & section order."""
     if len(content.skills) != len(template.skills):
         raise ValueError(
             f"Skills count mismatch: expected {len(template.skills)}, got {len(content.skills)}."
@@ -354,18 +424,33 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
             f"Project count mismatch: expected {len(template.projects)}, got {len(content.projects)}."
         )
 
-    # Header (exact original layout & contact links)
-    headline_tex = markdown_inline_to_latex(content.headline or template.headline, allow_bold=False)
+    headline_plain = (content.headline or template.headline).strip()
+    headline_tex = markdown_inline_to_latex(headline_plain, allow_bold=False)
+
+    # Sync pdftitle in preamble to match role headline verbatim
+    expected_pdftitle = f"Dhiraj Karangale - {headline_tex} Resume"
+    preamble = re.sub(
+        r"pdftitle=\{[^}]*\}",
+        lambda _: f"pdftitle={{{expected_pdftitle}}}",
+        template.preamble,
+        count=1,
+    )
+
     header_part = f"{template.headline_prefix}{headline_tex}{template.headline_suffix}{template.contact_block}"
 
-    # SKILLS (exact count, strictly locked \textbf{Label:} formatting)
+    # SKILLS (locked count & bold category labels, no trailing period)
     skill_lines = [template.skills_header, template.skills_open]
     for orig_slot, (new_label, new_val) in zip(template.skills, content.skills):
         label_clean = (orig_slot.label or new_label or "").strip()
         if label_clean and not label_clean.endswith(":"):
             label_clean += ":"
         label_tex = _escape_latex_plain(label_clean) if label_clean else ""
-        val_tex = markdown_inline_to_latex(new_val or orig_slot.value, allow_bold=False)
+        val_clean = (new_val or orig_slot.value).strip().rstrip(".")
+        val_tex = markdown_inline_to_latex(
+            val_clean,
+            allow_bold=False,
+            mbox_terms=orig_slot.mbox_terms or None,
+        )
         if label_tex:
             skill_lines.append(f"    \\item \\textbf{{{label_tex}}} {val_tex}")
         else:
@@ -373,9 +458,10 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
     skill_lines.append(template.skills_close)
     skills_part = "\n".join(skill_lines)
 
-    # EXPERIENCE (exact original \subsection headers & exact bullet count)
+    # WORK EXPERIENCE (exact headers, company/location line, mandatory Summary line, bullets)
     exp_lines = [template.experience_header]
-    for orig_exp, new_bullets in zip(template.experiences, content.experiences):
+    exp_summaries = content.experience_summaries or []
+    for e_idx, (orig_exp, new_bullets) in enumerate(zip(template.experiences, content.experiences)):
         if len(new_bullets) != len(orig_exp.bullets):
             raise ValueError(
                 f"Bullet count mismatch for '{orig_exp.company_hint}': "
@@ -383,17 +469,46 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
             )
         exp_lines.append("")
         exp_lines.append(orig_exp.header_line)
+        if orig_exp.company_line:
+            exp_lines.append(orig_exp.company_line)
+        new_sum = (exp_summaries[e_idx] if e_idx < len(exp_summaries) else orig_exp.summary).strip()
+        if orig_exp.summary or new_sum:
+            if new_sum and not new_sum.startswith("Summary: "):
+                clean_body = re.sub(r"^summary:\s*", "", new_sum, flags=re.IGNORECASE).strip()
+                new_sum = f"Summary: {clean_body}"
+            if new_sum and not new_sum.endswith("."):
+                new_sum += "."
+            sum_tex = markdown_inline_to_latex(new_sum, allow_bold=False)
+            exp_lines.append(f"{orig_exp.summary_prefix}{sum_tex}{orig_exp.summary_suffix}")
         exp_lines.append(r"\begin{itemize}")
         for b in new_bullets:
             exp_lines.append(f"    \\item {markdown_inline_to_latex(b, allow_bold=True)}")
         exp_lines.append(r"\end{itemize}")
     exp_part = "\n".join(exp_lines)
 
-    # PROJECTS (exact count, exact \href/\underLine header format, optional verified catalog swap, exact bullet count)
+    # ACHIEVEMENTS (exact verbatim items, optionally reordered by valid permutation)
+    if (
+        content.achievements_order
+        and template.achievement_items
+        and len(content.achievements_order) == len(template.achievement_items)
+        and set(content.achievements_order) == set(range(len(template.achievement_items)))
+    ):
+        ach_lines = [template.achievements_header, r"\begin{itemize}"]
+        for idx in content.achievements_order:
+            ach_lines.append(f"    \\item {template.achievement_items[idx]}")
+        ach_lines.append(r"\end{itemize}")
+        achievements_part = "\n".join(ach_lines)
+    else:
+        achievements_part = template.achievements_block
+
+    # PROJECTS (3 distinct projects, exact header format, 1-line summary without 'Summary:', bullets)
     proj_lines = [template.projects_header]
     for orig_proj, new_proj in zip(template.projects, content.projects):
         header_prefix = str(new_proj.get("header_prefix") or orig_proj.header_prefix).strip()
         new_tech = str(new_proj.get("tech_stack") or orig_proj.tech_stack).strip()
+        new_summary = str(
+            new_proj.get("summary") if new_proj.get("summary") is not None else orig_proj.summary
+        ).strip()
         new_bullets = list(new_proj.get("bullets") or [])
         inline_links = (
             dict(new_proj["inline_links"])
@@ -410,6 +525,13 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
             proj_lines.append(f"{header_prefix}{markdown_inline_to_latex(new_tech, allow_bold=False)}}}")
         else:
             proj_lines.append(header_prefix + "}")
+        if new_summary:
+            if new_summary.lower().startswith("summary:"):
+                new_summary = new_summary[len("summary:") :].strip()
+            if not new_summary.endswith("."):
+                new_summary += "."
+            psum_tex = markdown_inline_to_latex(new_summary, allow_bold=False)
+            proj_lines.append(f"{orig_proj.summary_prefix}{psum_tex}{orig_proj.summary_suffix}")
         proj_lines.append(r"\begin{itemize}")
         for b in new_bullets:
             proj_lines.append(
@@ -418,14 +540,15 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
         proj_lines.append(r"\end{itemize}")
     proj_part = "\n".join(proj_lines)
 
+    # Exact mandated order: SKILLS -> WORK EXPERIENCE -> EDUCATION -> ACHIEVEMENTS -> PROJECTS
     return (
-        f"{template.preamble}\n"
+        f"{preamble}\n"
         f"{header_part}"
         f"{skills_part}\n\n"
-        f"% --- EXPERIENCE ---\n{exp_part}\n\n"
-        f"% --- ACHIEVEMENTS ---\n{template.achievements_block}\n\n"
-        f"% --- PROJECTS ---\n{proj_part}\n\n"
+        f"% --- WORK EXPERIENCE ---\n{exp_part}\n\n"
         f"% --- EDUCATION ---\n{template.education_block}\n\n"
+        f"% --- ACHIEVEMENTS ---\n{achievements_part}\n\n"
+        f"% --- PROJECTS ---\n{proj_part}\n\n"
         f"{template.trailing}"
     )
 
@@ -441,6 +564,7 @@ def template_to_prompt_payload(template: ResumeTemplate) -> Dict[str, object]:
         "experience": [
             {
                 "company": e.company_hint,
+                "summary": e.summary,
                 "bullets": [
                     {"text": b, "target_chars": l}
                     for b, l in zip(e.bullets, e.target_lengths)
@@ -448,10 +572,16 @@ def template_to_prompt_payload(template: ResumeTemplate) -> Dict[str, object]:
             }
             for e in template.experiences
         ],
+        "achievements": [
+            {"index": idx, "text": re.sub(r"\\href\{[^}]+\}\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}", r"\1", it)}
+            for idx, it in enumerate(template.achievement_items)
+        ],
         "projects": [
             {
                 "title": p.title,
+                "year": p.year,
                 "tech_stack": p.tech_stack,
+                "summary": p.summary,
                 "bullets": [
                     {"text": b, "target_chars": l}
                     for b, l in zip(p.bullets, p.target_lengths)

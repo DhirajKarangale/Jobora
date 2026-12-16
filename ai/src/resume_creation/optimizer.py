@@ -11,7 +11,12 @@ from resume_creation.projects_catalog import (
 )
 from resume_creation.prompts import (
     get_one_page_content_condense_prompt,
+    get_resume_rules_repair_prompt,
     get_resume_slot_optimization_prompt,
+)
+from resume_creation.rules_validator import (
+    load_resume_creation_rules,
+    validate_latex_against_rules,
 )
 from resume_creation.template import (
     ResumeContentSlots,
@@ -25,6 +30,8 @@ from utils.parser import extract_json
 from utils.profile_parser import parse_candidate_profile
 
 logger = logging.getLogger(__name__)
+
+_MAX_RULE_REPAIR_ROUNDS = 2
 
 
 def _strip_thinking_and_fences(raw_text: str) -> str:
@@ -117,7 +124,7 @@ def validate_latex_structure(latex_source: str, reference_latex: str = "") -> Tu
         ref_email = re.search(r"mailto:([^}\s]+)", reference_latex)
         if ref_email and ref_email.group(1).lower() not in latex_source.lower():
             issues.append(f"Contact email '{ref_email.group(1)}' was dropped during optimization.")
-        if r"\SECTION{EDUCATION}" in reference_latex.upper() and "EDUCATION" not in latex_source.upper():
+        if "EDUCATION" in reference_latex.upper() and "EDUCATION" not in latex_source.upper():
             issues.append("EDUCATION section was dropped during optimization.")
     return len(issues) == 0, issues
 
@@ -134,8 +141,35 @@ def find_hallucinated_terms(text: str, forbidden_terms: Optional[Set[str]] = Non
     return hits
 
 
+def _get_allowed_catalog_urls() -> Set[str]:
+    urls: Set[str] = set()
+    for proj in get_project_catalog().values():
+        if proj.url:
+            urls.add(proj.url.strip())
+        for raw_href in proj.inline_links.values():
+            m = re.search(r"\\href\{([^}]+)\}", raw_href)
+            if m:
+                urls.add(m.group(1).strip())
+    return urls
+
+
+def _shorten_summary_to_limit(text: str, max_len: int = 145) -> str:
+    clean = re.sub(r"\*\*", "", str(text or "")).strip()
+    clean = re.sub(r"\s+", " ", clean)
+    if not clean:
+        return ""
+    if len(clean) <= max_len:
+        return clean if clean.endswith(".") else (clean.rstrip(".") + "." if len(clean) < max_len else clean[: max_len - 1].rstrip(" ,;:-") + ".")
+    # Prefer first complete sentence if it fits
+    first_sent = re.split(r"(?<=\.)\s+", clean, maxsplit=1)[0].strip()
+    if 40 <= len(first_sent) <= max_len:
+        return first_sent if first_sent.endswith(".") else first_sent + "."
+    trimmed = clean[: max_len - 1].rsplit(" ", 1)[0].rstrip(" ,;:-.")
+    return (trimmed + ".") if trimmed else clean[: max_len - 1] + "."
+
+
 def _fit_catalog_highlights(highlights: List[str], count: int) -> List[str]:
-    """Select `count` highlights preserving relative order; prefer longer technical bullets when shrinking."""
+    """Select `count` highlights preserving relative order; prefer concise <= 120-char bullets."""
     if count <= 0 or not highlights:
         return []
     if len(highlights) == count:
@@ -143,11 +177,17 @@ def _fit_catalog_highlights(highlights: List[str], count: int) -> List[str]:
     if len(highlights) > count:
         ranked_indices = sorted(
             range(len(highlights)),
-            key=lambda i: len(re.sub(r"\*\*", "", highlights[i])),
-            reverse=True,
+            key=lambda i: (0 if len(re.sub(r"\*\*", "", highlights[i])) <= 120 else 1, abs(len(re.sub(r"\*\*", "", highlights[i])) - 112)),
         )[:count]
         return [highlights[i] for i in sorted(ranked_indices)]
     return list(highlights) + [highlights[-1]] * (count - len(highlights))
+
+
+def _ensure_trailing_period(text: str) -> str:
+    s = str(text or "").strip()
+    if not s:
+        return s
+    return s if s.endswith(".") else s + "."
 
 
 def _build_factual_profile_truth() -> str:
@@ -166,11 +206,14 @@ def _coerce_slots_strictly(
     allow_length_overflow: bool = False,
 ) -> ResumeContentSlots:
     """
-    Map LLM JSON strictly into the template's 4 editable sections using lightweight dynamic guards:
-    - Exact template structure, section counts, skill category labels, and contact/experience/achievement/education locks.
-    - Dynamic project selection, ordering, and deduplication against the live profile project catalog.
-    - Length bounds to preserve single-page rendering inside the original LaTeX layout.
-    - No hardcoded tech/word/metric blocklists.
+    Map LLM JSON strictly into the template's editable sections obeying Resume_Creation_Rules.md:
+    - Exact template structure, section counts, locked skill category labels, contact/education/URL locks.
+    - Headline <= 58 chars, ASCII '-' (pdftitle synced in renderer).
+    - SKILLS rows balanced (no trailing period).
+    - WORK EXPERIENCE Summary: prefix (<= 145 chars, ends with '.') & bullets (<= 120 chars, end with '.').
+    - ACHIEVEMENTS optional permutation-only reordering (preserves verbatim text & URLs).
+    - PROJECTS: 3 distinct catalog projects, stack <= 86 chars, visible header <= 105 chars,
+      1-line summary (no 'Summary:', <= 145 chars, ends with '.'), bullets (<= 120 chars, end with '.').
     """
     catalog = get_project_catalog()
 
@@ -182,49 +225,80 @@ def _coerce_slots_strictly(
     else:
         headline = clean_hl
 
-    # 2. SKILLS (exact row count & locked category labels)
+    # 2. SKILLS (exact row count, locked labels, no trailing period)
     llm_skills = raw_slots.get("skills") if isinstance(raw_slots.get("skills"), list) else []
     skills_out: List[Tuple[str, str]] = []
+    max_total_skill_len = 375 if len(template.skills) == 4 else 300
     for idx, orig in enumerate(template.skills):
         cand = llm_skills[idx] if idx < len(llm_skills) and isinstance(llm_skills[idx], dict) else {}
-        val_clean = str(cand.get("value") or "").strip()
+        val_clean = str(cand.get("value") or "").strip().rstrip(".")
+        label_prefix_len = len(orig.label) + (1 if orig.label and not orig.label.endswith(":") else 0) + 1
+        rule_max_val = max(60, max_total_skill_len - label_prefix_len)
         max_len = (
-            len(orig.value)
+            min(len(orig.value), rule_max_val)
             if shrink_mode
-            else int(len(orig.value) * (1.15 if allow_length_overflow else 1.10)) + 12
+            else min(int(len(orig.value) * (1.15 if allow_length_overflow else 1.10)) + 12, rule_max_val)
         )
-        if not val_clean or len(val_clean) < int(len(orig.value) * 0.45) or len(val_clean) > max_len:
-            val_clean = orig.value
+        if not val_clean or len(val_clean) < max(60, int(len(orig.value) * 0.60)) or len(val_clean) > max_len:
+            val_clean = orig.value.rstrip(".")
         skills_out.append((orig.label, val_clean))
 
-    # 3. EXPERIENCE (exact company & bullet counts; lightweight length check for 1-page lock)
+    # 3. WORK EXPERIENCE (exact company & bullet counts, mandatory Summary: prefix, <= 120-char bullets)
     llm_exps = raw_slots.get("experience") if isinstance(raw_slots.get("experience"), list) else []
     exps_out: List[List[str]] = []
+    exp_summaries_out: List[str] = []
     for e_idx, orig_exp in enumerate(template.experiences):
         cand_exp = llm_exps[e_idx] if e_idx < len(llm_exps) and isinstance(llm_exps[e_idx], dict) else {}
+
+        raw_sum = re.sub(r"\*\*", "", str(cand_exp.get("summary") or "")).strip()
+        if raw_sum:
+            sum_body = re.sub(r"^summary:\s*", "", raw_sum, flags=re.IGNORECASE).strip()
+            sum_clean = _ensure_trailing_period(f"Summary: {sum_body}") if sum_body else orig_exp.summary
+            if len(sum_clean) > 145 or (shrink_mode and len(sum_clean) > len(orig_exp.summary)):
+                sum_clean = orig_exp.summary
+        else:
+            sum_clean = orig_exp.summary
+        exp_summaries_out.append(sum_clean)
+
         cand_bullets = cand_exp.get("bullets") if isinstance(cand_exp.get("bullets"), list) else []
         bullets_out: List[str] = []
         for b_idx, orig_b in enumerate(orig_exp.bullets):
             target_len = orig_exp.target_lengths[b_idx]
             cand_b = str(cand_bullets[b_idx] or "").strip() if b_idx < len(cand_bullets) else ""
             if not cand_b:
-                bullets_out.append(orig_b)
+                bullets_out.append(_ensure_trailing_period(orig_b))
                 continue
+            cand_b = _ensure_trailing_period(cand_b)
             plain_len = len(re.sub(r"\*\*", "", cand_b))
-            max_b_len = target_len if shrink_mode else int(target_len * 1.08) + 10
-            if not allow_length_overflow and (plain_len > max_b_len or plain_len < int(target_len * 0.55)):
+            max_b_len = min(target_len, 120) if shrink_mode else 120
+            min_b_len = max(75, int(target_len * 0.65)) if not shrink_mode else 55
+            if not allow_length_overflow and (plain_len > max_b_len or plain_len < min_b_len):
                 logger.warning(
-                    "Reverted out-of-range %s bullet %d (len=%d, target=%d).",
-                    orig_exp.company_hint, b_idx + 1, plain_len, target_len,
+                    "Reverted out-of-range %s bullet %d (len=%d, target=%d, bounds=%d..%d).",
+                    orig_exp.company_hint, b_idx + 1, plain_len, target_len, min_b_len, max_b_len,
                 )
-                bullets_out.append(orig_b)
-            elif shrink_mode and plain_len > max_b_len:
-                bullets_out.append(orig_b)
+                bullets_out.append(_ensure_trailing_period(orig_b))
             else:
                 bullets_out.append(cand_b)
         exps_out.append(bullets_out)
 
-    # 4. PROJECTS (exact slot & bullet counts; dynamic catalog lookup, ordering & deduplication)
+    # 3b. ACHIEVEMENTS order (strict permutation only — text & links stay verbatim)
+    achievements_order: Optional[List[int]] = None
+    raw_order = raw_slots.get("achievements_order")
+    if (
+        not shrink_mode
+        and isinstance(raw_order, list)
+        and template.achievement_items
+        and len(raw_order) == len(template.achievement_items)
+    ):
+        try:
+            int_order = [int(x) for x in raw_order]
+            if set(int_order) == set(range(len(template.achievement_items))):
+                achievements_order = int_order
+        except (ValueError, TypeError):
+            achievements_order = None
+
+    # 4. PROJECTS (3 distinct catalog projects, stack <= 86, header <= 105, summary <= 145, bullets <= 120)
     llm_projs = raw_slots.get("projects") if isinstance(raw_slots.get("projects"), list) else []
     projs_out: List[Dict[str, object]] = []
     used_titles: Set[str] = set()
@@ -237,12 +311,14 @@ def _coerce_slots_strictly(
         if shrink_mode:
             cat_match = lookup_catalog_project(orig_proj.title)
             selected_title = orig_proj.title
+            selected_year = orig_proj.year or (cat_match.year if cat_match else "")
             target_header_prefix = orig_proj.header_prefix
             target_inline_links = dict(orig_proj.inline_links)
             if cat_match and cat_match.inline_links:
                 for lk, lv in cat_match.inline_links.items():
                     target_inline_links.setdefault(lk, lv)
             default_tech = orig_proj.tech_stack
+            default_summary = orig_proj.summary
             fallback_bullets = list(orig_proj.bullets)
             used_titles.add(selected_title.lower())
         else:
@@ -250,6 +326,7 @@ def _coerce_slots_strictly(
             if catalog_proj and catalog_proj.title.lower() not in used_titles:
                 is_swapped = catalog_proj.title.lower() != orig_proj.title.lower()
                 selected_title = catalog_proj.title
+                selected_year = orig_proj.year if not is_swapped else catalog_proj.year
                 target_header_prefix = orig_proj.header_prefix if not is_swapped else catalog_proj.header_prefix
                 if catalog_proj.inline_links:
                     target_inline_links = dict(catalog_proj.inline_links)
@@ -258,6 +335,11 @@ def _coerce_slots_strictly(
                 else:
                     target_inline_links = {}
                 default_tech = orig_proj.tech_stack if not is_swapped else catalog_proj.default_tech_stack
+                default_summary = (
+                    orig_proj.summary
+                    if not is_swapped
+                    else _shorten_summary_to_limit(catalog_proj.summary, 145)
+                )
                 fallback_bullets = (
                     list(orig_proj.bullets)
                     if not is_swapped
@@ -277,17 +359,16 @@ def _coerce_slots_strictly(
                 if fallback_orig is not None:
                     cat_fb = lookup_catalog_project(fallback_orig.title)
                     selected_title = fallback_orig.title
+                    selected_year = fallback_orig.year or (cat_fb.year if cat_fb else "")
                     target_header_prefix = fallback_orig.header_prefix
                     target_inline_links = dict(fallback_orig.inline_links)
                     if cat_fb and cat_fb.inline_links:
                         for lk, lv in cat_fb.inline_links.items():
                             target_inline_links.setdefault(lk, lv)
                     default_tech = fallback_orig.tech_stack
+                    default_summary = fallback_orig.summary
                     raw_fb_bullets = list(fallback_orig.bullets)
-                    if cat_fb and len(raw_fb_bullets) != len(orig_proj.bullets):
-                        fallback_bullets = _fit_catalog_highlights(cat_fb.highlights, len(orig_proj.bullets))
-                    else:
-                        fallback_bullets = _fit_catalog_highlights(raw_fb_bullets, len(orig_proj.bullets))
+                    fallback_bullets = _fit_catalog_highlights(raw_fb_bullets, len(orig_proj.bullets))
                 else:
                     cat_fb = next(
                         (cp for cp in catalog.values() if cp.title.lower() not in used_titles),
@@ -296,20 +377,35 @@ def _coerce_slots_strictly(
                     if cat_fb is None:
                         raise ValueError("No unused project available in profile project catalog.")
                     selected_title = cat_fb.title
+                    selected_year = cat_fb.year
                     target_header_prefix = cat_fb.header_prefix
                     target_inline_links = dict(cat_fb.inline_links)
                     default_tech = cat_fb.default_tech_stack
+                    default_summary = _shorten_summary_to_limit(cat_fb.summary, 145)
                     fallback_bullets = _fit_catalog_highlights(cat_fb.highlights, len(orig_proj.bullets))
 
             used_titles.add(selected_title.lower())
 
-        tech_max_len = min(max(len(orig_proj.tech_stack), len(default_tech)) + 24, 112)
+        header_fixed_len = len(f"{selected_title} ({selected_year}) - ") if selected_year else len(f"{selected_title} - ")
+        tech_max_len = min(86, max(20, 105 - header_fixed_len))
         if use_cand_content:
-            tech_clean = str(cand_proj.get("tech_stack") or "").strip()
+            tech_clean = str(cand_proj.get("tech_stack") or "").strip().rstrip(".")
             if not tech_clean or len(tech_clean) > tech_max_len:
-                tech_clean = default_tech
+                tech_clean = _shorten_tech_stack(default_tech, tech_max_len)
         else:
-            tech_clean = default_tech
+            tech_clean = _shorten_tech_stack(default_tech, tech_max_len)
+
+        if use_cand_content:
+            raw_psum = re.sub(r"\*\*", "", str(cand_proj.get("summary") or "")).strip()
+            raw_psum = re.sub(r"^summary:\s*", "", raw_psum, flags=re.IGNORECASE).strip()
+            if raw_psum:
+                psum_clean = _ensure_trailing_period(raw_psum)
+                if len(psum_clean) > 145 or (shrink_mode and len(psum_clean) > len(default_summary)):
+                    psum_clean = _shorten_summary_to_limit(default_summary, 145)
+            else:
+                psum_clean = _shorten_summary_to_limit(default_summary, 145)
+        else:
+            psum_clean = _shorten_summary_to_limit(default_summary, 145)
 
         cand_bullets = (
             cand_proj.get("bullets")
@@ -319,20 +415,20 @@ def _coerce_slots_strictly(
         bullets_out = []
         for b_idx in range(len(orig_proj.bullets)):
             target_len = orig_proj.target_lengths[b_idx]
-            fallback_b = fallback_bullets[b_idx]
+            fallback_b = _ensure_trailing_period(fallback_bullets[b_idx])
             cand_b = str(cand_bullets[b_idx] or "").strip() if b_idx < len(cand_bullets) else ""
             if not cand_b:
                 bullets_out.append(fallback_b)
                 continue
+            cand_b = _ensure_trailing_period(cand_b)
             plain_len = len(re.sub(r"\*\*", "", cand_b))
-            max_b_len = target_len if shrink_mode else int(target_len * 1.08) + 10
-            if not allow_length_overflow and (plain_len > max_b_len or plain_len < int(target_len * 0.55)):
+            max_b_len = min(target_len, 120) if shrink_mode else 120
+            min_b_len = max(75, int(target_len * 0.65)) if not shrink_mode else 55
+            if not allow_length_overflow and (plain_len > max_b_len or plain_len < min_b_len):
                 logger.warning(
-                    "Reverted out-of-range %s project bullet %d (len=%d, target=%d).",
-                    selected_title, b_idx + 1, plain_len, target_len,
+                    "Reverted out-of-range %s project bullet %d (len=%d, target=%d, bounds=%d..%d).",
+                    selected_title, b_idx + 1, plain_len, target_len, min_b_len, max_b_len,
                 )
-                bullets_out.append(fallback_b)
-            elif shrink_mode and plain_len > max_b_len:
                 bullets_out.append(fallback_b)
             else:
                 bullets_out.append(cand_b)
@@ -341,6 +437,7 @@ def _coerce_slots_strictly(
             {
                 "header_prefix": target_header_prefix,
                 "tech_stack": tech_clean,
+                "summary": psum_clean,
                 "bullets": bullets_out,
                 "inline_links": target_inline_links,
             }
@@ -351,7 +448,40 @@ def _coerce_slots_strictly(
         skills=skills_out,
         experiences=exps_out,
         projects=projs_out,
+        experience_summaries=exp_summaries_out,
+        achievements_order=achievements_order,
     )
+
+
+def _shorten_tech_stack(stack: str, max_len: int) -> str:
+    cleaned = str(stack or "").strip().rstrip(".")
+    if len(cleaned) <= max_len:
+        return cleaned
+    parts = [p.strip() for p in cleaned.split(",") if p.strip()]
+    picked: List[str] = []
+    cur = 0
+    for p in parts:
+        add = len(p) + (2 if picked else 0)
+        if picked and cur + add > max_len:
+            break
+        picked.append(p)
+        cur += add
+    return ", ".join(picked) if picked else cleaned[:max_len].rstrip(", ")
+
+
+def _parse_json_tolerating_bad_escapes(raw: str, *, preserve_backslash: bool = False) -> Dict[str, Any]:
+    """Parse JSON; if the LLM emitted invalid escapes (e.g. '\\&' or '\\%'), repair and re-parse."""
+    try:
+        parsed = extract_json(raw)
+        if isinstance(parsed, dict) and parsed:
+            return parsed
+    except Exception:
+        repl = r"\\\\\1" if preserve_backslash else r"\1"
+        fixed = re.sub(r'\\([^"\\/bfnrtu])', repl, str(raw or ""))
+        parsed = extract_json(fixed)
+        if isinstance(parsed, dict) and parsed:
+            return parsed
+    raise ValueError("LLM returned empty or unparseable JSON object.")
 
 
 def _invoke_slots_json(prompt: str, temperature: float = 0.1) -> Dict[str, Any]:
@@ -359,18 +489,135 @@ def _invoke_slots_json(prompt: str, temperature: float = 0.1) -> Dict[str, Any]:
         req_prompt = (
             prompt
             if rnd == 1
-            else prompt + "\n\nCRITICAL: Return strictly valid JSON with proper commas and no unescaped quotes inside strings."
+            else prompt + "\n\nCRITICAL: Return strictly valid JSON with proper commas, no unescaped quotes, and plain '&'/'%' (never '\\&' or '\\%') inside strings."
         )
         raw = get_llm_response(req_prompt, temperature=temperature, model_names=ELIGIBILITY_MODELS)
         try:
-            parsed = extract_json(raw)
-            if isinstance(parsed, dict) and parsed:
-                return parsed
+            return _parse_json_tolerating_bad_escapes(raw, preserve_backslash=False)
         except Exception as err:
             if rnd == 2:
                 raise err
             logger.warning("Slot optimization JSON parse failed (retrying once): %s", err)
     raise ValueError("Failed to parse slot optimization JSON.")
+
+
+def _apply_latex_patches(latex_source: str, raw_output: str) -> str:
+    """Apply surgical JSON find/replace patches (preferred) or extract a full LaTeX document."""
+    try:
+        parsed = _parse_json_tolerating_bad_escapes(raw_output, preserve_backslash=True)
+        patches = parsed.get("patches") if isinstance(parsed, dict) else None
+        if isinstance(patches, list) and patches:
+            updated = latex_source
+            applied = 0
+            for p in patches:
+                if not isinstance(p, dict):
+                    continue
+                find_s = p.get("find")
+                rep_s = p.get("replace")
+                if not isinstance(find_s, str) or not find_s or not isinstance(rep_s, str):
+                    continue
+                if find_s in updated:
+                    updated = updated.replace(find_s, rep_s, 1)
+                    applied += 1
+            if applied > 0:
+                return updated
+            raise ValueError("None of the returned repair patches matched the current LaTeX.")
+    except ValueError:
+        if r"\documentclass" not in (raw_output or ""):
+            raise
+    return extract_latex_document(raw_output)
+
+
+def repair_resume_latex_with_llm(
+    latex_source: str,
+    violations: List[str],
+    reference_latex: str = "",
+) -> str:
+    """Ask the LLM (with FULL Resume_Creation_Rules.md) to fix specific LaTeX or PDF rule violations."""
+    if not violations:
+        return latex_source
+
+    rules_text = load_resume_creation_rules()
+    allowed_urls = _get_allowed_catalog_urls()
+    current = latex_source
+    _, pre_latex_violations = validate_latex_against_rules(
+        current,
+        reference_latex=reference_latex,
+        allowed_urls=allowed_urls,
+    )
+    current_violations = list(dict.fromkeys(list(violations) + pre_latex_violations))
+
+    for rnd in range(1, _MAX_RULE_REPAIR_ROUNDS + 1):
+        prompt = get_resume_rules_repair_prompt(
+            latex_source=current,
+            violations=current_violations,
+            rules_text=rules_text,
+        )
+        try:
+            raw_output = get_llm_response(prompt, temperature=0.0, model_names=ELIGIBILITY_MODELS)
+        except AllTokensExhaustedException:
+            raise
+
+        try:
+            repaired = _apply_latex_patches(current, raw_output)
+        except ValueError as extract_err:
+            logger.warning("Rule repair round %d returned unusable output: %s", rnd, extract_err)
+            continue
+
+        struct_ok, struct_issues = validate_latex_structure(repaired, reference_latex=reference_latex)
+        if not struct_ok:
+            logger.warning("Rule repair round %d produced invalid LaTeX structure: %s", rnd, "; ".join(struct_issues))
+            current_violations = current_violations + struct_issues
+            continue
+
+        rules_ok, new_violations = validate_latex_against_rules(
+            repaired,
+            reference_latex=reference_latex,
+            allowed_urls=allowed_urls,
+        )
+        if rules_ok:
+            logger.info("Rule repair round %d resolved all LaTeX rule violations.", rnd)
+            return repaired
+
+        if len(new_violations) < len(current_violations):
+            current = repaired
+            current_violations = new_violations
+        logger.warning(
+            "Rule repair round %d left %d violation(s): %s",
+            rnd, len(new_violations), "; ".join(new_violations[:5]),
+        )
+
+    return current
+
+
+def _validate_and_repair_rendered(
+    rendered: str,
+    reference_latex: str,
+    label: str,
+) -> str:
+    allowed_urls = _get_allowed_catalog_urls()
+    struct_ok, struct_issues = validate_latex_structure(rendered, reference_latex=reference_latex)
+    if not struct_ok:
+        raise ValueError(f"{label} failed LaTeX structure validation: {'; '.join(struct_issues)}")
+
+    rules_ok, violations = validate_latex_against_rules(
+        rendered,
+        reference_latex=reference_latex,
+        allowed_urls=allowed_urls,
+    )
+    if rules_ok:
+        return rendered
+
+    logger.warning("%s violated Resume_Creation_Rules.md (%d issue(s)); invoking LLM repair: %s", label, len(violations), "; ".join(violations[:6]))
+    repaired = repair_resume_latex_with_llm(rendered, violations, reference_latex=reference_latex)
+    final_ok, final_violations = validate_latex_against_rules(
+        repaired,
+        reference_latex=reference_latex,
+        allowed_urls=allowed_urls,
+    )
+    if not final_ok:
+        raise ValueError(f"{label} still violates Resume_Creation_Rules.md after repair: {'; '.join(final_violations[:8])}")
+    return repaired
 
 
 def optimize_resume_latex(
@@ -381,10 +628,11 @@ def optimize_resume_latex(
     attempt: int = 1,
     candidate_profile_truth: str = "",
 ) -> str:
-    """Dynamically tailor text content inside the original template's 4 editable sections."""
+    """Dynamically tailor resume content obeying the complete Resume_Creation_Rules.md."""
     template = parse_resume_template(profile_name, latex_source)
     template_payload = template_to_prompt_payload(template)
     truth = candidate_profile_truth or _build_factual_profile_truth()
+    rules_text = load_resume_creation_rules()
 
     prompt = get_resume_slot_optimization_prompt(
         profile_name=profile_name,
@@ -394,6 +642,7 @@ def optimize_resume_latex(
         candidate_profile_truth=truth,
         attempt=attempt,
         project_catalog=build_project_catalog_prompt_payload(),
+        rules_text=rules_text,
     )
 
     try:
@@ -403,19 +652,15 @@ def optimize_resume_latex(
 
     coerced = _coerce_slots_strictly(template, raw_slots, allow_length_overflow=False)
     rendered = render_template_latex(template, coerced)
-
-    valid, issues = validate_latex_structure(rendered, reference_latex=latex_source)
-    if not valid:
-        raise ValueError(f"Rendered template LaTeX failed validation on attempt {attempt}: {'; '.join(issues)}")
-
-    return rendered
+    return _validate_and_repair_rendered(rendered, latex_source, f"Optimization attempt {attempt}")
 
 
 def tighten_resume_latex_with_llm(latex_source: str, page_count: int) -> str:
-    """Condense bullet wording while keeping the EXACT original LaTeX layout untouched."""
+    """Condense bullet wording while obeying the complete Resume_Creation_Rules.md & exact layout."""
     template = parse_resume_template("Resume", latex_source)
     payload = template_to_prompt_payload(template)
-    prompt = get_one_page_content_condense_prompt(payload, page_count)
+    rules_text = load_resume_creation_rules()
+    prompt = get_one_page_content_condense_prompt(payload, page_count, rules_text=rules_text)
 
     try:
         raw_slots = _invoke_slots_json(prompt, temperature=0.1)
@@ -424,9 +669,4 @@ def tighten_resume_latex_with_llm(latex_source: str, page_count: int) -> str:
 
     coerced = _coerce_slots_strictly(template, raw_slots, allow_length_overflow=False, shrink_mode=True)
     rendered = render_template_latex(template, coerced)
-
-    valid, issues = validate_latex_structure(rendered, reference_latex=latex_source)
-    if not valid:
-        raise ValueError(f"Condensed template LaTeX failed validation: {'; '.join(issues)}")
-
-    return rendered
+    return _validate_and_repair_rendered(rendered, latex_source, "One-page wording condense")

@@ -9,7 +9,9 @@ from resume_creation.models import (
     ResumeMatchEvaluation,
 )
 from resume_creation.optimizer import (
+    _get_allowed_catalog_urls,
     optimize_resume_latex,
+    repair_resume_latex_with_llm,
     tighten_resume_latex_with_llm,
 )
 from utils.generic_llm import AllTokensExhaustedException
@@ -52,10 +54,19 @@ def optimize_and_reevaluate(
         baseline_evaluation.shortlisting_chances,
     )
 
+    allowed_urls = _get_allowed_catalog_urls()
+
+    def _repair_fn(tex: str, violations: list) -> str:
+        return repair_resume_latex_with_llm(tex, violations, reference_latex=baseline_latex)
+
     baseline_pdf = compile_latex_to_pdf(
         baseline_latex,
         llm_tighten_fn=tighten_resume_latex_with_llm,
         allow_layout_override=False,
+        reference_latex=baseline_latex,
+        verify_rules=True,
+        llm_repair_fn=_repair_fn,
+        allowed_urls=allowed_urls,
     )
     final_baseline_latex = baseline_pdf.latex_source or baseline_latex
     final_baseline_text = baseline_plain_text
@@ -117,6 +128,10 @@ def optimize_and_reevaluate(
             opt_latex,
             llm_tighten_fn=tighten_resume_latex_with_llm,
             allow_layout_override=False,
+            reference_latex=baseline_latex,
+            verify_rules=True,
+            llm_repair_fn=_repair_fn,
+            allowed_urls=allowed_urls,
         )
         final_opt_latex = opt_pdf.latex_source or opt_latex
         opt_plain_text = extract_resume_text_for_matching(final_opt_latex)

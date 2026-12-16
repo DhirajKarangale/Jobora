@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional
 
 from resume_creation.models import ResumeMatchEvaluation
 from resume_creation.projects_catalog import build_project_catalog_prompt_payload
+from resume_creation.rules_validator import load_resume_creation_rules
 
 
 def _build_full_job_payload(job_info: Dict[str, Any], *, include_eligibility_hints: bool = True) -> Dict[str, Any]:
@@ -216,7 +217,9 @@ def get_resume_slot_optimization_prompt(
     candidate_profile_truth: str,
     attempt: int = 1,
     project_catalog: Optional[List[Dict[str, Any]]] = None,
+    rules_text: Optional[str] = None,
 ) -> str:
+    full_rules = (rules_text or load_resume_creation_rules()).strip()
     job_payload = _build_full_job_payload(job_info)
     catalog_payload = (
         project_catalog
@@ -225,6 +228,7 @@ def get_resume_slot_optimization_prompt(
     )
     proj_slots = template_payload.get("projects", [])
     slot_bullet_counts = [len(p.get("bullets", [])) for p in proj_slots]
+    ach_count = len(template_payload.get("achievements", []))
 
     eval_feedback = {
         "current_score": evaluation.matching_score,
@@ -238,44 +242,35 @@ def get_resume_slot_optimization_prompt(
         "summary": evaluation.summary,
     }
 
-    return f"""You are an expert technical resume editor dynamically tailoring CONTENT ONLY inside a locked resume template (Attempt {attempt}).
+    return f"""You are an expert technical resume editor dynamically tailoring CONTENT ONLY inside a locked LaTeX resume template (Attempt {attempt}, structured slot-filling mode).
 
-DYNAMIC 4-SECTION OPTIMIZATION WORKFLOW:
-Analyze the complete target job details (description, required/preferred skills, responsibilities, experience requirements) and update ONLY these four sections. Contact Details, Company Names, Job Titles/Dates, Achievements, Education, and LaTeX formatting are locked outside your JSON.
+MANDATORY RESUME CREATION RULES (COMPLETE, VERBATIM — FOLLOW EVERY RULE STRICTLY):
+{full_rules}
 
-1. **ROLE (`headline`):**
-   - Dynamically align the professional headline cleanly with the target job's actual role/title and focus.
-   - Keep it concise, natural, and recruiter-friendly (max ~56 characters, no duplicated or awkward mashups).
+STRICT FACTUAL ACCURACY & ATS POLICY:
+- Include ONLY skills, tools, frameworks, experience, projects, metrics, and achievements that are EXPLICITLY supported by CANDIDATE PROFILE CONTEXT, PROJECT_CATALOG, or CURRENT_TEMPLATE_SLOTS.
+- NEVER invent, fabricate, or claim skills, technologies, employers, job titles, dates, certifications, or metrics that the candidate does not actually have.
+- Optimize phrasing, ordering, and selection of the candidate's REAL strengths to maximize genuine ATS match against COMPLETE TARGET JOB DETAILS.
+- Use simple, professional, grammatically correct, human-readable engineering language. Zero spelling or grammar errors. No dangling pronouns (its, this, that).
 
-2. **SKILLS (`skills`):**
-   - EXACT same number of rows ({len(template_payload.get("skills", []))}).
-   - **LOCK CATEGORY LABELS:** Copy each row's exact original `label` verbatim.
-   - Dynamically reorder and prioritize the most job-relevant skills first in each matching category.
-   - Add missing required or preferred keywords from the target job details into their semantically matching skill category so the resume tightly fits the job requirements and maximizes ATS match.
-   - Keep skills cleanly categorized; avoid dumping unrelated soft-skills into technical rows.
+SLOT-FILLING INSTRUCTIONS (ALL OTHER LAYOUT/PREAMBLE/CONTACT/EDUCATION/URLS ARE LOCKED OUTSIDE YOUR JSON):
+1. `headline`: Align cleanly with the target role, ASCII '-' only, max 58 chars, concise. (Renderer syncs `pdftitle` automatically.)
+2. `skills`: EXACT same row count ({len(template_payload.get("skills", []))}). Copy each row's exact `label` verbatim. Reorder most job-relevant REAL skills first. NO trailing period. Keep balanced lengths (125-300 chars for 5 rows; up to 375 chars if 4 rows).
+3. `experience`: EXACT same company count and bullet count per company.
+   - `summary`: 1 line, MUST start with `Summary: `, max 145 visible chars, end with `.`.
+   - `bullets`: 1 visual line each (`103-120` visible chars), distinct strong opening verbs, Action -> Tech -> Metric/Impact, end with `.`, selectively wrap key tech/metrics in `**bold**`.
+4. `achievements_order`: Permutation of `[0..{max(0, ach_count - 1)}]` prioritizing the most role-relevant existing achievements (do NOT rewrite achievement text or drop links).
+5. `projects`: EXACT same count ({len(proj_slots)}) and bullet count per slot: {slot_bullet_counts}.
+   - Choose and order {len(proj_slots)} DISTINCT projects from PROJECT_CATALOG (most relevant first) using each project's exact `title`.
+   - `tech_stack`: 1 line, max 86 chars, and visible header `<title> (<year>) - <tech_stack>` max 105 chars.
+   - `summary`: 1 line, NO `Summary:` prefix, max 145 visible chars, end with `.`.
+   - `bullets`: 1 visual line each (`103-120` visible chars), distinct opening verbs per project, end with `.`, preserve any inline package/link names from `inline_links` so hyperlinks remain intact.
 
-3. **EXPERIENCE (`experience`):**
-   - EXACT same number of companies and EXACT same number of bullets per company.
-   - Dynamically tailor each bullet to highlight the responsibilities, technologies, architecture patterns, and achievements that matter most for this target job.
-   - Integrate missing job-description keywords naturally using clear, active, human-readable engineering language with zero grammatical mistakes.
-   - Preserve existing quantitative impact metrics where they fit; do not invent fake employers, dates, certifications, or fabricated numeric metrics.
-   - Avoid passive or weak boilerplate wording; write strong ownership-driven bullets.
-
-4. **PROJECTS (`projects`):**
-   - EXACT same number of project slots ({len(proj_slots)}) and EXACT bullet count per slot: {slot_bullet_counts}.
-   - Dynamically choose and order the top {len(proj_slots)} **distinct** projects from PROJECT_CATALOG that align best with the target job requirements (most relevant project first).
-   - Use each chosen project's exact `title` from PROJECT_CATALOG.
-   - Dynamically tailor each selected project's `tech_stack` and bullets to emphasize job-aligned technologies and integrate missing relevant job keywords naturally while keeping each project's core concept coherent.
-   - Preserve any inline package/link names listed in that project's `inline_links` field when relevant so existing hyperlinks remain intact.
-
-DYNAMIC KEYWORD & ATS POLICY:
-- Goal: achieve >95% matching score and VERY_HIGH shortlisting chances with natural, readable phrasing and zero grammar errors.
-- If important technical keywords, tools, frameworks, or domain phrases from COMPLETE TARGET JOB DETAILS are missing from the current resume, add them dynamically into the most appropriate section (`skills`, `experience`, or `projects`) while keeping descriptions realistic and coherent.
-
-CRITICAL LENGTH & FORMAT-LOCK RULES:
-- For every skill row and every bullet, aim for plain character length between 85% and 105% of that slot's `target_chars` so the resume fits strictly on ONE PAGE using the exact original template layout.
-- Plain text + `**double asterisks**` bold emphasis ONLY. Do NOT output LaTeX commands (no \\textbf, no \\href, no \\item, no \\%, no \\&). Use plain characters (&, %, <, >, +, #).
-- Keep each project `tech_stack` concise enough for a single line (roughly <= 95 chars).
+CRITICAL CHARACTER SAFETY RULES (FOR JSON CONTENT):
+- Plain ASCII text ONLY plus `**double asterisks**` strictly for selective bolding (the renderer converts `**...**` to `\\textbf{{...}}` and escapes `&`/`%` to `\\&`/`\\%` automatically).
+- Inside JSON strings, write plain `&` and `%` (do NOT write `\\&`, `\\%`, `\\textbf`, `\\href`, `\\item`, `\\textless`, `\\textgreater`, or any other backslash escape).
+- Do NOT output ANY forbidden visible characters anywhere in your strings: `< > [ ] {{ }} " \\ ` | ^ _ * ? ! = ~ $ #` (use ONLY `, . : ; ' - ( ) + % / &`; never put `#` or `<` or `>` — write `under 5 min`, `sub-850ms`, `over 95%`, `or`, ASCII `-`).
+- Zero emojis, zero Unicode/non-ASCII, zero curly quotes, zero en/em dashes.
 
 COMPLETE TARGET JOB DETAILS:
 {json.dumps(job_payload, ensure_ascii=False)}
@@ -283,10 +278,10 @@ COMPLETE TARGET JOB DETAILS:
 FULL EVALUATION FEEDBACK:
 {json.dumps(eval_feedback, ensure_ascii=False)}
 
-CANDIDATE PROFILE CONTEXT:
+CANDIDATE PROFILE CONTEXT (FACTUAL SOURCE OF TRUTH):
 {candidate_profile_truth}
 
-PROJECT_CATALOG (LOADED DYNAMICALLY FROM CANDIDATE PROFILE — CHOOSE & ORDER {len(proj_slots)} DISTINCT PROJECTS):
+PROJECT_CATALOG (CHOOSE & ORDER {len(proj_slots)} DISTINCT PROJECTS):
 {json.dumps(catalog_payload, ensure_ascii=False)}
 
 CURRENT_TEMPLATE_SLOTS:
@@ -300,10 +295,11 @@ Return ONLY a valid JSON object (no markdown fences, no commentary, no double qu
     {{"label": "", "value": ""}}
   ],
   "experience": [
-    {{"company": "", "bullets": [""]}}
+    {{"company": "", "summary": "Summary: ...", "bullets": [""]}}
   ],
+  "achievements_order": [0, 1, 2, 3, 4],
   "projects": [
-    {{"title": "", "tech_stack": "", "bullets": [""]}}
+    {{"title": "", "tech_stack": "", "summary": "", "bullets": [""]}}
   ]
 }}
 """
@@ -312,15 +308,21 @@ Return ONLY a valid JSON object (no markdown fences, no commentary, no double qu
 def get_one_page_content_condense_prompt(
     template_payload: Dict[str, Any],
     page_count: int,
+    rules_text: Optional[str] = None,
 ) -> str:
+    full_rules = (rules_text or load_resume_creation_rules()).strip()
+    ach_count = len(template_payload.get("achievements", []))
     return f"""The rendered resume using the EXACT original layout spilled onto {page_count} pages.
-Shorten the longest bullets slightly (by ~10-18% characters each) so the resume fits cleanly on EXACTLY ONE PAGE without changing the template layout, font size, or margins.
+Shorten the longest bullets slightly (by ~10-18% characters each) so the resume fits cleanly on EXACTLY ONE PAGE without changing the template layout, font size, margins, or factual accuracy.
 
-RULES:
-- Keep the EXACT same headline, exact skill category labels, exact number of skills items, exact companies, exact bullets per company, exact project titles and order, exact project tech_stack, and exact bullets per project.
-- Preserve key technical keywords, inline package/link names, quantitative metrics, companies, and dates.
-- Do NOT output LaTeX commands — use plain text and **double asterisks** for bold.
-- Zero grammatical mistakes, crisp active phrasing.
+MANDATORY RESUME CREATION RULES (COMPLETE, VERBATIM — FOLLOW EVERY RULE STRICTLY):
+{full_rules}
+
+CONDENSING RULES (structured slot-filling mode):
+- Keep the EXACT same headline, exact skill category labels, exact skill row count (no trailing periods), exact companies, exact `Summary: ` prefix (max 145 chars, ends with `.`), exact project titles and order, exact project `tech_stack` (max 86 chars), and exact project `summary` (no `Summary:`, max 145 chars, ends with `.`).
+- Keep bullets concise (1 line, max 120 visible chars, end with `.`), preserving key real technical keywords, inline package/link names, metrics, and factual accuracy. Do NOT invent anything.
+- Do NOT output LaTeX commands or forbidden visible characters (`< > [ ] {{ }} " \\ ` | ^ _ * ? ! = ~ $ #`). Plain ASCII + `**bold**` only; write plain `&` and `%` (renderer escapes them for LaTeX).
+- Keep `achievements_order` as `[0..{max(0, ach_count - 1)}]`.
 
 CURRENT SLOTS:
 {json.dumps(template_payload, ensure_ascii=False)}
@@ -329,7 +331,41 @@ Return ONLY valid JSON with the exact keys:
 {{
   "headline": "",
   "skills": [{{"label": "", "value": ""}}],
-  "experience": [{{"company": "", "bullets": [""]}}],
-  "projects": [{{"title": "", "tech_stack": "", "bullets": [""]}}]
+  "experience": [{{"company": "", "summary": "Summary: ...", "bullets": [""]}}],
+  "achievements_order": [0, 1, 2, 3, 4],
+  "projects": [{{"title": "", "tech_stack": "", "summary": "", "bullets": [""]}}]
 }}
+"""
+
+
+def get_resume_rules_repair_prompt(
+    latex_source: str,
+    violations: List[str],
+    rules_text: Optional[str] = None,
+) -> str:
+    full_rules = (rules_text or load_resume_creation_rules()).strip()
+    violations_block = "\n".join(f"- {v}" for v in violations)
+    return f"""You are a strict LaTeX/LuaLaTeX resume repair editor.
+Fix EVERY violation listed below using minimal surgical replacements while preserving 100% of the factual content, preamble, layout, contact info, existing `\\href` URLs, section order, and strict 1-page fit.
+
+MANDATORY RESUME CREATION RULES (COMPLETE, VERBATIM — FOLLOW EVERY RULE STRICTLY):
+{full_rules}
+
+VIOLATIONS TO FIX:
+{violations_block}
+
+REPAIR RULES:
+- Fix ONLY the exact lines/snippets needed to resolve every violation above and keep the resume compiling cleanly with LuaLaTeX to EXACTLY ONE PAGE.
+- Do NOT invent skills, experience, metrics, projects, or URLs.
+- Do NOT use forbidden characters (`< > [ ] {{ }} " \\ ` | ^ _ * ? ! = ~ $ #`) in visible text, and do NOT use forbidden macros (`\\textless`, `\\textgreater`, `\\textbar`, `\\textquotedbl`, `\\textbackslash`, `\\textasciitilde`, `\\textasciicircum`, `\\textunderscore`). Rephrase cleanly (e.g., `under 5 min`, `sub-850ms`, `over 95%`, ASCII `-`).
+- Keep `pdftitle` synchronized with the role headline using exact format `pdftitle={{Dhiraj Karangale - <exact headline> Resume}}`, keep `Summary: ` prefix on WORK EXPERIENCE summary, periods on all bullets/summaries, and NO trailing periods on SKILLS rows.
+- Return ONLY a valid JSON object (no markdown fences, no commentary) listing exact find/replace patches (JSON-escape backslashes properly as `\\\\`):
+{{
+  "patches": [
+    {{"find": "exact substring from CURRENT LATEX", "replace": "rule-compliant replacement"}}
+  ]
+}}
+
+CURRENT LATEX:
+{latex_source}
 """

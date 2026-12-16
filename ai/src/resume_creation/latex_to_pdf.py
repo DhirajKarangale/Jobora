@@ -4,17 +4,19 @@ import re
 import tempfile
 import time
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, Iterable, List, Optional
 
 import pytinytex
 from pypdf import PdfReader
 
 from resume_creation.models import PdfBuildResult
+from resume_creation.rules_validator import validate_latex_against_rules, validate_pdf_against_rules
 
 logger = logging.getLogger(__name__)
 
 _DEFAULT_ENGINE = "lualatex"
 _MAX_LLM_TIGHTEN_ROUNDS = 2
+_MAX_RULE_REPAIR_ROUNDS = 2
 _REQUIRED_TINYTEX_PACKAGES = (
     "tex-gyre",
     "lua-ul",
@@ -329,12 +331,15 @@ def compile_latex_to_pdf(
     auto_install: bool = True,
     llm_tighten_fn: Optional[Callable[[str, int], str]] = None,
     allow_layout_override: bool = False,
+    reference_latex: str = "",
+    verify_rules: bool = True,
+    llm_repair_fn: Optional[Callable[[str, List[str]], str]] = None,
+    allowed_urls: Optional[Iterable[str]] = None,
 ) -> PdfBuildResult:
-    """Compile LaTeX source to PDF via PyTinyTeX and enforce a strict 1-page output.
-
-    By default (`allow_layout_override=False`), the original template's margins,
-    font sizes, and spacing are preserved byte-for-byte; if the PDF exceeds 1 page,
-    only the wording is condensed via `llm_tighten_fn`.
+    """Compile LaTeX source to PDF via PyTinyTeX and enforce:
+    1. Strictly 1-page output (layout locked by default; condenses wording via `llm_tighten_fn`).
+    2. When `verify_rules=True`, extracted PDF text must satisfy Resume_Creation_Rules.md
+       (auto-corrected via `llm_repair_fn` + recompiled when violated).
     """
     if not latex_source or not latex_source.strip():
         return PdfBuildResult(success=False, error="Empty LaTeX source provided.")
@@ -346,8 +351,16 @@ def compile_latex_to_pdf(
 
     adjustments: List[str] = []
     current_latex = latex_source
+    repair_rounds_used = 0
 
-    def _finalize(pdf_path: str, page_count: int, final_latex: str, ok: bool, err: Optional[str] = None) -> PdfBuildResult:
+    def _finalize(
+        pdf_path: str,
+        page_count: int,
+        final_latex: str,
+        ok: bool,
+        err: Optional[str] = None,
+        rule_violations: Optional[List[str]] = None,
+    ) -> PdfBuildResult:
         pdf_bytes = Path(pdf_path).read_bytes() if pdf_path and os.path.exists(pdf_path) else None
         saved_path = None
         if ok and output_pdf_path and pdf_bytes:
@@ -360,73 +373,174 @@ def compile_latex_to_pdf(
             page_count=page_count,
             latex_source=final_latex,
             layout_adjustments=adjustments,
+            rule_violations=list(rule_violations or []),
             error=err,
         )
 
-    with tempfile.TemporaryDirectory(prefix="jobora_latex_") as tmpdir:
-        # Step 1: Compile with the EXACT original template formatting
-        ok, pdf_path, pages, err = _compile_once(current_latex, tmpdir, engine=engine, auto_install=auto_install)
-        if not ok:
-            return PdfBuildResult(success=False, latex_source=current_latex, layout_adjustments=adjustments, error=err)
+    def _try_repair(tex: str, violations: List[str]) -> Optional[str]:
+        nonlocal repair_rounds_used
+        if llm_repair_fn is None or repair_rounds_used >= _MAX_RULE_REPAIR_ROUNDS:
+            return None
+        repair_rounds_used += 1
+        logger.info(
+            "Running LLM rule repair round %d/%d for %d violation(s).",
+            repair_rounds_used,
+            _MAX_RULE_REPAIR_ROUNDS,
+            len(violations),
+        )
+        try:
+            repaired = llm_repair_fn(tex, violations)
+        except Exception as repair_err:
+            if type(repair_err).__name__ == "AllTokensExhaustedException":
+                raise
+            logger.warning("LLM rule repair round %d failed: %s", repair_rounds_used, repair_err)
+            return None
+        adjustments.append(f"llm_rules_repair_round_{repair_rounds_used}")
+        return repaired
 
-        if pages == 1 and pdf_path:
-            return _finalize(pdf_path, pages, current_latex, ok=True)
+    with tempfile.TemporaryDirectory(prefix="jobora_latex_") as tmpdir:
+        # Step 1: Compile with the EXACT original template formatting (with optional compile-error repair)
+        ok, pdf_path, pages, err = _compile_once(current_latex, tmpdir, engine=engine, auto_install=auto_install)
+        while not ok:
+            repaired = _try_repair(current_latex, [f"LuaLaTeX compilation error: {err}"])
+            if not repaired:
+                return PdfBuildResult(
+                    success=False,
+                    latex_source=current_latex,
+                    layout_adjustments=adjustments,
+                    rule_violations=[err],
+                    error=err,
+                )
+            current_latex = repaired
+            ok, pdf_path, pages, err = _compile_once(current_latex, tmpdir, engine=engine, auto_install=auto_install)
 
         last_pdf_path = pdf_path
         last_pages = pages
 
-        # Step 2: Condense wording ONLY (keeps exact original margins, font size, and spacing)
-        if llm_tighten_fn is not None:
-            llm_base_latex = current_latex
-            for rnd in range(1, _MAX_LLM_TIGHTEN_ROUNDS + 1):
-                logger.info(
-                    "Resume is %d pages with original layout; condensing wording round %d (layout locked).",
+        # Step 2: Ensure 1-page fit AND extracted-PDF-text rule compliance
+        while True:
+            if last_pages != 1 and llm_tighten_fn is not None:
+                llm_base_latex = current_latex
+                for rnd in range(1, _MAX_LLM_TIGHTEN_ROUNDS + 1):
+                    logger.info(
+                        "Resume is %d pages with original layout; condensing wording round %d (layout locked).",
+                        last_pages,
+                        rnd,
+                    )
+                    try:
+                        condensed_latex = llm_tighten_fn(llm_base_latex, last_pages)
+                    except Exception as llm_err:
+                        if type(llm_err).__name__ == "AllTokensExhaustedException":
+                            raise
+                        logger.warning("LLM one-page wording condense round %d failed: %s", rnd, llm_err)
+                        break
+
+                    ok, cand_pdf, cand_pages, cand_err = _compile_once(
+                        condensed_latex, tmpdir, engine=engine, auto_install=auto_install
+                    )
+                    if not ok:
+                        logger.warning("Condensed LaTeX round %d failed to compile: %s", rnd, cand_err)
+                        continue
+
+                    adjustments.append(f"llm_content_condense_round_{rnd}")
+                    llm_base_latex = condensed_latex
+                    current_latex = condensed_latex
+                    last_pdf_path = cand_pdf
+                    last_pages = cand_pages
+                    if cand_pages == 1 and cand_pdf:
+                        break
+
+            # Optional layout override ONLY when explicitly opted in
+            if last_pages != 1 and allow_layout_override:
+                for level in range(1, len(_LAYOUT_LEVELS) + 1):
+                    tightened = apply_layout_tightening(current_latex, level)
+                    ok, cand_pdf, cand_pages, cand_err = _compile_once(
+                        tightened, tmpdir, engine=engine, auto_install=auto_install
+                    )
+                    if not ok:
+                        logger.warning("Layout tightening level %d failed to compile: %s", level, cand_err)
+                        continue
+                    adjustments.append(_LAYOUT_LEVELS[level - 1]["name"])
+                    current_latex = tightened
+                    last_pdf_path = cand_pdf
+                    last_pages = cand_pages
+                    if cand_pages == 1 and cand_pdf:
+                        break
+
+            if last_pages != 1 or not last_pdf_path:
+                err_msg = f"Resume still exceeds one page ({last_pages} pages) with original template format."
+                return _finalize(
+                    last_pdf_path or "",
                     last_pages,
-                    rnd,
+                    current_latex,
+                    ok=False,
+                    err=err_msg,
+                    rule_violations=[err_msg],
                 )
-                try:
-                    condensed_latex = llm_tighten_fn(llm_base_latex, last_pages)
-                except Exception as llm_err:
-                    if type(llm_err).__name__ == "AllTokensExhaustedException":
-                        raise
-                    logger.warning("LLM one-page wording condense round %d failed: %s", rnd, llm_err)
-                    break
 
-                ok, cand_pdf, cand_pages, cand_err = _compile_once(
-                    condensed_latex, tmpdir, engine=engine, auto_install=auto_install
+            if not verify_rules:
+                return _finalize(last_pdf_path, last_pages, current_latex, ok=True)
+
+            # Verify BOTH final LaTeX rules (structure, pdftitle, lengths, macros) AND extracted PDF text
+            pdf_ok, pdf_violations, verified_pages, _ = validate_pdf_against_rules(
+                last_pdf_path,
+                reference_latex=reference_latex or current_latex,
+            )
+            latex_ok, latex_violations = validate_latex_against_rules(
+                current_latex,
+                reference_latex=reference_latex or current_latex,
+                allowed_urls=allowed_urls,
+            )
+            combined_violations = list(dict.fromkeys(list(pdf_violations) + list(latex_violations)))
+            if pdf_ok and latex_ok and verified_pages == 1:
+                return _finalize(last_pdf_path, verified_pages, current_latex, ok=True)
+
+            logger.warning(
+                "Generated PDF/LaTeX violated Resume_Creation_Rules.md (%d issue(s)): %s",
+                len(combined_violations),
+                "; ".join(combined_violations[:6]),
+            )
+            repaired = _try_repair(current_latex, combined_violations)
+            if not repaired:
+                return _finalize(
+                    last_pdf_path,
+                    verified_pages,
+                    current_latex,
+                    ok=False,
+                    err=f"PDF/LaTeX rule verification failed: {'; '.join(combined_violations[:5])}",
+                    rule_violations=combined_violations,
                 )
-                if not ok:
-                    logger.warning("Condensed LaTeX round %d failed to compile: %s", rnd, cand_err)
-                    continue
 
-                adjustments.append(f"llm_content_condense_round_{rnd}")
-                llm_base_latex = condensed_latex
-                current_latex = condensed_latex
+            ok, cand_pdf, cand_pages, cand_err = _compile_once(
+                repaired, tmpdir, engine=engine, auto_install=auto_install
+            )
+            if not ok:
+                logger.warning("Repaired LaTeX failed to compile: %s", cand_err)
+                current_latex = repaired
+                repaired2 = _try_repair(current_latex, [f"LuaLaTeX compilation error: {cand_err}"])
+                if not repaired2:
+                    return PdfBuildResult(
+                        success=False,
+                        latex_source=current_latex,
+                        layout_adjustments=adjustments,
+                        rule_violations=combined_violations + [cand_err],
+                        error=f"Repaired LaTeX failed to compile: {cand_err}",
+                    )
+                ok2, cand_pdf2, cand_pages2, cand_err2 = _compile_once(
+                    repaired2, tmpdir, engine=engine, auto_install=auto_install
+                )
+                if not ok2 or not cand_pdf2:
+                    return PdfBuildResult(
+                        success=False,
+                        latex_source=repaired2,
+                        layout_adjustments=adjustments,
+                        rule_violations=combined_violations + [cand_err2],
+                        error=f"Repaired LaTeX failed to compile: {cand_err2}",
+                    )
+                current_latex = repaired2
+                last_pdf_path = cand_pdf2
+                last_pages = cand_pages2
+            else:
+                current_latex = repaired
                 last_pdf_path = cand_pdf
                 last_pages = cand_pages
-                if cand_pages == 1 and cand_pdf:
-                    return _finalize(cand_pdf, cand_pages, condensed_latex, ok=True)
-
-        # Step 3: Optional layout override ONLY when explicitly opted in
-        if allow_layout_override:
-            for level in range(1, len(_LAYOUT_LEVELS) + 1):
-                tightened = apply_layout_tightening(current_latex, level)
-                ok, cand_pdf, cand_pages, cand_err = _compile_once(
-                    tightened, tmpdir, engine=engine, auto_install=auto_install
-                )
-                if not ok:
-                    logger.warning("Layout tightening level %d failed to compile: %s", level, cand_err)
-                    continue
-                adjustments.append(_LAYOUT_LEVELS[level - 1]["name"])
-                last_pdf_path = cand_pdf
-                last_pages = cand_pages
-                if cand_pages == 1 and cand_pdf:
-                    return _finalize(cand_pdf, cand_pages, tightened, ok=True)
-
-        return _finalize(
-            last_pdf_path or "",
-            last_pages,
-            current_latex,
-            ok=False,
-            err=f"Resume still exceeds one page ({last_pages} pages) with original template format.",
-        )

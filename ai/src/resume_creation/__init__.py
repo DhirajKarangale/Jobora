@@ -41,8 +41,16 @@ from resume_creation.optimizer import (
     extract_latex_document,
     find_hallucinated_terms,
     optimize_resume_latex,
+    repair_resume_latex_with_llm,
     tighten_resume_latex_with_llm,
     validate_latex_structure,
+)
+from resume_creation.rules_validator import (
+    RESUME_RULES_PATH,
+    extract_pdf_text,
+    load_resume_creation_rules,
+    validate_latex_against_rules,
+    validate_pdf_against_rules,
 )
 from resume_creation.projects_catalog import (
     CatalogProject,
@@ -83,7 +91,13 @@ __all__ = [
     "find_hallucinated_terms",
     "validate_latex_structure",
     "optimize_resume_latex",
+    "repair_resume_latex_with_llm",
     "tighten_resume_latex_with_llm",
+    "RESUME_RULES_PATH",
+    "load_resume_creation_rules",
+    "validate_latex_against_rules",
+    "extract_pdf_text",
+    "validate_pdf_against_rules",
     "PROJECT_CATALOG",
     "CatalogProject",
     "get_project_catalog",

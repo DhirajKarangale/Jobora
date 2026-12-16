@@ -67,6 +67,7 @@ class PdfBuildResult:
     page_count: int = 0
     latex_source: str = ""
     layout_adjustments: List[str] = field(default_factory=list)
+    rule_violations: List[str] = field(default_factory=list)
     error: Optional[str] = None
 
 

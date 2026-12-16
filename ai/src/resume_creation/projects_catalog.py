@@ -265,7 +265,7 @@ def _parse_projects_from_profile_markdown() -> Dict[str, CatalogProject]:
                 for lk, lv in ov_links.items():
                     inline_links.setdefault(lk, lv)
 
-        default_tech = _build_compact_tech_stack(tech_raw, max_len=88) if tech_raw else ""
+        default_tech = _build_compact_tech_stack(tech_raw, max_len=86) if tech_raw else ""
         if not highlights and summary:
             highlights = [summary]
 
