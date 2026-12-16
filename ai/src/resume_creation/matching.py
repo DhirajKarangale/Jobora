@@ -18,17 +18,18 @@ from utils.db import get_job
 from utils.generic_llm import AllTokensExhaustedException, get_llm_response
 from utils.latex_cleaner import _strip_latex
 from utils.parser import extract_json
-from utils.profile_parser import PROFILE_DIR, RESUME_FILES, parse_candidate_profile
+from utils.profile_parser import PROFILE_DIR, get_verified_resume_files, parse_candidate_profile
 
 logger = logging.getLogger(__name__)
 
 
 def get_resume_file_path(profile_name: str) -> str:
-    if profile_name not in RESUME_FILES:
+    resume_files = get_verified_resume_files()
+    if profile_name not in resume_files:
         raise ValueError(
-            f"Unsupported resume profile '{profile_name}'. Expected one of: {', '.join(RESUME_FILES.keys())}."
+            f"Unsupported resume profile '{profile_name}'. Expected one of: {', '.join(resume_files.keys())}."
         )
-    filename, _ = RESUME_FILES[profile_name]
+    filename, _ = resume_files[profile_name]
     path = os.path.join(PROFILE_DIR, filename)
     if not os.path.exists(path):
         raise FileNotFoundError(f"Resume template for profile '{profile_name}' not found at: {path}")
@@ -36,8 +37,9 @@ def get_resume_file_path(profile_name: str) -> str:
 
 
 def list_available_resumes() -> Dict[str, str]:
+    resume_files = get_verified_resume_files()
     available: Dict[str, str] = {}
-    for name, (filename, _) in RESUME_FILES.items():
+    for name, (filename, _) in resume_files.items():
         path = os.path.join(PROFILE_DIR, filename)
         if os.path.exists(path):
             available[name] = path
@@ -141,8 +143,8 @@ def _derive_default_matched_role(profile_name: str, job_info: Dict[str, Any]) ->
         return raw_role[:80]
     track_label = {
         "AI": "AI Engineer",
-        "Backend": "Backend Developer",
-        "FullStack": "Full-Stack Engineer",
+        "MERN": "MERN / Full-Stack Engineer",
+        "Java": "Java Backend Developer",
     }.get(profile_name, profile_name)
     if raw_role:
         return f"{raw_role} ({track_label})"[:80]

@@ -5,8 +5,10 @@ from langgraph.graph import END, START, StateGraph
 
 from graphs.constants import (
     ELIGIBILITY_MODELS,
+    ROLE_CATEGORY_PRIORITY,
     STRUCTURING_MODELS,
     VALID_RESUMES,
+    VALID_ROLE_CATEGORIES,
     _clean_portal_role,
     _deterministic_clean_jd,
     is_eligible_flag,
@@ -22,6 +24,11 @@ from graphs.experience import (
     _normalize_structured_data,
     _parse_exp_phrase,
 )
+from graphs.role_classifier import (
+    classify_job_role,
+    evaluate_location_fit,
+    resolve_final_role_category,
+)
 
 logger = logging.getLogger(__name__)
 from graphs.prompts import (
@@ -36,6 +43,7 @@ from graphs.resume_selector import (
 from utils.generic_llm import AllTokensExhaustedException, invoke_llm
 from utils.profile_parser import (
     build_resume_profiles,
+    get_verified_resume_files,
     load_candidate_profile_text,
     parse_candidate_profile,
 )
@@ -43,7 +51,12 @@ from utils.profile_parser import (
 __all__ = [
     "JDState",
     "VALID_RESUMES",
+    "VALID_ROLE_CATEGORIES",
+    "ROLE_CATEGORY_PRIORITY",
     "is_eligible_flag",
+    "classify_job_role",
+    "evaluate_location_fit",
+    "resolve_final_role_category",
     "apply_hard_filters",
     "check_core_skill_overlap",
     "validate_llm_eligibility",
@@ -115,13 +128,24 @@ def eligibility_node(state: JDState) -> JDState:
     job_role = state.get("job_role", "")
     company = state.get("company", "")
 
-    # Layer 1: Recall-first hard filters (use cleaned text so HTML doesn't break sentence splits)
-    hard_filter_result = apply_hard_filters(structured_data, raw_text=effective_text, job_role=job_role)
+    # Layer 0: Priority-ordered role classification (AI=1 > MERN=2 > Java=3 > OTHER=4)
+    role_info = classify_job_role(structured_data, job_role=job_role, raw_text=effective_text)
+
+    # Layer 1: Tiered deterministic hard filters (AI flexible, MERN moderate, Java strict, OTHER ignored)
+    hard_filter_result = apply_hard_filters(
+        structured_data,
+        raw_text=effective_text,
+        job_role=job_role,
+        role_info=role_info,
+    )
     if hard_filter_result.get("override"):
+        rej_cat = hard_filter_result.get("role_category", role_info.get("category", "OTHER"))
         return {
             "eligibility_result": {
                 "Eligible": "NO",
                 "match_tier": "NO",
+                "role_category": rej_cat,
+                "role_priority": hard_filter_result.get("role_priority", ROLE_CATEGORY_PRIORITY.get(rej_cat, 4)),
                 "Reasoning": hard_filter_result.get("reason", "Ineligible based on hard filter."),
             },
             "profile_data": state.get("profile_data", ""),
@@ -132,33 +156,45 @@ def eligibility_node(state: JDState) -> JDState:
     rules_config = parsed_profile.get("rules_config", {})
     allowed_skills = parsed_profile.get("allowed_skills", set())
 
-    # Layer 2a: Core skill overlap (required_core_skills ONLY)
+    role_category = hard_filter_result.get("role_category", role_info.get("category", "OTHER"))
+    role_priority = hard_filter_result.get("role_priority", ROLE_CATEGORY_PRIORITY.get(role_category, 4))
+    location_check = hard_filter_result.get("location_check")
+    if isinstance(location_check, dict):
+        location_check = dict(location_check)
+        location_check["_evaluated_for"] = role_category
+
+    # Layer 2a: Core skill overlap (required_core_skills ONLY, tiered by role category)
     skill_check = check_core_skill_overlap(
         structured_data,
         allowed_skills,
         rules_config=rules_config,
         raw_text=effective_text,
+        role_category=role_category if role_category in VALID_RESUMES else None,
     )
     if skill_check.get("override"):
         return {
             "eligibility_result": {
                 "Eligible": "NO",
                 "match_tier": "NO",
+                "role_category": role_category,
+                "role_priority": role_priority,
                 "Reasoning": skill_check.get("reason", "Ineligible: core skill mismatch."),
             },
             "profile_data": compact_profile,
         }
 
     # Build concise context notes for the LLM
-    notes: List[str] = []
+    notes: List[str] = [
+        f"Pre-classified role category: {role_category} (priority={role_priority}, confidence={role_info.get('confidence', 'LOW')}) — {role_info.get('reason', '')}"
+    ]
     if hard_filter_result.get("stretch_reasons"):
         notes.extend(hard_filter_result["stretch_reasons"])
     if skill_check.get("incompatible_flags"):
         notes.append(
-            f"Note: core list contains {', '.join(skill_check['incompatible_flags'])}; verify if truly mandatory dealbreaker or just minor/bonus/context."
+            f"Note: core list contains {', '.join(skill_check['incompatible_flags'])}; verify if truly mandatory dealbreaker or adjacent/bonus."
         )
     if hard_filter_result.get("extraction_incomplete"):
-        notes.append("Structuring was sparse/incomplete — rely on RAW JD EXCERPT below to evaluate fairly.")
+        notes.append("Structuring was sparse/incomplete — rely on RAW JD EXCERPT below to classify and evaluate fairly.")
     if structured_data.get("required_core_skills"):
         notes.append(
             f"Skill overlap telemetry (required only): {skill_check.get('match_ratio', 0):.0%} "
@@ -185,12 +221,14 @@ def eligibility_node(state: JDState) -> JDState:
     )
     llm_result = run_llm_json_step(effective_text, prompt, ELIGIBILITY_MODELS)
 
-    # Layer 3: Recall-first post-LLM validation
+    # Layer 3: Tiered post-LLM validation
     final_result = validate_llm_eligibility(
         llm_result,
         rules_config,
         structured_data=eval_structured,
         min_req_exp=hard_filter_result.get("min_req_exp"),
+        role_info=role_info,
+        location_check=location_check,
     )
 
     return {
@@ -200,21 +238,29 @@ def eligibility_node(state: JDState) -> JDState:
 
 
 def resume_selector_node(state: JDState) -> JDState:
-    """Selection-only node: picks best resume from (AI, Backend, FullStack). NEVER vetoes an eligible job."""
+    """Selection-only node: picks content-verified resume from ('AI', 'MERN', 'Java').
+    Enforces strict role-category alignment: AI->AI, MERN->MERN, Java->Java."""
     structured_data = state.get("structured_data", {})
     job_role = state.get("job_role", "")
     raw_text = state.get("current_text", "") or state.get("raw_text", "")
     parsed_profile = parse_candidate_profile()
     resume_profiles_text = parsed_profile.get("resume_profiles") or build_resume_profiles()
+    verified_files = get_verified_resume_files()
 
     eligibility_result = dict(state.get("eligibility_result", {}))
+    role_category = eligibility_result.get("role_category")
 
     fit_resume: Optional[str] = None
     secondary_resume: Optional[str] = None
     reasoning = ""
 
     try:
-        prompt = get_resume_selection_prompt(structured_data, resume_profiles_text, job_role=job_role)
+        prompt = get_resume_selection_prompt(
+            structured_data,
+            resume_profiles_text,
+            job_role=job_role,
+            role_category=role_category if role_category in VALID_RESUMES else "",
+        )
         llm_result = run_llm_json_step(raw_text, prompt, ELIGIBILITY_MODELS)
         fit_resume = _normalize_resume_choice(llm_result.get("fit_resume", ""))
         secondary_raw = _normalize_resume_choice(llm_result.get("secondary_resume", ""))
@@ -226,11 +272,28 @@ def resume_selector_node(state: JDState) -> JDState:
         logger.warning("Resume selector LLM failed for role '%s'; using deterministic fallback: %s", job_role, err)
         reasoning = f"Fallback selection used ({str(err)[:120]})."
 
+    # Strict alignment invariant: classified AI -> AI, MERN -> MERN, Java -> Java
+    if role_category in VALID_RESUMES and fit_resume != role_category:
+        prev_choice = fit_resume
+        fit_resume = role_category
+        if prev_choice in VALID_RESUMES and prev_choice != fit_resume and not secondary_resume:
+            secondary_resume = prev_choice
+        if secondary_resume == fit_resume:
+            secondary_resume = None
+        if prev_choice:
+            logger.info(
+                "Aligned resume selection for role '%s' from LLM choice '%s' to verified track '%s'.",
+                job_role,
+                prev_choice,
+                fit_resume,
+            )
+
     if fit_resume not in VALID_RESUMES:
         fb_primary, fb_secondary = select_resume_deterministically(
             structured_data,
             job_role=job_role,
             raw_text=raw_text,
+            role_category=role_category if role_category in VALID_RESUMES else None,
         )
         fit_resume = fb_primary
         if secondary_resume == fit_resume:
@@ -238,10 +301,15 @@ def resume_selector_node(state: JDState) -> JDState:
         if not secondary_resume and fb_secondary and fb_secondary != fit_resume:
             secondary_resume = fb_secondary
         if not reasoning:
-            reasoning = "Selected via deterministic track-overlap fallback."
+            reasoning = "Selected via deterministic content-verified track fallback."
+
+    if fit_resume not in verified_files:
+        logger.error("Selected resume track '%s' is missing a verified resume file in ai/profile/!", fit_resume)
 
     eligibility_result["fit_resume"] = fit_resume
     eligibility_result["secondary_resume"] = secondary_resume
+    eligibility_result["role_category"] = role_category if role_category in VALID_ROLE_CATEGORIES else fit_resume
+    eligibility_result["role_priority"] = ROLE_CATEGORY_PRIORITY.get(eligibility_result["role_category"], 4)
     eligibility_result["Reasoning"] = (
         f"{eligibility_result.get('Reasoning', '')} | Selected Resume: {fit_resume}"
         + (f" (alt: {secondary_resume})" if secondary_resume else "")
@@ -299,6 +367,8 @@ def process_job_description(job_input: Any, job_id: str = "", source_job_id: str
             "source_job_id": sjid,
             "eligible": "NO",
             "match_tier": "NO",
+            "role_category": "OTHER",
+            "role_priority": ROLE_CATEGORY_PRIORITY["OTHER"],
             "reasoning": "Empty job description.",
         }
 
@@ -319,6 +389,10 @@ def process_job_description(job_input: Any, job_id: str = "", source_job_id: str
     eligibility_result = final_state.get("eligibility_result", {})
     eligible_val = eligibility_result.get("Eligible", eligibility_result.get("eligible", "NO"))
     match_tier_val = eligibility_result.get("match_tier") or ("HIGH" if is_eligible_flag(eligible_val) else "NO")
+    role_category_val = eligibility_result.get("role_category") or (
+        eligibility_result.get("fit_resume") if is_eligible_flag(eligible_val) else "OTHER"
+    )
+    role_priority_val = eligibility_result.get("role_priority") or ROLE_CATEGORY_PRIORITY.get(role_category_val, 4)
     fit_resume_val = eligibility_result.get("fit_resume")
     secondary_resume_val = eligibility_result.get("secondary_resume")
     reasoning_val = eligibility_result.get("Reasoning", "")
@@ -328,6 +402,8 @@ def process_job_description(job_input: Any, job_id: str = "", source_job_id: str
         "source_job_id": sjid,
         "eligible": eligible_val,
         "match_tier": match_tier_val,
+        "role_category": role_category_val,
+        "role_priority": role_priority_val,
         "reasoning": reasoning_val,
         "cleaned_description": final_state.get("current_text", ""),
         "structured_data": final_state.get("structured_data", {}),

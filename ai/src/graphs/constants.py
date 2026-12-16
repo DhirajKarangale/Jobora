@@ -30,7 +30,14 @@ ELIGIBILITY_MODELS = [
     "zephyr",
 ]
 
-VALID_RESUMES = ("AI", "Backend", "FullStack")
+VALID_RESUMES = ("AI", "MERN", "Java")
+VALID_ROLE_CATEGORIES = ("AI", "MERN", "Java", "OTHER")
+ROLE_CATEGORY_PRIORITY: Dict[str, int] = {
+    "AI": 1,
+    "MERN": 2,
+    "Java": 3,
+    "OTHER": 4,
+}
 ELIGIBLE_VALUES = frozenset({"YES", "TRUE", "ELIGIBLE"})
 
 _PLACEHOLDER_ROLES = {
@@ -114,7 +121,11 @@ _STRICT_ARCHITECT_RE = re.compile(
     re.IGNORECASE,
 )
 _AI_CODING_TOOLS_RE = re.compile(
-    r"\b(?:cursor|github\s+copilot|ai\s+coding\s+tools?|claude\s+code|openai\s+codex|windsurf|codeium|tabnine|ai[- ]assisted\s+coding)\b",
+    r"\b(?:cursor|github\s+copilot|ai\s+coding\s+tools?|ai[- ]assisted\s+(?:coding|development|programming|engineering)|claude\s+code|openai\s+codex|windsurf|codeium|tabnine|copilot\s+studio|microsoft\s+copilot)\b",
+    re.IGNORECASE,
+)
+_AI_BUZZWORD_RE = re.compile(
+    r"\b(?:ai[- ]native|ai[- ]first|ai[- ]powered|ai[- ]driven|ai[- ]enabled|gen[- ]?ai[- ]native)\b",
     re.IGNORECASE,
 )
 
@@ -213,3 +224,10 @@ def _is_preferred_or_optional_skill(skill_str: str) -> bool:
 
 def _strip_ai_coding_tools(text: str) -> str:
     return _AI_CODING_TOOLS_RE.sub(" ", text or "")
+
+
+def _strip_ai_noise(text: str) -> str:
+    """Strip AI coding-tool mentions and generic company buzzwords so isolated words don't trigger AI classification."""
+    cleaned = _AI_CODING_TOOLS_RE.sub(" ", text or "")
+    cleaned = _AI_BUZZWORD_RE.sub(" ", cleaned)
+    return cleaned

@@ -2,6 +2,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from graphs.constants import (
+    ROLE_CATEGORY_PRIORITY,
     _CANDIDATE_TITLE_TRACK_RE,
     _FALSE_SUBSTRING_PREFIXES,
     _INTERCHANGEABLE_BACKEND_LANGS,
@@ -26,6 +27,11 @@ from graphs.experience import (
     _parse_exp_phrase,
     _to_optional_float,
 )
+from graphs.role_classifier import (
+    classify_job_role,
+    evaluate_location_fit,
+    resolve_final_role_category,
+)
 from utils.profile_parser import parse_candidate_profile
 
 
@@ -41,22 +47,91 @@ def _title_has_or_candidate_track(role_lower: str) -> bool:
     return bool(_CANDIDATE_TITLE_TRACK_RE.search(role_lower))
 
 
+def _get_tier_config(rules_config: Dict[str, Any], role_category: str) -> Dict[str, Any]:
+    tiers = rules_config.get("role_tiers") or {}
+    if role_category in tiers and isinstance(tiers[role_category], dict):
+        return tiers[role_category]
+    return {
+        "priority": ROLE_CATEGORY_PRIORITY.get(role_category, 4),
+        "experience_hard_ceiling_years": float(rules_config.get("experience_hard_ceiling_years", 6)),
+        "experience_senior_range_min": 5,
+        "experience_senior_range_max": 8,
+        "stretch_exp_threshold": 4,
+        "core_skill_match_min_ratio": float(rules_config.get("core_skill_match_min_ratio", 0.35)),
+        "single_incompatible_min_ratio": 0.50,
+        "allow_non_india_location": role_category == "AI",
+        "allow_other_india_cities": True,
+        "other_india_city_is_stretch": role_category == "Java",
+        "allow_contract": role_category in ("AI", "MERN"),
+        "allow_stretch_seniority_titles": role_category == "AI",
+        "flexible_adjacent_stacks": [],
+        "flexible_domains": [],
+    }
+
+
+def _is_domain_blocked_for_category(domain_str: str, rules_config: Dict[str, Any], role_category: str) -> Tuple[bool, bool]:
+    """Return (hard_blocked, is_flexible_stretch_domain) for a job domain."""
+    if not _is_incompatible_domain(domain_str, rules_config):
+        return False, False
+    tier_cfg = _get_tier_config(rules_config, role_category)
+    flex_domains = {d.strip().lower() for d in tier_cfg.get("flexible_domains", [])}
+    d_clean = (domain_str or "").strip().lower()
+    if role_category == "AI" and any(fd in d_clean or d_clean in fd for fd in flex_domains if fd):
+        return False, True
+    return True, False
+
+
 # ---------------------------------------------------------------------------
-# Layer 1: Recall-First Deterministic Hard Filters
-# Only rejects unambiguous mismatches; flags borderline roles as STRETCH hints.
+# Layer 1: Priority-Tiered Deterministic Hard Filters
+# AI (Priority 1): flexible exp/location/adjacent tools.
+# MERN (Priority 2): moderate flexibility.
+# Java (Priority 3): strict exp, seniority, skills, location, employment type.
+# OTHER (Priority 4): completely ignore/reject.
 # ---------------------------------------------------------------------------
 
 def apply_hard_filters(
     structured_data: Dict[str, Any],
     raw_text: str = "",
     job_role: str = "",
+    role_info: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     parsed_profile = parse_candidate_profile()
     rules_config = parsed_profile["rules_config"]
 
+    if role_info is None:
+        role_info = classify_job_role(structured_data, job_role=job_role, raw_text=raw_text)
+
+    role_category = role_info.get("category", "OTHER")
+    role_priority = int(role_info.get("priority", ROLE_CATEGORY_PRIORITY.get(role_category, 4)))
+
+    # 0. Incomplete / Empty Extraction Guard — NEVER silently drop without checking raw JD via LLM
+    core_skills = structured_data.get("required_core_skills") or structured_data.get("core_skills") or []
+    secondary_skills = structured_data.get("secondary_skills") or []
+    responsibilities = structured_data.get("responsibilities") or []
+    extraction_incomplete = not core_skills and not secondary_skills and not responsibilities
+
+    # Reject unambiguous non-AI / non-MERN / non-Java roles immediately
+    if role_category == "OTHER" and role_info.get("is_unrelated_hard_block"):
+        return {
+            "override": True,
+            "eligible": "NO",
+            "role_category": "OTHER",
+            "role_priority": ROLE_CATEGORY_PRIORITY["OTHER"],
+            "reason": f"Ineligible (OTHER — ignored): {role_info.get('reason', 'Unrelated to AI, MERN, or Java.')}",
+        }
+
+    # For OTHER roles without a hard block, use strict baseline checks until LLM confirms category
+    effective_tier_cat = role_category if role_category in ("AI", "MERN", "Java") else "Java"
+    tier_cfg = _get_tier_config(rules_config, effective_tier_cat)
+
     candidate_exp = parsed_profile["candidate_experience"]
     candidate_exp_label = "~2.8 yrs" if candidate_exp == 2 else f"~{candidate_exp:g} yrs"
-    exp_hard_ceiling = float(rules_config.get("experience_hard_ceiling_years", 6))
+    exp_hard_ceiling = float(tier_cfg.get("experience_hard_ceiling_years", rules_config.get("experience_hard_ceiling_years", 6)))
+    exp_senior_min = float(tier_cfg.get("experience_senior_range_min", 5))
+    exp_senior_max = float(tier_cfg.get("experience_senior_range_max", 8))
+    stretch_exp_threshold = float(tier_cfg.get("stretch_exp_threshold", 4))
+    allow_stretch_seniority = bool(tier_cfg.get("allow_stretch_seniority_titles", False))
+    ai_relaxable = {t.strip().lower() for t in rules_config.get("ai_relaxable_seniority_titles", [])}
 
     structured_role = str(structured_data.get("role", "")).strip()
     portal_role = _clean_portal_role(job_role)
@@ -71,25 +146,44 @@ def apply_hard_filters(
     if structured_role and structured_role.lower() != "not provided":
         roles_to_check.append(("structured role", structured_role.lower()))
 
-    # 1. Seniority & Non-Target Title Rejection (negation-safe & architect-smart)
+    # 1. Seniority & Non-Target Title Rejection (tiered by AI/MERN/Java!)
     seniority_hard_reject = rules_config.get("seniority_hard_reject", [])
     for source_label, role_lower in roles_to_check:
         arch_strict = _STRICT_ARCHITECT_RE.search(role_lower)
         if arch_strict and not _is_negated_match(role_lower, arch_strict.start()):
-            return {
-                "override": True,
-                "eligible": "NO",
-                "reason": f"Ineligible: {source_label} '{role_lower}' is senior architect title '{arch_strict.group(0)}'.",
-            }
-        # Generic/Solutions/AI Architect allowed as STRETCH if required exp <= 5 (or unstated with AI context)
+            matched_arch = arch_strict.group(0).strip().lower()
+            if (
+                allow_stretch_seniority
+                and matched_arch == "technical architect"
+                and (min_req_exp is None or min_req_exp < exp_hard_ceiling)
+            ):
+                stretch_reasons.append(f"AI flexible policy: '{role_lower}' kept as STRETCH despite '{matched_arch}'.")
+            else:
+                return {
+                    "override": True,
+                    "eligible": "NO",
+                    "role_category": role_category,
+                    "role_priority": role_priority,
+                    "reason": f"Ineligible ({role_category}): {source_label} '{role_lower}' is senior architect title '{matched_arch}'.",
+                }
+
+        # Architect IC / Solutions / AI Architect rules
         if re.search(r"\barchitect\b", role_lower):
             if min_req_exp is not None and min_req_exp >= exp_hard_ceiling:
                 return {
                     "override": True,
                     "eligible": "NO",
-                    "reason": f"Ineligible: {source_label} '{role_lower}' requires {min_req_exp:g}+ yrs as Architect.",
+                    "role_category": role_category,
+                    "role_priority": role_priority,
+                    "reason": f"Ineligible ({role_category}): {source_label} '{role_lower}' requires {min_req_exp:g}+ yrs as Architect.",
                 }
-            if re.search(r"\b(?:ai|solutions?|software|application|cloud|genai|llm)\b", role_lower) and (
+            if role_category == "AI" and re.search(r"\b(?:ai|ml|solutions?|software|application|cloud|genai|llm|agentic)\b", role_lower):
+                stretch_reasons.append(f"AI flexible policy: Architect-level IC/Solutions title '{role_lower}' allowed as STRETCH.")
+            elif role_category == "MERN" and re.search(r"\b(?:solutions?|software|application|cloud|web|front[\s-]?end|full[\s-]?stack)\b", role_lower) and (
+                min_req_exp is None or min_req_exp <= 5
+            ):
+                stretch_reasons.append(f"MERN Architect-level IC/Solutions title '{role_lower}' flagged as STRETCH.")
+            elif re.search(r"\b(?:ai|solutions?|software|application|cloud|genai|llm)\b", role_lower) and (
                 min_req_exp is not None and min_req_exp <= 5
             ):
                 stretch_reasons.append(f"Architect-level IC/Solutions title '{role_lower}' within <=5 yrs range.")
@@ -97,7 +191,9 @@ def apply_hard_filters(
                 return {
                     "override": True,
                     "eligible": "NO",
-                    "reason": f"Ineligible: {source_label} '{role_lower}' is an un-scoped Architect role.",
+                    "role_category": role_category,
+                    "role_priority": role_priority,
+                    "reason": f"Ineligible ({role_category}): {source_label} '{role_lower}' is an un-scoped Architect role.",
                 }
             else:
                 stretch_reasons.append(f"Review Architect title '{role_lower}' carefully for hands-on scope.")
@@ -109,13 +205,24 @@ def apply_hard_filters(
             pattern = r"(?<![a-z0-9])" + re.escape(title_clean) + r"(?![a-z0-9])"
             m = re.search(pattern, role_lower)
             if m and not _is_negated_match(role_lower, m.start()):
+                if (
+                    allow_stretch_seniority
+                    and title_clean in ai_relaxable
+                    and (min_req_exp is None or min_req_exp < exp_hard_ceiling)
+                ):
+                    stretch_reasons.append(
+                        f"AI flexible policy: '{role_lower}' contains '{title_clean}', kept as STRETCH for hands-on AI review."
+                    )
+                    continue
                 return {
                     "override": True,
                     "eligible": "NO",
-                    "reason": f"Ineligible: {source_label} '{role_lower}' contains non-target designation '{title_clean}'.",
+                    "role_category": role_category,
+                    "role_priority": role_priority,
+                    "reason": f"Ineligible ({role_category}): {source_label} '{role_lower}' contains non-target designation '{title_clean}'.",
                 }
 
-    # 2. Explicit Incompatible Stack/Discipline in Title (OR-aware & platform-context-aware)
+    # 2. Explicit Incompatible Stack/Discipline in Title (AI-flex & OR-aware)
     for source_label, role_lower in roles_to_check:
         has_or_candidate = _title_has_or_candidate_track(role_lower)
         is_backend_api_context = bool(
@@ -127,6 +234,9 @@ def apply_hard_filters(
             if not m or _is_negated_match(role_lower, m.start()):
                 continue
             matched_tok = m.group(0).strip().lower()
+            if role_category == "AI" and matched_tok in {"data engineer", "data engineers", "devops", "c++", "cpp"}:
+                stretch_reasons.append(f"AI flexible policy: title '{role_lower}' includes adjacent '{matched_tok}'.")
+                continue
             if has_or_candidate and matched_tok not in {
                 "data engineer", "data engineers", "qa engineer", "sdet", "test engineer",
                 "partner solutions specialist", "rpa", "uipath", "salesforce", "servicenow", "sap", "abap",
@@ -141,41 +251,110 @@ def apply_hard_filters(
             return {
                 "override": True,
                 "eligible": "NO",
-                "reason": f"Ineligible: {source_label} '{role_lower}' explicitly specifies incompatible stack/role '{matched_tok}'.",
+                "role_category": role_category,
+                "role_priority": role_priority,
+                "reason": f"Ineligible ({role_category}): {source_label} '{role_lower}' explicitly specifies incompatible stack/role '{matched_tok}'.",
             }
 
-    # 3. Incompatible Domain Rejection
-    if _is_incompatible_domain(domain_str, rules_config):
+    # 3. Incompatible Domain Rejection (AI allows ML-adjacent Data/Infra/Systems domains as STRETCH)
+    domain_blocked, domain_is_flex = _is_domain_blocked_for_category(domain_str, rules_config, role_category)
+    if domain_blocked:
         return {
             "override": True,
             "eligible": "NO",
-            "reason": f"Ineligible: Domain '{domain_str}' is incompatible with candidate's tracks.",
+            "role_category": role_category,
+            "role_priority": role_priority,
+            "reason": f"Ineligible ({role_category}): Domain '{domain_str}' is incompatible with candidate's tracks.",
         }
+    if domain_is_flex:
+        stretch_reasons.append(f"AI flexible policy: adjacent domain '{domain_str}' kept eligible as STRETCH if role is hands-on AI/ML.")
 
-    # 4. Experience Hard Ceiling (months-safe, 'up to'-safe, STRETCH-friendly for 4-5+ IC roles)
+    # 4. Experience Hard Ceiling (tiered: AI <=7.9 yrs, MERN <=6.9 yrs, Java <=5.9 yrs)
     if min_req_exp is not None:
         if min_req_exp >= exp_hard_ceiling:
             return {
                 "override": True,
                 "eligible": "NO",
-                "reason": f"Ineligible: JD requires {min_req_exp:g}+ years ({exp_source or 'extracted'}; hard ceiling is {exp_hard_ceiling:g}, candidate has {candidate_exp_label}).",
+                "role_category": role_category,
+                "role_priority": role_priority,
+                "reason": (
+                    f"Ineligible ({role_category}): JD requires {min_req_exp:g}+ years "
+                    f"({exp_source or 'extracted'}; {role_category} hard ceiling is {exp_hard_ceiling:g}, candidate has {candidate_exp_label})."
+                ),
             }
-        if min_req_exp >= 5 and max_req_exp is not None and max_req_exp >= 8:
+        if min_req_exp >= exp_senior_min and max_req_exp is not None and max_req_exp >= exp_senior_max:
             return {
                 "override": True,
                 "eligible": "NO",
-                "reason": f"Ineligible: JD experience range ({exp_source or f'{min_req_exp:g}-{max_req_exp:g} yrs'}) targets senior 5-8+ yrs.",
+                "role_category": role_category,
+                "role_priority": role_priority,
+                "reason": (
+                    f"Ineligible ({role_category}): JD experience range "
+                    f"({exp_source or f'{min_req_exp:g}-{max_req_exp:g} yrs'}) targets senior {exp_senior_min:g}-{exp_senior_max:g}+ yrs."
+                ),
             }
-        if min_req_exp >= 4:
+        if (role_category == "AI" and min_req_exp > stretch_exp_threshold) or (
+            role_category != "AI" and min_req_exp >= stretch_exp_threshold
+        ):
             stretch_reasons.append(
-                f"Experience requirement ({exp_source or f'{min_req_exp:g}+ yrs'}) is slightly above {candidate_exp_label}; evaluate as STRETCH if core stack is strong."
+                f"Experience requirement ({exp_source or f'{min_req_exp:g}+ yrs'}) is above {candidate_exp_label}; "
+                f"evaluate as STRETCH under {role_category} policy."
             )
 
-    # 5. Incomplete / Empty Extraction Guard — NEVER silently drop; route raw JD to LLM
-    core_skills = structured_data.get("required_core_skills") or structured_data.get("core_skills") or []
-    secondary_skills = structured_data.get("secondary_skills") or []
-    responsibilities = structured_data.get("responsibilities") or []
-    extraction_incomplete = not core_skills and not secondary_skills and not responsibilities
+    # 5. Employment Type Check (strict full-time for Java; moderate for MERN; flexible for AI)
+    emp_type_raw = str(structured_data.get("employment_type") or "").strip().lower()
+    if emp_type_raw and emp_type_raw not in ("not provided", "none", "null", "n/a"):
+        if re.search(r"\b(?:intern|internship|trainee)\b", emp_type_raw):
+            return {
+                "override": True,
+                "eligible": "NO",
+                "role_category": role_category,
+                "role_priority": role_priority,
+                "reason": f"Ineligible ({role_category}): employment type '{emp_type_raw}' is not full-time.",
+            }
+        if re.search(r"\b(?:part[\s-]?time)\b", emp_type_raw):
+            if role_category == "AI":
+                stretch_reasons.append(f"AI flexible policy: employment type '{emp_type_raw}' noted for review.")
+            else:
+                return {
+                    "override": True,
+                    "eligible": "NO",
+                    "role_category": role_category,
+                    "role_priority": role_priority,
+                    "reason": f"Ineligible ({role_category}): employment type '{emp_type_raw}' is excluded (full-time required).",
+                }
+        if re.search(r"\b(?:contract|freelance|temporary)\b", emp_type_raw):
+            if not tier_cfg.get("allow_contract", False):
+                return {
+                    "override": True,
+                    "eligible": "NO",
+                    "role_category": role_category,
+                    "role_priority": role_priority,
+                    "reason": f"Ineligible ({role_category}): strict policy requires full-time (got '{emp_type_raw}').",
+                }
+            stretch_reasons.append(f"Employment type '{emp_type_raw}' is non-permanent; flagged as STRETCH.")
+
+    # 6. Location Compatibility Check (tiered: AI flexible, MERN moderate, Java strict)
+    location_check = evaluate_location_fit(
+        str(structured_data.get("location") or ""),
+        category=effective_tier_cat,
+        extra=structured_data.get("extra") if isinstance(structured_data.get("extra"), list) else None,
+        raw_text=raw_text,
+        rules_config=rules_config,
+    )
+    if location_check["status"] == "REJECT" and role_category in ("MERN", "Java"):
+        return {
+            "override": True,
+            "eligible": "NO",
+            "role_category": role_category,
+            "role_priority": role_priority,
+            "location_check": location_check,
+            "reason": f"Ineligible ({role_category}): {location_check['reason']}",
+        }
+    if location_check["status"] == "STRETCH" or (
+        role_category == "AI" and location_check.get("is_restricted_non_india")
+    ):
+        stretch_reasons.append(location_check["reason"])
 
     return {
         "override": False,
@@ -183,6 +362,10 @@ def apply_hard_filters(
         "stretch_reasons": stretch_reasons,
         "min_req_exp": min_req_exp,
         "max_req_exp": max_req_exp,
+        "role_category": role_category,
+        "role_priority": role_priority,
+        "role_info": role_info,
+        "location_check": location_check,
     }
 
 
@@ -308,11 +491,16 @@ def check_core_skill_overlap(
     allowed_skills: set,
     rules_config: Optional[Dict[str, Any]] = None,
     raw_text: str = "",
+    role_category: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Compute core skill overlap against required_core_skills ONLY.
-    Hard-rejects only clearly off-stack roles so strong matches with 1 leaked/minor
-    incompatible skill or generic-only stacks still reach the semantic LLM check."""
+    """Compute core skill overlap against required_core_skills ONLY, using role-tier strictness:
+    - AI: flexible ratio (0.25) & relaxes adjacent ML/data/systems tools (Spark/Databricks/Airflow/C++/CUDA).
+    - MERN: moderate ratio (0.35).
+    - Java: strict ratio (0.45) & stricter single-incompatible threshold (0.60).
+    """
     rules_config = rules_config or {}
+    effective_cat = role_category if role_category in ("AI", "MERN", "Java") else "MERN"
+    tier_cfg = _get_tier_config(rules_config, effective_cat)
     core_skills = structured_data.get("required_core_skills") or structured_data.get("core_skills") or []
 
     if not core_skills or not isinstance(core_skills, list):
@@ -339,8 +527,13 @@ def check_core_skill_overlap(
     grouped_core = _group_interchangeable_core_skills(cleaned_core, raw_text=raw_text)
 
     incompatible_stacks = {s.lower().strip() for s in rules_config.get("incompatible_primary_stacks", [])}
+    flexible_adjacent = {s.lower().strip() for s in tier_cfg.get("flexible_adjacent_stacks", [])}
+    if role_category == "AI":
+        incompatible_stacks = incompatible_stacks.difference(flexible_adjacent)
+
     generic_skills = {s.lower().strip() for s in rules_config.get("generic_supporting_skills", [])}
-    min_ratio = float(rules_config.get("core_skill_match_min_ratio", 0.35))
+    min_ratio = float(tier_cfg.get("core_skill_match_min_ratio", rules_config.get("core_skill_match_min_ratio", 0.35)))
+    single_incompat_min_ratio = float(tier_cfg.get("single_incompatible_min_ratio", 0.50))
 
     matched: List[str] = []
     unmatched: List[str] = []
@@ -363,7 +556,7 @@ def check_core_skill_overlap(
         return {
             "override": True,
             "eligible": "NO",
-            "reason": f"Ineligible: Role requires multiple incompatible primary stacks: {', '.join(non_mobile_incompat)}.",
+            "reason": f"Ineligible ({effective_cat}): Role requires multiple incompatible primary stacks: {', '.join(non_mobile_incompat)}.",
             "match_ratio": match_ratio,
             "matched": matched,
             "unmatched": unmatched,
@@ -371,14 +564,15 @@ def check_core_skill_overlap(
             "grouped_core": grouped_core,
         }
 
-    # Guard 2: 1 incompatible primary stack AND either low overlap (<50%) or ONLY generic basics matched
-    if len(non_mobile_incompat) == 1 and (match_ratio < 0.5 or not non_generic_matched):
+    # Guard 2: 1 incompatible primary stack AND either ratio below tier threshold or ONLY generic basics matched
+    if len(non_mobile_incompat) == 1 and (match_ratio < single_incompat_min_ratio or not non_generic_matched):
         return {
             "override": True,
             "eligible": "NO",
             "reason": (
-                f"Ineligible: Role requires incompatible primary stack '{non_mobile_incompat[0]}' "
-                f"with weak non-generic overlap (match ratio: {match_ratio:.0%}, matched: {', '.join(matched) or 'none'})."
+                f"Ineligible ({effective_cat}): Role requires incompatible primary stack '{non_mobile_incompat[0]}' "
+                f"with weak non-generic overlap (match ratio: {match_ratio:.0%}, min: {single_incompat_min_ratio:.0%}, "
+                f"matched: {', '.join(matched) or 'none'})."
             ),
             "match_ratio": match_ratio,
             "matched": matched,
@@ -387,14 +581,14 @@ def check_core_skill_overlap(
             "grouped_core": grouped_core,
         }
 
-    # Guard 3: Completely off-stack (3+ core requirements, ratio below floor, AND zero non-generic track match)
-    if len(grouped_core) >= 3 and match_ratio < min_ratio and not non_generic_matched:
+    # Guard 3: Off-stack / weak overlap (strict for Java; moderate for MERN; flexible for AI)
+    if len(grouped_core) >= 3 and match_ratio < min_ratio and (role_category == "Java" or not non_generic_matched):
         return {
             "override": True,
             "eligible": "NO",
             "reason": (
-                f"Ineligible: Weak core skill overlap ({len(matched)}/{len(grouped_core)} = {match_ratio:.0%}) "
-                f"and no primary track skill matched. Missing: {', '.join(unmatched[:8])}."
+                f"Ineligible ({effective_cat}): Weak core skill overlap ({len(matched)}/{len(grouped_core)} = {match_ratio:.0%}, "
+                f"min required: {min_ratio:.0%}). Missing: {', '.join(unmatched[:8])}."
             ),
             "match_ratio": match_ratio,
             "matched": matched,
@@ -414,7 +608,7 @@ def check_core_skill_overlap(
 
 
 # ---------------------------------------------------------------------------
-# Layer 3: Recall-First Post-LLM Validation
+# Layer 3: Tiered Post-LLM Validation (AI flexible, MERN moderate, Java strict, OTHER ignored)
 # ---------------------------------------------------------------------------
 
 def validate_llm_eligibility(
@@ -422,10 +616,9 @@ def validate_llm_eligibility(
     rules_config: Dict[str, Any],
     structured_data: Optional[Dict[str, Any]] = None,
     min_req_exp: Optional[float] = None,
+    role_info: Optional[Dict[str, Any]] = None,
+    location_check: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    min_ratio = float(rules_config.get("core_skill_match_min_ratio", 0.35))
-    exp_hard_ceiling = float(rules_config.get("experience_hard_ceiling_years", 6))
-    incompatible_stacks = {s.lower().strip() for s in rules_config.get("incompatible_primary_stacks", [])}
     generic_skills = {s.lower().strip() for s in rules_config.get("generic_supporting_skills", [])}
 
     role_domain_match = llm_result.get("role_domain_match")
@@ -436,6 +629,10 @@ def validate_llm_eligibility(
     reasoning = str(llm_result.get("reasoning") or llm_result.get("Reasoning") or "").strip()
     role_domain = str(llm_result.get("role_domain") or "Unknown")
     structured_domain = str((structured_data or {}).get("domain") or "")
+
+    base_role_info = role_info or classify_job_role(structured_data or {})
+    final_category, cat_override_note = resolve_final_role_category(llm_result, base_role_info)
+    final_priority = ROLE_CATEGORY_PRIORITY.get(final_category, 4)
 
     # Determine initial LLM verdict & tier
     if tier_raw in ("HIGH", "STRETCH", "NO"):
@@ -460,7 +657,6 @@ def validate_llm_eligibility(
     has_non_generic = [s for s in has_core_lower if s not in generic_skills]
 
     # Collect OR-satisfied sibling branches from required_core_skills / core_skills
-    # (only suppress siblings when at least one branch is actually present in candidate_has_core_skills)
     req_list = (structured_data or {}).get("required_core_skills") or (structured_data or {}).get("core_skills") or []
     or_satisfied_branches: set = set()
     for req_item in req_list:
@@ -484,43 +680,105 @@ def validate_llm_eligibility(
 
     hard_rejection_reasons: List[str] = []
     downgrade_reasons: List[str] = []
+    if cat_override_note:
+        downgrade_reasons.append(cat_override_note)
+
+    # Priority 4: Completely ignore/reject roles unrelated to AI, MERN, or Java
+    if final_category == "OTHER":
+        hard_rejection_reasons.append("Role is unrelated to AI, MERN, or Java (classified as OTHER — ignored).")
+
+    tier_cfg = _get_tier_config(rules_config, final_category if final_category in ("AI", "MERN", "Java") else "Java")
+    min_ratio = float(tier_cfg.get("core_skill_match_min_ratio", rules_config.get("core_skill_match_min_ratio", 0.35)))
+    single_incompat_min_ratio = float(tier_cfg.get("single_incompatible_min_ratio", 0.50))
+    exp_hard_ceiling = float(tier_cfg.get("experience_hard_ceiling_years", rules_config.get("experience_hard_ceiling_years", 6)))
+
+    incompatible_stacks = {s.lower().strip() for s in rules_config.get("incompatible_primary_stacks", [])}
+    if final_category == "AI":
+        incompatible_stacks = incompatible_stacks.difference(
+            {s.lower().strip() for s in tier_cfg.get("flexible_adjacent_stacks", [])}
+        )
 
     if llm_says_no:
         hard_rejection_reasons.append("LLM evaluation determined candidate is not eligible.")
 
-    # Hard override 1: Unambiguous incompatible domain
-    if role_domain_match is False and (
-        _is_incompatible_domain(role_domain, rules_config) or _is_incompatible_domain(structured_domain, rules_config)
-    ):
-        hard_rejection_reasons.append(f"Domain '{role_domain or structured_domain}' is incompatible.")
+    # Enforce location policy for final resolved category (catches LLM flipping OTHER/AI -> MERN/Java!)
+    if final_category in ("MERN", "Java"):
+        loc_eval = location_check
+        if loc_eval is None or loc_eval.get("_evaluated_for") != final_category:
+            sd = structured_data or {}
+            loc_eval = evaluate_location_fit(
+                str(sd.get("location") or ""),
+                category=final_category,
+                extra=sd.get("extra") if isinstance(sd.get("extra"), list) else None,
+                rules_config=rules_config,
+            )
+        if loc_eval["status"] == "REJECT":
+            hard_rejection_reasons.append(loc_eval["reason"])
+        elif loc_eval["status"] == "STRETCH":
+            downgrade_reasons.append(loc_eval["reason"])
+    elif final_category == "AI":
+        sd = structured_data or {}
+        loc_eval = location_check or evaluate_location_fit(
+            str(sd.get("location") or ""),
+            category="AI",
+            extra=sd.get("extra") if isinstance(sd.get("extra"), list) else None,
+            rules_config=rules_config,
+        )
+        if loc_eval.get("is_restricted_non_india"):
+            downgrade_reasons.append(loc_eval["reason"])
 
-    # Hard override 2: Multiple missing mandatory incompatible stacks, or 1 with zero non-generic match
-    if effective_missing:
+    # Hard override 1: Unambiguous incompatible domain (respecting AI flexibility)
+    if final_category != "OTHER" and role_domain_match is False:
+        dom_blocked_1, _ = _is_domain_blocked_for_category(role_domain, rules_config, final_category)
+        dom_blocked_2, _ = _is_domain_blocked_for_category(structured_domain, rules_config, final_category)
+        if dom_blocked_1 or dom_blocked_2:
+            hard_rejection_reasons.append(f"Domain '{role_domain or structured_domain}' is incompatible.")
+
+    # Hard override 2: Incompatible primary stacks missing (tiered!)
+    ratio_val: Optional[float] = None
+    if core_skill_match_ratio is not None:
+        try:
+            ratio_val = float(core_skill_match_ratio)
+        except (ValueError, TypeError):
+            ratio_val = None
+
+    if effective_missing and final_category != "OTHER":
         bad_missing = [
             s for s in effective_missing
             if _is_incompatible_skill(s, incompatible_stacks) and s.lower().strip() not in {"android", "ios"}
         ]
         if len(bad_missing) >= 2:
             hard_rejection_reasons.append(f"Missing multiple incompatible primary stacks: {', '.join(bad_missing[:5])}.")
-        elif len(bad_missing) == 1 and not has_non_generic:
-            hard_rejection_reasons.append(f"Missing incompatible primary stack '{bad_missing[0]}' with no non-generic match.")
         elif len(bad_missing) == 1:
-            downgrade_reasons.append(f"Includes adjacent/unowned stack '{bad_missing[0]}'.")
+            if not has_non_generic:
+                hard_rejection_reasons.append(
+                    f"Missing incompatible primary stack '{bad_missing[0]}' with no non-generic match."
+                )
+            elif final_category == "Java" and ratio_val is not None and ratio_val < single_incompat_min_ratio:
+                hard_rejection_reasons.append(
+                    f"Java strict check: missing incompatible stack '{bad_missing[0]}' with ratio {ratio_val:.0%} < {single_incompat_min_ratio:.0%}."
+                )
+            else:
+                downgrade_reasons.append(f"Includes adjacent/unowned stack '{bad_missing[0]}'.")
 
-    # Soft downgrade: low LLM-reported ratio or borderline seniority instead of blind veto
+    # Tiered core skill ratio & seniority checks
     if not hard_rejection_reasons:
-        if core_skill_match_ratio is not None and len(effective_missing) == len(missing_core if isinstance(missing_core, list) else []):
-            try:
-                ratio = float(core_skill_match_ratio)
-                if ratio < min_ratio:
-                    downgrade_reasons.append(f"Core skill match ratio ({ratio:.0%}) is below {min_ratio:.0%}.")
-            except (ValueError, TypeError):
-                pass
+        if ratio_val is not None and len(effective_missing) == len(missing_core if isinstance(missing_core, list) else []):
+            if ratio_val < min_ratio:
+                if final_category == "Java":
+                    hard_rejection_reasons.append(
+                        f"Java strict check: core skill match ratio ({ratio_val:.0%}) is below {min_ratio:.0%}."
+                    )
+                else:
+                    downgrade_reasons.append(f"Core skill match ratio ({ratio_val:.0%}) is below {min_ratio:.0%}.")
+
         if seniority_compatible is False:
             if min_req_exp is not None and min_req_exp >= exp_hard_ceiling:
-                hard_rejection_reasons.append("Seniority level exceeds experience hard ceiling.")
+                hard_rejection_reasons.append(f"Seniority level exceeds {final_category} experience hard ceiling ({exp_hard_ceiling:g} yrs).")
+            elif final_category == "Java":
+                hard_rejection_reasons.append("Java strict check: seniority level is incompatible with candidate's experience.")
             else:
-                downgrade_reasons.append("Borderline seniority — flagged as STRETCH.")
+                downgrade_reasons.append(f"Borderline seniority — flagged as STRETCH under {final_category} policy.")
 
     if hard_rejection_reasons:
         combined_reasoning = (
@@ -531,6 +789,8 @@ def validate_llm_eligibility(
         return {
             "Eligible": "NO",
             "match_tier": "NO",
+            "role_category": final_category,
+            "role_priority": final_priority,
             "Reasoning": combined_reasoning,
             "role_domain": role_domain,
             "validation_flags": hard_rejection_reasons,
@@ -543,6 +803,8 @@ def validate_llm_eligibility(
     return {
         "Eligible": "YES",
         "match_tier": match_tier if match_tier in ("HIGH", "STRETCH") else "HIGH",
+        "role_category": final_category,
+        "role_priority": final_priority,
         "Reasoning": reasoning,
         "role_domain": role_domain,
         "validation_flags": downgrade_reasons,

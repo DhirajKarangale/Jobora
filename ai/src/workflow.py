@@ -3,7 +3,9 @@ import logging
 import os
 from utils.db import init_db, get_job, update_job
 from graphs.graph import (
+    ROLE_CATEGORY_PRIORITY,
     VALID_RESUMES,
+    VALID_ROLE_CATEGORIES,
     is_eligible_flag,
     process_job_description,
     select_resume_deterministically,
@@ -60,7 +62,14 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
         elif not is_eligible:
             match_tier = "NO"
 
+        role_category = str(result.get("role_category") or ("OTHER" if not is_eligible else "")).strip()
+        if role_category not in VALID_ROLE_CATEGORIES:
+            role_category = result.get("fit_resume") if result.get("fit_resume") in VALID_RESUMES else "OTHER"
+        role_priority = int(result.get("role_priority") or ROLE_CATEGORY_PRIORITY.get(role_category, 4))
+
         structured_data["match_tier"] = match_tier
+        structured_data["role_category"] = role_category
+        structured_data["role_priority"] = role_priority
 
         reasoning = str(result.get("reasoning") or "").strip()
         if reasoning:
@@ -74,6 +83,7 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
                     structured_data,
                     job_role=str(job.get("role") or ""),
                     raw_text=str(job.get("description") or ""),
+                    role_category=role_category if role_category in VALID_RESUMES else None,
                 )
                 fit_resume = fb_primary
                 if not secondary_resume and fb_secondary and fb_secondary != fit_resume:

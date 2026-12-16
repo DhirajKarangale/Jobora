@@ -1,29 +1,346 @@
+import itertools
 import json
+import logging
 import os
 import re
-from typing import Dict, Any, List, Set, Tuple
+from typing import Dict, Any, List, Optional, Set, Tuple
 
 from utils.latex_cleaner import _strip_latex
+
+logger = logging.getLogger(__name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "rules_config.json")
 PROFILE_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "..", "profile"))
 PROFILE_PATH = os.path.join(PROFILE_DIR, "Dhiraj_Karangale_Profile.md")
 
-RESUME_FILES: Dict[str, Tuple[str, str]] = {
-    "AI": (
-        "Resume_DhirajKarangale_AI.txt",
-        "Mostly AI/LLM/Agentic AI/RAG/Evals/Multimodal/Voice + Python/FastAPI, with a little full-stack (React, TypeScript, Node.js, SQL/PostgreSQL, Redis, SSE, WebSockets). Does NOT include Java, Spring Boot, Next.js, Express, NestJS, or GraphQL.",
-    ),
-    "Backend": (
-        "Resume_DhirajKarangale_Backend.txt",
-        "Mostly Java (17/21), Spring Boot (Security/JPA/Hibernate/JUnit 5/Mockito), Microservices, gRPC, Distributed Systems, PostgreSQL/MySQL/MSSQL/MongoDB/Redis Streams/DLQ/Outbox/HikariCP, with a little full-stack React (React, TypeScript, Redux Toolkit, TanStack Query) and light applied AI. Does NOT include Node.js, Express, NestJS, Next.js, GraphQL, Python, or FastAPI.",
-    ),
-    "FullStack": (
-        "Resume_DhirajKarangale_FullStack.txt",
-        "Mostly Full-Stack / Frontend / Node Backend (React 18/19, Next.js, TypeScript, Redux/Zustand/TanStack Query, Module Federation, Tailwind, Jest/RTL, Node.js, Express, NestJS, GraphQL, Stripe, SQL/PostgreSQL/MySQL/MSSQL/MongoDB/Cassandra/SQLite, Redis, Docker, Kubernetes), with a little applied AI (GenAI, LLMs, RAG, prompting, semantic caching, structured outputs, token streaming). Does NOT include Java, Spring Boot, Python, FastAPI, LangGraph, LangChain, or MCP.",
-    ),
+CANONICAL_RESUME_TRACKS: Tuple[str, ...] = ("AI", "MERN", "Java")
+
+RESUME_TRACK_SPECS: Dict[str, Dict[str, Any]] = {
+    "AI": {
+        "description": (
+            "Mostly AI/LLM/Agentic AI/RAG/Evals/Multimodal/Voice + Python/FastAPI, with a little full-stack "
+            "(React, TypeScript, Node.js, SQL/PostgreSQL, Redis, SSE, WebSockets). "
+            "Does NOT include Java, Spring Boot, Next.js, Express.js, NestJS, or GraphQL."
+        ),
+        "strong_signals": (
+            "langgraph", "langchain", "model context protocol", "mcp", "claude agent sdk",
+            "google adk", "a2a protocol", "agentic ai", "multi-agent", "hybrid rag",
+            "qdrant", "faiss", "cross-encoder reranking", "bm25", "vision-language models",
+            "pytorch", "hugging face", "faster-whisper", "llm-as-a-judge", "langsmith",
+            "langfuse", "ragas", "fastapi", "snowflake cortex", "vertex ai", "bedrock",
+            "forward deployed engineer", "ai engineer", "agentic", "customer 360", "mira",
+        ),
+        "required_signals": ("langgraph", "fastapi", "rag"),
+        "forbidden_primary_signals": ("spring boot", "hibernate", "express.js", "nestjs"),
+    },
+    "MERN": {
+        "description": (
+            "Mostly MERN / Full-Stack / Frontend / Node.js Backend (React 18/19, Next.js, TypeScript, "
+            "JavaScript ES6+, HTML5, CSS3, Redux Toolkit, Zustand, TanStack Query, Module Federation, "
+            "Tailwind CSS, Vite, Jest/RTL, Node.js, Express.js, NestJS, GraphQL, Stripe API, SQL/PostgreSQL/"
+            "MySQL/MSSQL/MongoDB/Cassandra/SQLite, Redis, Docker, Kubernetes), with light applied AI "
+            "(GenAI, LLMs, RAG, prompting, semantic caching, structured outputs, token streaming). "
+            "Does NOT include Java, Spring Boot, Hibernate, JPA, JUnit, Python, FastAPI, LangGraph, LangChain, or MCP."
+        ),
+        "strong_signals": (
+            "express.js", "nestjs", "next.js", "graphql", "module federation", "micro-frontends",
+            "react testing library", "jest", "zustand", "tailwind css", "vite", "html5", "css3",
+            "node.js", "mongodb", "cassandra", "sqlite", "stripe api", "bff", "full stack engineer",
+            "mern", "fuse", "jobora", "frontend",
+        ),
+        "required_signals": ("react", "node.js", "express.js"),
+        "forbidden_primary_signals": ("spring boot", "spring security", "hibernate", "langgraph"),
+    },
+    "Java": {
+        "description": (
+            "Mostly Java (17/21), Spring Boot (Spring Security, Spring Data JPA, Hibernate, JUnit 5, Mockito), "
+            "Microservices, gRPC (Protobuf), Distributed Systems, PostgreSQL/MySQL/MSSQL/MongoDB/Redis Streams/"
+            "DLQ/Outbox/HikariCP, with light full-stack React (React, TypeScript, Redux Toolkit, TanStack Query) "
+            "and light applied AI (LLMs, RAG, Semantic Caching). "
+            "Does NOT include Node.js, Express.js, NestJS, Next.js, GraphQL, Python, FastAPI, LangGraph, LangChain, or MCP."
+        ),
+        "strong_signals": (
+            "spring boot", "spring security", "spring data jpa", "hibernate", "junit 5", "mockito",
+            "hikaricp", "java & spring", "java (17/21)", "concurrency & multithreading",
+            "controller-service-repository", "consent management", "dpdp act", "explain analyze",
+            "transactional outbox", "backend developer", "java 17", "java 21",
+        ),
+        "required_signals": ("java", "spring boot"),
+        "forbidden_primary_signals": ("express.js", "nestjs", "langgraph", "fastapi"),
+    },
 }
+
+_FILENAME_TRACK_HINTS: Dict[str, str] = {
+    "ai": "AI",
+    "genai": "AI",
+    "llm": "AI",
+    "ml": "AI",
+    "mern": "MERN",
+    "fullstack": "MERN",
+    "full_stack": "MERN",
+    "frontend": "MERN",
+    "node": "MERN",
+    "java": "Java",
+    "spring": "Java",
+    "backend": "Java",
+}
+
+
+def _resume_contains_token(haystack: str, token: str) -> bool:
+    if not haystack or not token:
+        return False
+    pattern = r"(?<![a-z0-9+#.])" + re.escape(token.lower()) + r"(?![a-z0-9+#.])"
+    return bool(re.search(pattern, haystack.lower()))
+
+
+def _infer_track_from_filename(filename: str) -> Optional[str]:
+    stem = os.path.splitext(filename)[0].lower()
+    tokens = [t for t in re.split(r"[^a-z0-9]+", stem) if t]
+    for tok in reversed(tokens):
+        if tok in _FILENAME_TRACK_HINTS:
+            return _FILENAME_TRACK_HINTS[tok]
+    return None
+
+
+def _extract_resume_headline(raw_latex: str) -> str:
+    hm = re.search(r"\\selectfont\s*([^}]+)\}", raw_latex or "")
+    return hm.group(1).strip() if hm else ""
+
+
+def _list_resume_candidate_paths(profile_dir: Optional[str] = None) -> List[str]:
+    target_dir = profile_dir or PROFILE_DIR
+    if not os.path.isdir(target_dir):
+        return []
+    candidates: List[str] = []
+    for entry in sorted(os.listdir(target_dir)):
+        if not entry.lower().endswith(".txt"):
+            continue
+        fp = os.path.join(target_dir, entry)
+        if not os.path.isfile(fp):
+            continue
+        try:
+            with open(fp, "r", encoding="utf-8") as f:
+                content = f.read()
+        except OSError:
+            continue
+        if r"\begin{document}" in content and re.search(r"\\section\*?\{skills\}", content, re.IGNORECASE):
+            candidates.append(fp)
+    return candidates
+
+
+def _score_resume_file_for_track(
+    headline: str,
+    skills_text: str,
+    full_text: str,
+    track: str,
+) -> Dict[str, Any]:
+    spec = RESUME_TRACK_SPECS[track]
+    hl_low = (headline or "").lower()
+    sk_low = (skills_text or "").lower()
+    full_low = (full_text or "").lower()
+
+    matched_required = [
+        sig for sig in spec["required_signals"]
+        if _resume_contains_token(sk_low, sig) or _resume_contains_token(full_low, sig)
+    ]
+    missing_required = [sig for sig in spec["required_signals"] if sig not in matched_required]
+    forbidden_hits = [
+        sig for sig in spec["forbidden_primary_signals"]
+        if _resume_contains_token(sk_low, sig)
+    ]
+
+    score = 0.0
+    matched_signals: List[str] = []
+    for sig in spec["strong_signals"]:
+        in_hl = _resume_contains_token(hl_low, sig)
+        in_sk = _resume_contains_token(sk_low, sig)
+        in_full = _resume_contains_token(full_low, sig)
+        if in_hl or in_sk or in_full:
+            matched_signals.append(sig)
+            if in_hl:
+                score += 4.0
+            if in_sk:
+                score += 3.0
+            elif in_full:
+                score += 1.0
+
+    # Strongly penalize files whose primary SKILLS section belongs to a different track
+    score -= len(forbidden_hits) * 8.0
+
+    return {
+        "score": score,
+        "matched_signals": matched_signals,
+        "missing_required": missing_required,
+        "forbidden_hits": forbidden_hits,
+        "qualified": len(missing_required) == 0,
+    }
+
+
+_RESUME_DISCOVERY_CACHE: Dict[str, Any] = {
+    "signature": None,
+    "files": {},
+    "verification": {},
+}
+
+
+def _get_resume_dir_signature(profile_dir: Optional[str] = None) -> Tuple[Tuple[str, float], ...]:
+    target_dir = profile_dir or PROFILE_DIR
+    if not os.path.isdir(target_dir):
+        return ()
+    sig: List[Tuple[str, float]] = []
+    for entry in sorted(os.listdir(target_dir)):
+        if not entry.lower().endswith(".txt"):
+            continue
+        fp = os.path.join(target_dir, entry)
+        try:
+            sig.append((fp, os.path.getmtime(fp)))
+        except OSError:
+            sig.append((fp, -1.0))
+    return tuple(sig)
+
+
+def discover_verified_resumes(
+    profile_dir: Optional[str] = None,
+) -> Tuple[Dict[str, Tuple[str, str]], Dict[str, Dict[str, Any]]]:
+    """Discover and verify resume files purely from their actual LaTeX content & skills.
+
+    Never trusts filenames alone: if filenames are swapped/renamed (e.g., Java vs MERN),
+    each canonical track ('AI', 'MERN', 'Java') is mapped to the file whose real content
+    best matches that track and satisfies its mandatory skill signals.
+    """
+    target_dir = profile_dir or PROFILE_DIR
+    sig = _get_resume_dir_signature(target_dir)
+    if (
+        profile_dir is None
+        and _RESUME_DISCOVERY_CACHE["signature"] == sig
+        and _RESUME_DISCOVERY_CACHE["files"]
+    ):
+        return dict(_RESUME_DISCOVERY_CACHE["files"]), dict(_RESUME_DISCOVERY_CACHE["verification"])
+
+    candidate_paths = _list_resume_candidate_paths(target_dir)
+    if not candidate_paths:
+        return {}, {}
+
+    inspected: List[Dict[str, Any]] = []
+    for fp in candidate_paths:
+        with open(fp, "r", encoding="utf-8") as f:
+            raw = f.read()
+        headline = _extract_resume_headline(raw)
+        full_text = _strip_latex(raw)
+        skills_lines = _iter_resume_skill_lines_from_text(full_text)
+        skills_text = "\n".join(skills_lines)
+        track_scores = {
+            track: _score_resume_file_for_track(headline, skills_text, full_text, track)
+            for track in CANONICAL_RESUME_TRACKS
+        }
+        inspected.append({
+            "path": fp,
+            "filename": os.path.basename(fp),
+            "headline": headline,
+            "track_scores": track_scores,
+        })
+
+    # Optimal 1-to-1 assignment maximizing verified content score (preferring qualified matches)
+    tracks = list(CANONICAL_RESUME_TRACKS)
+    best_assignment: Optional[Dict[str, int]] = None
+    best_key = (-1, -1e9)
+
+    if len(inspected) >= len(tracks):
+        for perm in itertools.permutations(range(len(inspected)), len(tracks)):
+            qual_count = 0
+            total_score = 0.0
+            for t_idx, f_idx in enumerate(perm):
+                ev = inspected[f_idx]["track_scores"][tracks[t_idx]]
+                if ev["qualified"]:
+                    qual_count += 1
+                total_score += ev["score"]
+            key = (qual_count, total_score)
+            if key > best_key:
+                best_key = key
+                best_assignment = {tracks[t_idx]: f_idx for t_idx, f_idx in enumerate(perm)}
+    else:
+        best_assignment = {}
+        used_files: Set[int] = set()
+        for track in tracks:
+            best_idx = None
+            best_t_key = (-1, -1e9)
+            for f_idx, info in enumerate(inspected):
+                if f_idx in used_files:
+                    continue
+                ev = info["track_scores"][track]
+                t_key = (1 if ev["qualified"] else 0, ev["score"])
+                if t_key > best_t_key:
+                    best_t_key = t_key
+                    best_idx = f_idx
+            if best_idx is not None:
+                best_assignment[track] = best_idx
+                used_files.add(best_idx)
+
+    resolved_files: Dict[str, Tuple[str, str]] = {}
+    verification: Dict[str, Dict[str, Any]] = {}
+    for track in tracks:
+        f_idx = (best_assignment or {}).get(track)
+        if f_idx is None:
+            continue
+        info = inspected[f_idx]
+        ev = info["track_scores"][track]
+        if not ev["qualified"]:
+            logger.error(
+                "Resume verification failed for track '%s': best file '%s' is missing required signals %s.",
+                track,
+                info["filename"],
+                ev["missing_required"],
+            )
+            continue
+
+        filename = info["filename"]
+        filename_hint = _infer_track_from_filename(filename)
+        filename_mismatch = bool(filename_hint and filename_hint != track)
+        if filename_mismatch:
+            logger.warning(
+                "Resume filename mismatch detected: track '%s' verified to '%s' (headline: '%s') by actual content/skills "
+                "(filename suggests '%s'). Selecting by verified content, NOT filename.",
+                track,
+                filename,
+                info["headline"],
+                filename_hint,
+            )
+
+        resolved_files[track] = (filename, RESUME_TRACK_SPECS[track]["description"])
+        verification[track] = {
+            "filename": filename,
+            "path": info["path"],
+            "headline": info["headline"],
+            "score": round(ev["score"], 2),
+            "matched_signals": ev["matched_signals"][:12],
+            "missing_required": ev["missing_required"],
+            "forbidden_hits": ev["forbidden_hits"],
+            "filename_hint": filename_hint,
+            "filename_mismatch": filename_mismatch,
+            "verified": True,
+        }
+
+    if profile_dir is None:
+        _RESUME_DISCOVERY_CACHE["signature"] = sig
+        _RESUME_DISCOVERY_CACHE["files"] = dict(resolved_files)
+        _RESUME_DISCOVERY_CACHE["verification"] = dict(verification)
+
+    return resolved_files, verification
+
+
+def get_verified_resume_files() -> Dict[str, Tuple[str, str]]:
+    files, _ = discover_verified_resumes()
+    return files
+
+
+def get_resume_verification_report() -> Dict[str, Dict[str, Any]]:
+    _, verification = discover_verified_resumes()
+    return verification
+
+
+# Backward-compatible module attribute kept synced with content-verified mapping.
+RESUME_FILES: Dict[str, Tuple[str, str]] = {}
 
 _NOISE_SKILL_TOKENS = {
     "--", "---", "and", "or", "with", "for", "the", "via", "using", "based",
@@ -40,15 +357,14 @@ _PROFILE_CACHE: Dict[str, Any] = {
 
 
 def _get_source_files_signature() -> Tuple[Tuple[str, float], ...]:
-    paths = [CONFIG_PATH, PROFILE_PATH] + [
-        os.path.join(PROFILE_DIR, fn) for fn, _ in RESUME_FILES.values()
-    ]
+    paths = [CONFIG_PATH, PROFILE_PATH]
     sig = []
     for p in paths:
         try:
             sig.append((p, os.path.getmtime(p)))
         except OSError:
             sig.append((p, -1.0))
+    sig.extend(_get_resume_dir_signature())
     return tuple(sig)
 
 
@@ -165,12 +481,7 @@ def build_evidence_summary(profile_text: str) -> str:
     return "\n".join(parts)
 
 
-def _iter_resume_skill_lines(filepath: str) -> List[str]:
-    """Read a LaTeX resume file and return non-empty lines from its SKILLS section."""
-    if not os.path.exists(filepath):
-        return []
-    with open(filepath, "r", encoding="utf-8") as f:
-        cleaned = _strip_latex(f.read())
+def _iter_resume_skill_lines_from_text(cleaned: str) -> List[str]:
     in_skills = False
     out: List[str] = []
     for line in cleaned.splitlines():
@@ -183,10 +494,20 @@ def _iter_resume_skill_lines(filepath: str) -> List[str]:
     return out
 
 
+def _iter_resume_skill_lines(filepath: str) -> List[str]:
+    """Read a LaTeX resume file and return non-empty lines from its SKILLS section."""
+    if not os.path.exists(filepath):
+        return []
+    with open(filepath, "r", encoding="utf-8") as f:
+        cleaned = _strip_latex(f.read())
+    return _iter_resume_skill_lines_from_text(cleaned)
+
+
 def load_clean_resumes() -> str:
-    """Load and clean all 3 resumes (AI, Backend, FullStack)."""
+    """Load and clean all 3 content-verified resumes (AI, MERN, Java)."""
+    resume_files = get_verified_resume_files()
     combined_parts: List[str] = []
-    for name, (filename, desc) in RESUME_FILES.items():
+    for name, (filename, desc) in resume_files.items():
         filepath = os.path.join(PROFILE_DIR, filename)
         if os.path.exists(filepath):
             with open(filepath, "r", encoding="utf-8") as f:
@@ -197,9 +518,11 @@ def load_clean_resumes() -> str:
 
 
 def build_resume_profiles() -> str:
-    """Build crisp, token-efficient (~2.2k chars) profiles for all 3 resumes for accurate selection."""
+    """Build crisp, token-efficient (~2.2k chars) profiles from content-verified resumes.
+    Intentionally omits filenames so selection relies purely on verified skills/content."""
+    resume_files = get_verified_resume_files()
     parts: List[str] = []
-    for name, (filename, desc) in RESUME_FILES.items():
+    for name, (filename, desc) in resume_files.items():
         filepath = os.path.join(PROFILE_DIR, filename)
         headline = ""
         skills_lines: List[str] = []
@@ -207,9 +530,7 @@ def build_resume_profiles() -> str:
         if os.path.exists(filepath):
             with open(filepath, "r", encoding="utf-8") as f:
                 raw = f.read()
-            hm = re.search(r"\\selectfont\s*([^}]+)\}", raw)
-            if hm:
-                headline = hm.group(1).strip()
+            headline = _extract_resume_headline(raw)
             cleaned = _strip_latex(raw)
             cur_sec = ""
             for ln in cleaned.splitlines():
@@ -224,7 +545,7 @@ def build_resume_profiles() -> str:
         block = [f"### RESUME: {name}"]
         if headline:
             block.append(f"Headline: {headline}")
-        block.append(f"Profile: {desc}")
+        block.append(f"Verified Profile: {desc}")
         if skills_lines:
             block.append("Skills:\n" + "\n".join(skills_lines))
         if projects:
@@ -373,9 +694,10 @@ def _extract_profile_skills(profile_text: str) -> Set[str]:
 
 
 def _extract_resume_skills() -> Set[str]:
-    """Extract skills from the \\section{SKILLS} block of ALL 3 resumes (case-insensitive)."""
+    """Extract skills from the \\section{SKILLS} block of ALL 3 verified resumes (case-insensitive)."""
+    resume_files = get_verified_resume_files()
     skills: Set[str] = set()
-    for _, (filename, _) in RESUME_FILES.items():
+    for _, (filename, _) in resume_files.items():
         fp = os.path.join(PROFILE_DIR, filename)
         for ls in _iter_resume_skill_lines(fp):
             ls = re.sub(r"^-\s*", "", ls)
@@ -386,11 +708,28 @@ def _extract_resume_skills() -> Set[str]:
     return skills
 
 
+def _extract_resume_skills_by_track() -> Dict[str, Set[str]]:
+    """Extract skills grouped by verified resume track ('AI', 'MERN', 'Java')."""
+    resume_files = get_verified_resume_files()
+    by_track: Dict[str, Set[str]] = {}
+    for track, (filename, _) in resume_files.items():
+        track_skills: Set[str] = set()
+        fp = os.path.join(PROFILE_DIR, filename)
+        for ls in _iter_resume_skill_lines(fp):
+            ls = re.sub(r"^-\s*", "", ls)
+            ls = re.sub(r"^[^:]{2,40}:\s*", "", ls)
+            for chunk in _split_outside_parens(ls, r"[,;]"):
+                _add_skill_phrases(track_skills, chunk)
+        by_track[track] = track_skills
+    return by_track
+
+
 def build_compact_profile_summary(profile_text: str) -> str:
-    """Build a lean, token-efficient candidate summary (~5-7k chars) covering all 3 resume tracks
+    """Build a lean, token-efficient candidate summary (~5-7k chars) covering all 3 verified tracks
     so LLM calls stay comfortably inside Groq's 8k TPM limit."""
+    resume_files = get_verified_resume_files()
     resume_skills_block = []
-    for name, (filename, _) in RESUME_FILES.items():
+    for name, (filename, _) in resume_files.items():
         fp = os.path.join(PROFILE_DIR, filename)
         lines_out = [f"  {ls}" for ls in _iter_resume_skill_lines(fp) if ls.startswith("- ")]
         if lines_out:
@@ -402,6 +741,7 @@ def build_compact_profile_summary(profile_text: str) -> str:
         "- Experience: 2+ years full-time at Infosys (Aug 2024 - Present, Specialist Programmer / SDE) + 6 months full-time-style internship at Saral Group (Jan-Jun 2024) ≈ 2.8 years total.\n"
         "- Education: B.E. Computer Engineering, SPPU (2021 - 2024), CGPA 8.18.\n"
         "- Credentials: Claude Certified Architect & Developer (Anthropic), Google Buildathon Winner, OpenAI Hackathon Rank 62/6,000+, Anthropic Push to Prod 2026 finalist, HackWithInfy Finalist, LeetCode Knight (2,012 rating, 1,100+ DSA), npm libraries (5K+ downloads).\n"
+        "- Role Priorities: 1. AI (highest, flexible exp & location) > 2. MERN / JS-TS Full-Stack & Frontend (medium, moderate flexibility) > 3. Java / Spring Boot (lowest, strict exp/skills/location) > 4. All other roles (ignore).\n"
         "- Preferences: Full-time | Remote (India or Worldwide) or On-site/Hybrid (Bangalore, Pune, Hyderabad, or anywhere in India) | Expected CTC ~16-18 LPA."
     ]
 
@@ -480,9 +820,16 @@ def parse_candidate_profile() -> Dict[str, Any]:
                 "java developer", "java backend engineer", "spring boot developer", "java software engineer"
             ])
 
-    # 3. Parse skills from Profile + ALL 3 Resumes
+    # 3. Parse skills from Profile + ALL 3 verified Resumes
+    resume_files, resume_verification = discover_verified_resumes()
+    RESUME_FILES.clear()
+    RESUME_FILES.update(resume_files)
+
     profile_skills = _extract_profile_skills(profile_text)
-    resume_skills = _extract_resume_skills()
+    resume_skills_by_track = _extract_resume_skills_by_track()
+    resume_skills: Set[str] = set()
+    for t_skills in resume_skills_by_track.values():
+        resume_skills.update(t_skills)
     raw_skills = profile_skills.union(resume_skills)
 
     default_profile_skills = {
@@ -524,6 +871,9 @@ def parse_candidate_profile() -> Dict[str, Any]:
         "profile_text": profile_text,
         "compact_profile": compact_profile,
         "resume_profiles": resume_profiles,
+        "resume_file_map": {k: os.path.join(PROFILE_DIR, fn) for k, (fn, _) in resume_files.items()},
+        "resume_verification": resume_verification,
+        "resume_skills_by_track": resume_skills_by_track,
         "candidate_experience": candidate_exp,
         "target_roles": expanded_target_roles,
         "allowed_skills": expanded_skills,
@@ -533,3 +883,7 @@ def parse_candidate_profile() -> Dict[str, Any]:
     _PROFILE_CACHE["signature"] = sig
     _PROFILE_CACHE["parsed"] = parsed
     return parsed
+
+
+# Populate content-verified RESUME_FILES at import time for legacy callers.
+RESUME_FILES.update(get_verified_resume_files())

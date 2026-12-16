@@ -188,7 +188,16 @@ export async function getAllEligibleJobs(): Promise<DataJobFrontend[]> {
       AND fit_resume != 'NONE'
       AND applied_date IS NULL
       AND (is_expired IS NULL OR is_expired = false)
-    ORDER BY id DESC
+    ORDER BY
+      CASE fit_resume
+        WHEN 'AI' THEN 1
+        WHEN 'MERN' THEN 2
+        WHEN 'FullStack' THEN 2
+        WHEN 'Java' THEN 3
+        WHEN 'Backend' THEN 3
+        ELSE 4
+      END ASC,
+      id DESC
   `;
 
   const { rows } = await pool.query(query);

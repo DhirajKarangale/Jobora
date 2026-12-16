@@ -4,7 +4,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 from resume_creation.template import parse_resume_template
-from utils.profile_parser import PROFILE_DIR, PROFILE_PATH, RESUME_FILES
+from utils.profile_parser import PROFILE_DIR, PROFILE_PATH, get_verified_resume_files
 
 
 @dataclass(frozen=True)
@@ -40,8 +40,9 @@ _CATALOG_CACHE: Dict[str, object] = {
 
 
 def _get_source_signature() -> Tuple[Tuple[str, float], ...]:
+    resume_files = get_verified_resume_files()
     paths = [PROFILE_PATH] + [
-        os.path.join(PROFILE_DIR, fn) for fn, _ in RESUME_FILES.values()
+        os.path.join(PROFILE_DIR, fn) for fn, _ in resume_files.values()
     ]
     sig: List[Tuple[str, float]] = []
     for p in paths:
@@ -124,7 +125,8 @@ def _extract_links(links_line: str) -> Tuple[str, Dict[str, str]]:
 def _load_template_project_overrides() -> Dict[str, Dict[str, object]]:
     """Collect any project metadata (URL, year, inline links) directly from the base LaTeX resumes."""
     overrides: Dict[str, Dict[str, object]] = {}
-    for profile_name, (filename, _) in RESUME_FILES.items():
+    resume_files = get_verified_resume_files()
+    for profile_name, (filename, _) in resume_files.items():
         fp = os.path.join(PROFILE_DIR, filename)
         if not os.path.exists(fp):
             continue

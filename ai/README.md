@@ -16,10 +16,11 @@ The AI directory contains a powerful background worker application that automati
 3. **Analyze & Match:** It uses a 4-step AI pipeline to:
    - **Clean:** Remove HTML, formatting artifacts, and noise from the raw text while preserving technical details.
    - **Structure:** Extract key fields into a strict JSON format based on the cleaned text.
-   - **Evaluate:** Compare job requirements against the candidate profile (`profile/Dhiraj_Karangale_Profile.md`) using multi-layer filtering (experience ceiling, core skill overlap, and LLM semantic evaluation).
-   - **Resume Selection:** Automatically selects the best-fitting resume variant (`AI` or `FullStack`) for eligible roles:
-     - `AI`: AI Full-Stack roles (React + Node.js + Python + LangChain/LangGraph + Agentic AI + RAG).
-     - `FullStack`: Full-Stack / Software Engineering roles (React + Node.js + Java / Spring Boot + Microservices + PostgreSQL/MySQL).
+   - **Evaluate:** Categorizes jobs by priority (`AI` > `MERN` > `Java`, ignoring `OTHER`) and evaluates eligibility with tiered flexibility (flexible experience/location for AI, moderate for MERN, strict for Java) against [`profile/Dhiraj_Karangale_Profile.md`](./profile/Dhiraj_Karangale_Profile.md).
+   - **Resume Selection:** Maps eligible jobs to content-verified resume variants (`AI`, `MERN`, `Java`) by inspecting actual LaTeX resume contents and skills (never filename alone):
+     - `AI`: AI / Agentic AI / ML / Applied AI / FDE / GenAI / LLM roles (LangGraph, LangChain, MCP, RAG, Evals, Python/FastAPI).
+     - `MERN`: React / Next.js / Node.js / Express.js / NestJS / GraphQL / SQL / MongoDB frontend and full-stack JS/TS roles.
+     - `Java`: Java / Spring / Spring Boot backend, microservices, and Java full-stack roles.
 4. **Update:** It saves the structured JSON data and the selected `fit_resume` back to PostgreSQL and acknowledges the message in Redis.
 
 ## Architecture
