@@ -1,4 +1,4 @@
-% --- HEADER ---
+% --- PREAMBLE ---
 \documentclass[letterpaper,10pt]{article}
 
 \usepackage{fontspec}
@@ -6,10 +6,10 @@
     Ligatures=NoCommon
 ]
 \usepackage{titlesec}
-\usepackage[dvipsnames]{xcolor}
+\usepackage{xcolor}
 \usepackage{enumitem}
 \usepackage{lua-ul}
-\usepackage[hidelinks,bookmarks=false,pdfnewwindow]{hyperref}
+\usepackage[hidelinks,bookmarks=false,pdfnewwindow,pdftitle={Dhiraj Karangale - AI Engineer - Forward Deployed Engineer Resume},pdfauthor={Dhiraj Karangale}]{hyperref}
 \usepackage[english]{babel}
 \usepackage{geometry}
 
@@ -18,8 +18,8 @@
     letterpaper,
     left=0.35in,
     right=0.35in,
-    top=0.4in,
-    bottom=0.22in,
+    top=0.2in,
+    bottom=0.2in,
     headheight=0pt,
     headsep=0pt
 }
@@ -33,7 +33,7 @@
 \setlist[itemize]{
     label={\textbullet},
     labelsep=0.5em,
-    itemsep=1.2pt,
+    itemsep=1.15pt,
     parsep=0pt,
     topsep=1pt,
     partopsep=0pt,
@@ -45,34 +45,36 @@
 \setlist[skillslist]{
     label={},
     leftmargin=0pt,
-    itemsep=1.2pt,
+    itemsep=1.15pt,
     parsep=0pt,
     topsep=1pt,
     partopsep=0pt
 }
 
 % --- SECTION FORMATTING ---
-\titlespacing*{\section}{0pt}{3pt}{1.5pt}
+\titlespacing*{\section}{0pt}{3pt}{1.4pt}
 \titleformat{\section}{
   \bfseries\raggedright\large
 }{}{0em}{}[\color{black}\titlerule]
 
-\titlespacing*{\subsection}{0pt}{2.5pt}{0.5pt}
+\titlespacing*{\subsection}{0pt}{2.6pt}{0.6pt}
 \titleformat{\subsection}{
-  \small\bfseries
+  \normalsize\bfseries
 }{}{0em}{}
 
 % --- DOCUMENT START ---
 \begin{document}
 
 % --- NAME & CONTACT ---
-\noindent{\huge\bfseries Dhiraj Karangale}\hfill{\fontsize{11}{13}\selectfont AI Engineer - Forward Deployed Engineer}\hspace*{0.25in}\par\vspace{3pt}
-\noindent{\small
+{\centering
+{\huge\bfseries Dhiraj Karangale}\par\vspace{4pt}
+{\fontsize{11}{13}\selectfont AI Engineer - Forward Deployed Engineer}\par\vspace{4pt}
+{\small
 7620320595 \hspace{6pt}%
 \href{mailto:dakarangale02@gmail.com}{\underLine{dakarangale02@gmail.com}} \hspace{6pt}%
 \href{https://www.linkedin.com/in/dhiraj-karangale-464ab91bb/}{\underLine{linkedin.com/in/dhiraj-karangale-464ab91bb}} \hspace{6pt}%
 \href{https://github.com/DhirajKarangale}{\underLine{github.com/dhirajkarangale}} \hspace{6pt}%
-\href{https://dhirajkarangale.vercel.app}{\underLine{dhirajkarangale.vercel.app}}}\par
+\href{https://dhirajkarangale.vercel.app}{\underLine{dhirajkarangale.vercel.app}}}\par}
 \vspace{3pt}
 
 % --- SKILLS ---
@@ -139,6 +141,6 @@
 % --- EDUCATION ---
 \section{EDUCATION}
 
-\subsection{Sinhgad College of Engineering, Pune, \normalfont\small B.E. Computer Engineering, CGPA: 8.18 (2021 - 2024)}
+\subsection{Sinhgad College of Engineering, Pune (SPPU), \normalfont\small B.E. Computer Engineering, CGPA: 8.18/10 (2021 - 2024)}
 
 \end{document}

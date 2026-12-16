@@ -9,7 +9,7 @@
 \usepackage{xcolor}
 \usepackage{enumitem}
 \usepackage{lua-ul}
-\usepackage[hidelinks,bookmarks=false,pdfnewwindow,pdftitle={Dhiraj Karangale - Software Engineer - Backend Developer Resume},pdfauthor={Dhiraj Karangale}]{hyperref}
+\usepackage[hidelinks,bookmarks=false,pdfnewwindow,pdftitle={Dhiraj Karangale - Full Stack Engineer - Software Engineer Resume},pdfauthor={Dhiraj Karangale}]{hyperref}
 \usepackage[english]{babel}
 \usepackage{geometry}
 
@@ -18,8 +18,8 @@
     letterpaper,
     left=0.35in,
     right=0.35in,
-    top=0.38in,
-    bottom=0.28in,
+    top=0.2in,
+    bottom=0.2in,
     headheight=0pt,
     headsep=0pt
 }
@@ -33,9 +33,9 @@
 \setlist[itemize]{
     label={\textbullet},
     labelsep=0.5em,
-    itemsep=1.55pt,
+    itemsep=1.15pt,
     parsep=0pt,
-    topsep=1.4pt,
+    topsep=1pt,
     partopsep=0pt,
     leftmargin=*
 }
@@ -45,19 +45,19 @@
 \setlist[skillslist]{
     label={},
     leftmargin=0pt,
-    itemsep=1.5pt,
+    itemsep=1.15pt,
     parsep=0pt,
-    topsep=1.4pt,
+    topsep=1pt,
     partopsep=0pt
 }
 
 % --- SECTION FORMATTING ---
-\titlespacing*{\section}{0pt}{4.2pt}{1.7pt}
+\titlespacing*{\section}{0pt}{3pt}{1.4pt}
 \titleformat{\section}{
   \bfseries\raggedright\large
 }{}{0em}{}[\color{black}\titlerule]
 
-\titlespacing*{\subsection}{0pt}{3.0pt}{0.7pt}
+\titlespacing*{\subsection}{0pt}{2.6pt}{0.6pt}
 \titleformat{\subsection}{
   \normalsize\bfseries
 }{}{0em}{}
@@ -66,23 +66,25 @@
 \begin{document}
 
 % --- NAME & CONTACT ---
-\noindent{\huge\bfseries Dhiraj Karangale}\hfill{\fontsize{11}{13}\selectfont Software Engineer - Backend Developer}\par\vspace{3pt}
-\noindent{\small
+{\centering
+{\huge\bfseries Dhiraj Karangale}\par\vspace{4pt}
+{\fontsize{11}{13}\selectfont Full Stack Engineer - Software Engineer}\par\vspace{4pt}
+{\small
 7620320595 \hspace{6pt}%
 \href{mailto:dakarangale02@gmail.com}{\underLine{dakarangale02@gmail.com}} \hspace{6pt}%
 \href{https://www.linkedin.com/in/dhiraj-karangale-464ab91bb/}{\underLine{linkedin.com/in/dhiraj-karangale-464ab91bb}} \hspace{6pt}%
 \href{https://github.com/DhirajKarangale}{\underLine{github.com/dhirajkarangale}} \hspace{6pt}%
-\href{https://dhirajkarangale.vercel.app}{\underLine{dhirajkarangale.vercel.app}}}\par
+\href{https://dhirajkarangale.vercel.app}{\underLine{dhirajkarangale.vercel.app}}}\par}
 \vspace{3pt}
 
 % --- SKILLS ---
 \section{SKILLS}
 \begin{skillslist}
-    \item \textbf{Java \& Spring:} Java (17/21), Spring Boot, Spring Security, Spring Data JPA, Hibernate, Unit Testing (JUnit 5, Mockito), Controller-Service-Repository, OOP, SOLID, Concurrency \& Multithreading, Data Structures \& Algorithms (DSA)
-    \item \textbf{Backend \& APIs:} Microservices, REST APIs, gRPC (Protobuf), WebSockets, Server-Sent Events (SSE), JWT, OAuth 2.0, RBAC, Rate Limiting, Middleware, Input Validation, API Security
-    \item \textbf{Databases \& Redis:} SQL, NoSQL, PostgreSQL, MySQL, MSSQL, MongoDB, Redis (Streams, Pub/Sub, Cache-Aside), Dead-Letter Queues (DLQ), Schema Design, B-Tree Indexing, Query Optimization, EXPLAIN ANALYZE, HikariCP, ACID, CTEs
-    \item \textbf{Distributed \& Cloud:} Distributed Systems, Scalability, Event-Driven, Message Queues, Worker Pools, Transactional Outbox, Idempotency, Fault Tolerance, System Design (HLD/LLD), Docker, Git, CI/CD (Jenkins, GitHub Actions), AWS, GCP
-    \item \textbf{Frontend \& AI:} React, TypeScript, JS (ES6+), TanStack Query, Redux Toolkit; Applied AI (LLMs, RAG, Semantic Caching)
+    \item \textbf{Frontend:} React 18/19, Next.js, TypeScript, JavaScript (ES6+), HTML5, CSS3, Redux Toolkit, Zustand, TanStack Query, React Router, Micro-Frontends (Module Federation), Tailwind CSS, Vite, Code Splitting, Lazy Loading, Memoization, Jest, React Testing Library
+    \item \textbf{Backend:} Node.js, Express.js, NestJS, REST APIs, GraphQL, gRPC, BFF, Middleware, WebSockets, Server-Sent Events (SSE), JWT, OAuth 2.0, RBAC, HTTP-Only Cookies, Rate Limiting, Stripe API (Payment Gateway), Idempotency, Outbox Pattern, Dead-Letter Queues
+    \item \textbf{Databases \& Caching:} SQL, NoSQL, MongoDB, Cassandra, PostgreSQL, MySQL, MSSQL, SQLite, Redis (Streams, Pub/Sub, Cache-Aside), Schema Design, Normalization, B-Tree Indexing, Query Optimization, Connection Pooling, ACID Transactions, CTEs
+    \item \textbf{DevOps \& Cloud:} Docker, Kubernetes, CI/CD (Jenkins, GitHub Actions), Git, Vercel, Microservices, AWS, GCP, System Design, SOLID
+    \item \textbf{AI (Applied):} GenAI, LLMs, RAG, Prompt Engineering, Context Compaction, Semantic Caching, Structured Outputs, Token Streaming
 \end{skillslist}
 
 % --- EXPERIENCE ---
@@ -90,50 +92,52 @@
 
 \subsection{Infosys, \normalfont\small Specialist Programmer - Software Development Engineer (Aug 2024 - Present)}
 \begin{itemize}
-    \item Developed \textbf{Java (17/21)} and \textbf{Spring Boot} microservices exposing REST and \textbf{gRPC (Protobuf)} APIs for internal enterprise workflows, deployed on AWS (S3, Parameter Store) and GCP (Cloud Run, Cloud SQL) via Jenkins CI/CD.
-    \item Optimized slow \textbf{PostgreSQL} and MySQL queries using EXPLAIN ANALYZE, composite \textbf{B-Tree indexes}, and tuned \textbf{HikariCP} connection pooling in Spring Boot services, boosting peak API throughput by \textbf{25\%}.
-    \item Architected \textbf{DB Wiki}, enabling teams to search and query \textbf{2,500+ undocumented SQL and NoSQL tables} in plain English; introspected PostgreSQL system catalogs (keys, constraints, FKs) with MD5 schema-drift tracking.
-    \item Hardened DB Wiki's plain-English-to-SQL backend with BM25/TF-IDF query caching, schema qualification, \textbf{Role-Based Access Control (RBAC)}, and prompt-injection defense, cutting latency \textbf{40\%} and LLM token costs \textbf{50\%}.
-    \item Scaled \textbf{Transcript-to-PDD} (meetings to Process Design Documents) with async \textbf{Redis Streams} worker pools, MSSQL state persistence, and AWS S3, streaming live updates via SSE to React (\textbf{under 5 min} turnaround, \textbf{95\%+} faster).
-    \item Delivered a reusable React export engine converting live DOM dashboards into multi-page PDFs and editable PPTX decks (\mbox{no screenshots}), adopted across \textbf{7+ projects by 3 teams}.
+    \item Owned end-to-end \textbf{React 18} and \textbf{TypeScript} Micro-Frontends (Module Federation, \textbf{Zustand}, Tailwind CSS), decoupling a legacy monolith into independently deployable apps with code splitting, memoization, lazy loading, and \textbf{Jenkins CI/CD}.
+    \item Built reusable \textbf{React} libraries, incl. a DOM-based PDF and editable PPTX export engine, replacing manual slide work; wrote \textbf{Jest} and \textbf{React Testing Library} tests, resolved render bottlenecks, and scaled adoption across \textbf{7+ projects by 3 teams}.
+    \item Delivered \textbf{Transcript-to-PDD}, converting meetings into Process Design Documents (PDDs) in \textbf{under 5 min} (\textbf{95\%+} faster), with a \textbf{React 18} UI (SSE streaming, optimistic updates, error boundaries, accessible forms) and an async \textbf{MSSQL} backend.
+    \item Architected \textbf{DB Wiki}, turning \textbf{2,500+ undocumented SQL and NoSQL tables} into searchable docs by introspecting system catalogs (schemas, keys, constraints, indexes), with MD5 schema-drift tracking, metadata APIs, and structured logging.
+    \item Implemented DB Wiki's plain-English-to-SQL engine with \textbf{CTEs}, deterministic validation, schema qualification, \textbf{RBAC}, input sanitization, prompt-injection defense, and semantic and prompt caching, cutting query latency by \textbf{40\%} and token costs by \textbf{50\%}.
+    \item Scaled fault-tolerant \textbf{REST} and \textbf{gRPC} (Protobuf) microservices on \textbf{AWS} (S3, Parameter Store) and \textbf{GCP} (Cloud Run, Cloud SQL, Redis) with async workers and retries; composite \textbf{B-Tree indexing} and connection pooling boosted API throughput by \textbf{25\%}.
 \end{itemize}
 
 \subsection{Saral Group, \normalfont\small Full-Stack Developer Intern (Jan 2024 - Jun 2024)}
 \begin{itemize}
-    \item Engineered backend REST APIs with \textbf{JWT} HTTP-only cookie sessions, token refresh flows, and \textbf{Google OAuth 2.0} auth.
-    \item Integrated APIs with responsive React UIs via \textbf{WebSockets} (Mattermost) for live team chat and state sync.
+    \item Created responsive \textbf{React} collaboration UIs with \textbf{WebSockets} for real-time messaging, live state sync, and optimistic updates.
+    \item Delivered \textbf{Node.js} REST APIs with \textbf{JWT} HTTP-only cookie sessions, token refresh flows, and \textbf{Google OAuth 2.0} authentication.
 \end{itemize}
 
 % --- ACHIEVEMENTS ---
 \section{ACHIEVEMENTS}
 \begin{itemize}
-    \item \href{https://leetcode.com/u/DhirajKarangale/}{\textbf{\underLine{LeetCode Knight}}} (2,012 Rating): top \textbf{2.45\% globally}, \textbf{1,100+ DSA problems solved}.
-    \item \textbf{Google Buildathon Winner} (Best GenAI Solution and Infosys Cohere Award); featured on \textbf{Google Marketplace}.
-    \item \textbf{HackWithInfy Finalist}; \textbf{Anthropic Push to Prod 2026} (1 of 100 of 5,000+); \textbf{OpenAI Hackathon} (Rank 62 of 6,000+).
     \item \textbf{Claude Certified Architect (Professional)} and \textbf{Claude Certified Developer (Professional)} (Anthropic).
-    \item Published \href{https://www.npmjs.com/~dhirajkarangale}{\textbf{\underLine{open-source npm libraries}}} (\textbf{5K+ downloads}; satyamark-react, 4K+); \textbf{1.5M+ Play Store} app downloads.
+    \item \textbf{Google Buildathon Winner} (Best GenAI Solution and \textbf{Infosys Cohere Award}); featured on \textbf{Google Marketplace}.
+    \item \textbf{Anthropic Push to Prod 2026} (selected 1 of 100 from 5,000+); \textbf{OpenAI Hackathon} (Rank 62 of 6,000+); \textbf{HackWithInfy Finalist}.
+    \item \href{https://leetcode.com/u/DhirajKarangale/}{\textbf{\underLine{LeetCode Knight}}} (2,012 Rating): top \textbf{2.45\% globally}, \textbf{1,100+ DSA problems solved}.
+    \item Published \href{https://www.npmjs.com/~dhirajkarangale}{\textbf{\underLine{npm libraries}}} (\textbf{5K+ total downloads}, incl. satyamark-react 4K+); \textbf{1.5M+ Play Store} app downloads.
 \end{itemize}
 
 % --- PROJECTS ---
 \section{PROJECTS}
 
-\subsection{\href{https://github.com/DhirajKarangale/ConsentManagement}{\underLine{Consent Management}} \normalfont\small (2025) - Java 17/21, Spring Boot, Spring Security, Spring Data JPA, PostgreSQL, React}
+\subsection{\href{https://github.com/DhirajKarangale/Jobora}{\underLine{Jobora}} \normalfont\small (2026) - React, TypeScript, Node.js, Express.js, SQL, Redis, Puppeteer, LLMs}
 \begin{itemize}
-    \item Data-privacy platform for India's \textbf{DPDP Act, 2023}, managing consent requests, approvals, and revocations.
-    \item Built a modular \textbf{Java} and \textbf{Spring Boot} backend using Controller-Service-Repository layering, \textbf{Spring Security} session auth, and 4-role RBAC for User, Company, Consent Manager, and Data Protection Board.
-    \item Implemented consent lifecycles and immutable audit trails via \textbf{Spring Data JPA} and \textbf{PostgreSQL} (ACID transactions), paired with a React, TypeScript, and TanStack Query UI for cached server state and role-guarded routes.
+    \item Automates job hunting end-to-end: discovers roles across platforms, matches them to user profiles, and auto-applies.
+    \item Built an interactive \textbf{React} and \textbf{TypeScript} dashboard for candidate-profile setup, eligibility scoring, application lifecycle tracking, and market analytics, featuring reusable components, multi-filter search, and responsive layouts.
+    \item Engineered \textbf{Node.js} and \textbf{Express.js} REST APIs with \textbf{Puppeteer} browser automation to scrape and auto-apply to eligible jobs, LLM job parsing, normalized \textbf{SQL} schemas (composite \textbf{B-Tree indexes}), and rate-limited \textbf{Redis} queues with retries.
 \end{itemize}
 
-\subsection{\href{https://satyamark.vercel.app/}{\underLine{SatyaMark}} \normalfont\small (2025) - PostgreSQL, Redis Streams, DLQ, WebSockets, Distributed Workers, React}
+\subsection{\href{https://satyamark.vercel.app/}{\underLine{SatyaMark}} \normalfont\small (2025) - React, Node.js, SQL, Redis Streams, WebSockets, LLMs}
 \begin{itemize}
-    \item Engineered an async claim- and image-verification backend with \textbf{Redis Streams} worker pools, exponential backoff, dead-letter queues, abandoned-job recovery, and third-party API failover backed by \textbf{PostgreSQL}.
-    \item Streamed real-time results and evidence over \textbf{WebSockets} for AI-assisted fact-checks (\textbf{90\%+ faithfulness}); published \href{https://www.npmjs.com/package/satyamark-react}{\textbf{\underLine{satyamark-react}}} (\textbf{4K+ npm downloads}) to embed live verification badges.
+    \item Verifies text claims and AI-generated images in real time using live web evidence, reasoning, and confidence scores.
+    \item Published \href{https://www.npmjs.com/package/satyamark-react}{\textbf{\underLine{satyamark-react}}} on npm (\textbf{4K+ downloads}), a lightweight, embeddable \textbf{React} SDK streaming live verification badges, cited web evidence, reasoning traces, and confidence scores over \textbf{WebSockets} with smooth real-time updates.
+    \item Developed \textbf{Node.js} APIs, \textbf{SQL} persistence, and fault-tolerant \textbf{Redis Streams} worker pools with exponential backoff, \textbf{dead-letter queues (DLQ)}, abandoned-job recovery, and API failover, delivering AI-assisted fact-checks with \textbf{90\%+ faithfulness}.
 \end{itemize}
 
-\subsection{\href{https://github.com/DhirajKarangale/Jobora}{\underLine{Jobora}} \normalfont\small (2026) - PostgreSQL, B-Tree Indexing, Redis Queues, REST APIs, TypeScript, React}
+\subsection{\href{https://fuse-phi.vercel.app/}{\underLine{FUSE}} \normalfont\small (2025) - React, TypeScript, Redux Toolkit, Node.js, Express.js, SQL, WebSockets, Cloudinary}
 \begin{itemize}
-    \item Designed an automated job-search backend with ingestion pipelines, normalized \textbf{PostgreSQL} schemas (composite B-Tree indexes), REST APIs, and LLM-based parsing to score roles against candidate profiles.
-    \item Orchestrated rate-limited \textbf{Redis} task queues with concurrency control and retries for automated submissions, exposing application status and market analytics to a React and TypeScript dashboard.
+    \item Connects users through interest-based community feeds, engagement-ranked trending posts, and real-time media chat.
+    \item Created a mobile-first \textbf{React} and \textbf{TypeScript} SPA with \textbf{Redux Toolkit} for predictable global state, customizable interest-based feeds, instant image previews via \textbf{Cloudinary} CDN, Tailwind CSS, and smooth \textbf{Framer Motion} transitions.
+    \item Built \textbf{Node.js} and \textbf{Express.js} REST APIs with input validation middleware, normalized \textbf{SQL} schemas across interest verticals, engagement-driven trending-post ranking, and bidirectional \textbf{WebSocket} rooms for instant text and image messaging.
 \end{itemize}
 
 % --- EDUCATION ---
