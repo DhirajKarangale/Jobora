@@ -1,9 +1,18 @@
 import { type Page } from "puppeteer-core";
-import { type DataJob } from "../../utils/constants.ts";
-import { saveEligibleAndAppliedJob } from "../../cloud/db/index.ts";
+import { type DataJob, isBlacklistedCompany } from "../../utils/constants.ts";
+import { saveJob, saveEligibleAndAppliedJob } from "../../cloud/db/index.ts";
+import { addToProcessStream } from "../../cloud/redis/index.ts";
 import { checkJobDuplicate } from "../../utils/jobDuplicateChecker.ts";
 
-export async function extractJobData(page: Page): Promise<{ companyName: string | null; isAlreadyProcessed?: boolean }> {
+export interface InstahyreModalJobInfo {
+  companyName: string | null;
+  cleanJobId: string;
+  isAlreadyProcessed: boolean;
+  isBlacklisted: boolean;
+  jobData: DataJob | null;
+}
+
+export async function extractModalJobData(page: Page): Promise<InstahyreModalJobInfo> {
   try {
     const data = await page.evaluate(() => {
       const isVis = (el: Element | null): boolean => {
@@ -62,17 +71,24 @@ export async function extractJobData(page: Page): Promise<{ companyName: string 
       };
     });
 
-    if (!data.companyName) return { companyName: '', isAlreadyProcessed: false };
+    if (!data.companyName) {
+      return {
+        companyName: "",
+        cleanJobId: "",
+        isAlreadyProcessed: false,
+        isBlacklisted: false,
+        jobData: null,
+      };
+    }
 
     const cleanJobId = data.opportunityId ? data.opportunityId.trim().toLowerCase() : "";
+    const isBlacklisted = isBlacklistedCompany(data.companyName);
+
     // Do NOT pass a#employer-website (usually the corporate homepage) as a dedup key
     const dupCheck = await checkJobDuplicate({
       jobId: cleanJobId,
       portalApplyLink: data.portalLink,
     });
-    if (dupCheck.exists) {
-      return { companyName: data.companyName, isAlreadyProcessed: true };
-    }
 
     const fullDescription = [
       data.experience ? `Experience: ${data.experience}` : "",
@@ -87,15 +103,68 @@ export async function extractJobData(page: Page): Promise<{ companyName: string 
       companyName: data.companyName,
       jobId: cleanJobId,
       description: fullDescription,
-      link: data.companyLink || "",
+      link: data.portalLink || data.companyLink || "",
       portal_link: data.portalLink || null,
       role: data.role
     };
 
-    await saveEligibleAndAppliedJob(jobData);
-    return { companyName: data.companyName, isAlreadyProcessed: false };
+    return {
+      companyName: data.companyName,
+      cleanJobId,
+      isAlreadyProcessed: dupCheck.exists,
+      isBlacklisted,
+      jobData,
+    };
   } catch (error) {
-    console.log("Error extracting and saving Instahyre job data:", error);
-    return { companyName: null };
+    console.log("Error extracting Instahyre job data:", error);
+    return {
+      companyName: null,
+      cleanJobId: "",
+      isAlreadyProcessed: false,
+      isBlacklisted: false,
+      jobData: null,
+    };
   }
+}
+
+export async function saveInstahyreAppliedJob(jobData: DataJob): Promise<string> {
+  const payload: DataJob = {
+    ...jobData,
+    link: jobData.link || jobData.portal_link || "",
+  };
+  return await saveEligibleAndAppliedJob(payload);
+}
+
+export async function saveInstahyreExternalJob(
+  jobData: DataJob,
+  resolvedLink: string | null | undefined,
+  extraIds?: (string | null | undefined)[],
+  extraLinks?: (string | null | undefined)[]
+): Promise<boolean> {
+  const cleanWebsiteLink = resolvedLink?.trim() || null;
+  const postDup = await checkJobDuplicate({
+    jobId: jobData.sourceJobId,
+    extraIds,
+    portalApplyLink: jobData.portal_link,
+    websiteApplyLink: cleanWebsiteLink,
+    extraLinks,
+  });
+
+  if (postDup.exists) {
+    console.log(
+      `[Instahyre] Skipping ${jobData.companyName || jobData.sourceJobId}: already in DB (${postDup.matchedBy}: ${postDup.matchedValue}, applied=${postDup.isApplied}).`
+    );
+    return false;
+  }
+
+  const payload: DataJob = {
+    ...jobData,
+    link: cleanWebsiteLink || jobData.portal_link || jobData.link || "",
+  };
+
+  const id = await saveJob(payload);
+  if (!id) return false;
+
+  await addToProcessStream({ id });
+  return true;
 }

@@ -1,10 +1,27 @@
-import { type Page } from "puppeteer-core";
+import { type ElementHandle, type Page } from "puppeteer-core";
 import { ResilientBrowser } from "../../utils/resilientBrowser.ts";
 import { setTimeout as delay } from "node:timers/promises";
-import { extractJobData } from "./jobData.ts";
-import { INSTAHYRE_URL_JOB_SEARCH, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
+import {
+  extractModalJobData,
+  saveInstahyreAppliedJob,
+  saveInstahyreExternalJob,
+} from "./jobData.ts";
+import { checkJobDuplicate } from "../../utils/jobDuplicateChecker.ts";
+import { handleEasyApply } from "../linkedin/auto_apply/index.ts";
+import {
+  claimKeptPopupPage,
+  isLinkedInUrl,
+  resolveLinkedInApplyFlow,
+  type LinkedInApplyFlowResult,
+} from "../linkedin/jobData.ts";
+import { INSTAHYRE_URL_JOB_SEARCH, WAIT_TIME, type DataJob } from "../../utils/constants.ts";
 import { incrementJobsAutoApplied, incrementJobsScraped } from "../../utils/automationState.ts";
-import { trackAndClosePopups, safeClosePage, closeChildTabs } from "../../utils/popupManager.ts";
+import {
+  trackAndClosePopups,
+  safeClosePage,
+  closeChildTabs,
+  type TrackPopupsResult,
+} from "../../utils/popupManager.ts";
 
 async function isAnyModalOpen(page: Page): Promise<boolean> {
   try {
@@ -228,75 +245,575 @@ async function handleNoticePeriodAndQuestions(page: Page): Promise<void> {
   } catch (e) {}
 }
 
-async function clickApplyButton(page: Page): Promise<boolean> {
+interface InstahyreApplyStatus {
+  hasApplyButton: boolean;
+  isEasyApply: boolean;
+  isExternalApply: boolean;
+  isExpired: boolean;
+  externalLink: string | null;
+}
+
+async function checkInstahyreApplyStatus(page: Page): Promise<InstahyreApplyStatus> {
   try {
-    // 1. First handle any notice period or question inputs
-    await handleNoticePeriodAndQuestions(page);
-    await delay(300);
+    return await page.evaluate(() => {
+      const normalize = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+      const isVis = (el: Element | null): boolean => {
+        if (!el) return false;
+        const h = el as HTMLElement;
+        const style = window.getComputedStyle(h);
+        if (style.display === "none" || style.visibility === "hidden") return false;
+        return h.offsetParent !== null || h.offsetWidth > 0 || h.offsetHeight > 0 || h.getClientRects().length > 0;
+      };
+      const isDisabled = (el: Element): boolean =>
+        Boolean((el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true");
 
-    let clicked = false;
-    const popupRes = await trackAndClosePopups(page.browser(), page, async () => {
-      clicked = await page.evaluate(() => {
-        // 2. Check primary apply/submit selectors
-        const primarySelectors = [
-          ".apply button",
-          "button.btn-primary.apply",
-          "#apply-btn",
-          ".modal-footer button.btn-primary",
-          ".modal-footer button[type='submit']",
-          ".application-modal-wrap button.btn-primary",
-          ".modal-dialog button.btn-primary",
-          "button[type='submit']"
-        ];
+      const modalCandidates = Array.from(
+        document.querySelectorAll(
+          ".modal.in, .modal.show, .application-modal-wrap, #application-modal, div[role='dialog'], .modal-dialog"
+        )
+      );
+      const modal = modalCandidates.find(isVis) || document;
+      const modalText = normalize((modal as HTMLElement).innerText || modal.textContent || "");
 
-        for (const sel of primarySelectors) {
-          const applyBtn = document.querySelector(sel) as HTMLElement;
-          if (applyBtn && (applyBtn.offsetWidth > 0 || applyBtn.offsetHeight > 0)) {
-            const txt = (applyBtn.innerText || applyBtn.textContent || "").trim().toLowerCase();
-            if (txt === "close" || txt === "cancel" || txt === "skip") continue;
-            applyBtn.click();
-            return true;
+      const isClosed =
+        modalText.includes("no longer accepting applications") ||
+        modalText.includes("this job is closed") ||
+        modalText.includes("job is closed") ||
+        modalText.includes("job has expired") ||
+        modalText.includes("job expired") ||
+        modalText.includes("position has been closed") ||
+        modalText.includes("applications closed") ||
+        modalText.includes("position filled");
+
+      const dismissKeywords = new Set([
+        "close",
+        "cancel",
+        "skip",
+        "not interested",
+        "no thanks",
+        "decline",
+        "maybe later",
+        "remind me later",
+        "not now",
+        "back",
+        "done",
+        "got it",
+      ]);
+
+      const isDismissControl = (el: Element, text: string): boolean => {
+        if (
+          el.id === "employer-website" ||
+          el.classList.contains("close") ||
+          el.getAttribute("data-dismiss") === "modal" ||
+          (el.getAttribute("ng-click") || "").toLowerCase().includes("close") ||
+          (el.getAttribute("ng-click") || "").toLowerCase().includes("dismiss") ||
+          (el.getAttribute("ng-click") || "").toLowerCase().includes("cancel")
+        ) {
+          return true;
+        }
+        return dismissKeywords.has(text) || text.includes("not interested") || text.includes("no thanks");
+      };
+
+      const resolveCandidateHref = (el: Element): string | null => {
+        const raw =
+          (el as HTMLAnchorElement).getAttribute("href") ||
+          el.getAttribute("ng-href") ||
+          (el as HTMLElement).dataset?.href ||
+          (el as HTMLElement).dataset?.url ||
+          "";
+        const trimmed = raw.trim();
+        if (!trimmed || trimmed === "#" || trimmed.startsWith("javascript:")) return null;
+        try {
+          return new URL(trimmed, window.location.origin).toString();
+        } catch {
+          return trimmed.startsWith("http") ? trimmed : null;
+        }
+      };
+
+      const isExternalHost = (urlStr: string | null): boolean => {
+        if (!urlStr || !/^https?:\/\//i.test(urlStr)) return false;
+        try {
+          const host = new URL(urlStr).hostname.toLowerCase();
+          return host !== "instahyre.com" && !host.endsWith(".instahyre.com");
+        } catch {
+          return false;
+        }
+      };
+
+      const controls = Array.from(modal.querySelectorAll<HTMLElement>("button, a, [role='button']"))
+        .filter(el => isVis(el) && !isDisabled(el));
+
+      let isExternalApply = false;
+      let externalLink: string | null = null;
+      let isEasyApply = false;
+
+      const easyKeywords = new Set([
+        "apply",
+        "apply now",
+        "easy apply",
+        "submit",
+        "submit application",
+        "send application",
+        "send",
+        "confirm",
+        "proceed",
+        "save & continue",
+        "continue",
+      ]);
+
+      for (const el of controls) {
+        const text = normalize(el.innerText || el.textContent || "");
+        const aria = normalize(el.getAttribute("aria-label") || "");
+        if (isDismissControl(el, text)) continue;
+
+        const href = resolveCandidateHref(el);
+        const targetBlank = (el.getAttribute("target") || "").toLowerCase() === "_blank";
+        const inApplyBox = Boolean(el.closest(".apply, .modal-footer") || el.id === "apply-btn" || el.classList.contains("btn"));
+
+        const hasExternalTextHint =
+          text.includes("apply on site") ||
+          text.includes("apply on company") ||
+          text.includes("company website") ||
+          text.includes("company site") ||
+          text.includes("apply externally") ||
+          text.includes("external apply") ||
+          text.includes("apply on linkedin") ||
+          text.includes("off instahyre") ||
+          text.includes("visit site") ||
+          aria.includes("apply on site") ||
+          aria.includes("apply on company") ||
+          aria.includes("company website") ||
+          aria.includes("company site") ||
+          aria.includes("apply externally");
+
+        const isApplyLikeText =
+          easyKeywords.has(text) ||
+          text.includes("apply") ||
+          aria.includes("apply");
+
+        if (hasExternalTextHint || (isApplyLikeText && (isExternalHost(href) || targetBlank))) {
+          isExternalApply = true;
+          if (!externalLink && isExternalHost(href)) {
+            externalLink = href;
           }
+          continue;
         }
 
-        // 3. Check buttons by action text keywords
-        const targetKeywords = [
-          "apply",
-          "apply now",
-          "submit",
-          "submit application",
-          "send application",
-          "send",
-          "confirm",
-          "proceed",
-          "save & continue",
-          "continue"
-        ];
+        const matchesPrimaryApply =
+          el.matches(
+            ".apply button, button.btn-primary.apply, #apply-btn, .modal-footer button.btn-primary, .modal-footer button[type='submit'], .application-modal-wrap button.btn-primary, .modal-dialog button.btn-primary, button[type='submit']"
+          ) ||
+          (el.tagName.toLowerCase() !== "a" && easyKeywords.has(text)) ||
+          (el.tagName.toLowerCase() === "a" && el.classList.contains("btn") && easyKeywords.has(text));
 
-        const btns = Array.from(document.querySelectorAll("button, a.btn")) as HTMLElement[];
-        for (const kw of targetKeywords) {
-          const btn = btns.find((b) => {
-            const t = (b.innerText || b.textContent || "").trim().toLowerCase();
-            return t === kw;
-          }) as HTMLElement;
-          if (btn && (btn.offsetWidth > 0 || btn.offsetHeight > 0)) {
-            btn.click();
-            return true;
-          }
+        if (matchesPrimaryApply) {
+          isEasyApply = true;
         }
+      }
 
-        return false;
-      });
+      const hasApplyButton = (isEasyApply || isExternalApply) && !isClosed;
+      return {
+        hasApplyButton,
+        isEasyApply: isEasyApply && !isExternalApply && !isClosed,
+        isExternalApply: isExternalApply && !isClosed,
+        isExpired: isClosed || !hasApplyButton,
+        externalLink: isExternalApply ? externalLink : null,
+      };
     });
+  } catch {
+    return {
+      hasApplyButton: false,
+      isEasyApply: false,
+      isExternalApply: false,
+      isExpired: false,
+      externalLink: null,
+    };
+  }
+}
 
-    if (popupRes.openedNewTab) {
-      console.log(`[Instahyre] Apply button opened external site. Closed external tab: ${popupRes.finalUrl || 'new tab'}`);
+async function findInstahyreApplyButton(
+  page: Page,
+  preferExternal: boolean
+): Promise<ElementHandle<Element> | null> {
+  const handle = await page.evaluateHandle((externalFirst) => {
+    const normalize = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+    const isVis = (el: Element | null): boolean => {
+      if (!el) return false;
+      const h = el as HTMLElement;
+      const style = window.getComputedStyle(h);
+      if (style.display === "none" || style.visibility === "hidden") return false;
+      return h.offsetParent !== null || h.offsetWidth > 0 || h.offsetHeight > 0 || h.getClientRects().length > 0;
+    };
+    const isDisabled = (el: Element): boolean =>
+      Boolean((el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true");
+
+    const modalCandidates = Array.from(
+      document.querySelectorAll(
+        ".modal.in, .modal.show, .application-modal-wrap, #application-modal, div[role='dialog'], .modal-dialog"
+      )
+    );
+    const modal = modalCandidates.find(isVis) || document;
+
+    const dismissKeywords = new Set([
+      "close",
+      "cancel",
+      "skip",
+      "not interested",
+      "no thanks",
+      "decline",
+      "maybe later",
+      "remind me later",
+      "not now",
+      "back",
+      "done",
+      "got it",
+    ]);
+
+    const isDismissControl = (el: Element, text: string): boolean => {
+      if (
+        el.id === "employer-website" ||
+        el.classList.contains("close") ||
+        el.getAttribute("data-dismiss") === "modal" ||
+        (el.getAttribute("ng-click") || "").toLowerCase().includes("close") ||
+        (el.getAttribute("ng-click") || "").toLowerCase().includes("dismiss") ||
+        (el.getAttribute("ng-click") || "").toLowerCase().includes("cancel")
+      ) {
+        return true;
+      }
+      return dismissKeywords.has(text) || text.includes("not interested") || text.includes("no thanks");
+    };
+
+    const resolveCandidateHref = (el: Element): string | null => {
+      const raw =
+        (el as HTMLAnchorElement).getAttribute("href") ||
+        el.getAttribute("ng-href") ||
+        (el as HTMLElement).dataset?.href ||
+        (el as HTMLElement).dataset?.url ||
+        "";
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed === "#" || trimmed.startsWith("javascript:")) return null;
+      try {
+        return new URL(trimmed, window.location.origin).toString();
+      } catch {
+        return trimmed.startsWith("http") ? trimmed : null;
+      }
+    };
+
+    const isExternalHost = (urlStr: string | null): boolean => {
+      if (!urlStr || !/^https?:\/\//i.test(urlStr)) return false;
+      try {
+        const host = new URL(urlStr).hostname.toLowerCase();
+        return host !== "instahyre.com" && !host.endsWith(".instahyre.com");
+      } catch {
+        return false;
+      }
+    };
+
+    const controls = Array.from(modal.querySelectorAll<HTMLElement>("button, a, [role='button']"))
+      .filter(el => isVis(el) && !isDisabled(el));
+
+    if (externalFirst) {
+      for (const el of controls) {
+        const text = normalize(el.innerText || el.textContent || "");
+        const aria = normalize(el.getAttribute("aria-label") || "");
+        if (isDismissControl(el, text)) continue;
+        const href = resolveCandidateHref(el);
+        const targetBlank = (el.getAttribute("target") || "").toLowerCase() === "_blank";
+        const inApplyBox = Boolean(el.closest(".apply, .modal-footer") || el.id === "apply-btn" || el.classList.contains("btn"));
+
+        const hasExternalTextHint =
+          text.includes("apply on site") ||
+          text.includes("apply on company") ||
+          text.includes("company website") ||
+          text.includes("company site") ||
+          text.includes("apply externally") ||
+          text.includes("external apply") ||
+          text.includes("apply on linkedin") ||
+          text.includes("off instahyre") ||
+          text.includes("visit site") ||
+          aria.includes("apply on site") ||
+          aria.includes("apply on company") ||
+          aria.includes("company website") ||
+          aria.includes("company site") ||
+          aria.includes("apply externally");
+
+        const isApplyLikeText = text.includes("apply") || aria.includes("apply");
+        if (hasExternalTextHint || (isApplyLikeText && (isExternalHost(href) || targetBlank))) {
+          return el;
+        }
+      }
     }
 
-    return clicked;
+    const primarySelectors = [
+      ".apply button",
+      "button.btn-primary.apply",
+      "#apply-btn",
+      ".modal-footer button.btn-primary",
+      ".modal-footer button[type='submit']",
+      ".application-modal-wrap button.btn-primary",
+      ".modal-dialog button.btn-primary",
+      "button[type='submit']",
+    ];
+
+    for (const sel of primarySelectors) {
+      const btn = modal.querySelector<HTMLElement>(sel);
+      if (btn && isVis(btn) && !isDisabled(btn)) {
+        const txt = normalize(btn.innerText || btn.textContent || "");
+        if (!isDismissControl(btn, txt)) return btn;
+      }
+    }
+
+    const targetKeywords = [
+      "apply",
+      "apply now",
+      "easy apply",
+      "submit",
+      "submit application",
+      "send application",
+      "send",
+      "confirm",
+      "proceed",
+      "save & continue",
+      "continue",
+    ];
+
+    const btns = Array.from(modal.querySelectorAll<HTMLElement>("button, a.btn, [role='button']"))
+      .filter(el => isVis(el) && !isDisabled(el));
+    for (const kw of targetKeywords) {
+      const found = btns.find(b => {
+        const t = normalize(b.innerText || b.textContent || "");
+        return !isDismissControl(b, t) && t === kw;
+      });
+      if (found) return found;
+    }
+
+    return null;
+  }, preferExternal);
+
+  return handle.asElement() as ElementHandle<Element> | null;
+}
+
+interface InstahyreClickResult {
+  clicked: boolean;
+  popupRes: TrackPopupsResult;
+  navigatedUrl: string | null;
+}
+
+async function clickApplyButton(
+  resilientBrowser: ResilientBrowser,
+  page: Page,
+  preferExternal: boolean = false
+): Promise<InstahyreClickResult> {
+  const emptyPopupRes: TrackPopupsResult = {
+    openedNewTab: false,
+    finalUrl: null,
+    urls: [],
+    keptPages: [],
+  };
+
+  try {
+    if (!preferExternal) {
+      await handleNoticePeriodAndQuestions(page);
+      await delay(300);
+    }
+
+    const applyBtn = await findInstahyreApplyButton(page, preferExternal);
+    if (!applyBtn) {
+      return { clicked: false, popupRes: emptyPopupRes, navigatedUrl: null };
+    }
+
+    const beforeUrl = page.url();
+    let clicked = false;
+
+    const popupRes = await trackAndClosePopups(
+      resilientBrowser,
+      page,
+      async () => {
+        await applyBtn.evaluate(el => {
+          const a = el.tagName.toLowerCase() === "a" ? (el as HTMLAnchorElement) : el.closest("a");
+          if (a) {
+            const href = a.getAttribute("href") || a.getAttribute("ng-href") || "";
+            if (href && /^https?:\/\//i.test(href) && !href.toLowerCase().includes("instahyre.com")) {
+              a.setAttribute("target", "_blank");
+            }
+          }
+          (el as HTMLElement).scrollIntoView({ behavior: "instant", block: "center" });
+        });
+        await delay(150);
+
+        try {
+          await applyBtn.click();
+        } catch {
+          await applyBtn.evaluate(el => (el as HTMLElement).click());
+        }
+        clicked = true;
+      },
+      { keepPopupIf: isLinkedInUrl }
+    );
+
+    let navigatedUrl: string | null = null;
+    const afterUrl = page.url();
+    if (afterUrl && afterUrl !== beforeUrl) {
+      const afterHost = (() => {
+        try { return new URL(afterUrl).hostname.toLowerCase(); } catch { return ""; }
+      })();
+      if (afterHost && !afterHost.endsWith("instahyre.com")) {
+        navigatedUrl = afterUrl;
+        console.log(`[Instahyre] Apply click navigated tab away to ${navigatedUrl}. Restoring Instahyre opportunities page...`);
+        await page.goBack({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(async () => {
+          await page.goto(INSTAHYRE_URL_JOB_SEARCH, { waitUntil: "domcontentloaded", timeout: 30000 }).catch(() => {});
+        });
+        await delay(WAIT_TIME);
+      }
+    }
+
+    if (popupRes.openedNewTab && popupRes.keptPages.length === 0) {
+      console.log(`[Instahyre] Apply button opened external site. Closed external tab: ${popupRes.finalUrl || "new tab"}`);
+    }
+
+    return { clicked, popupRes, navigatedUrl };
   } catch (e) {
-    return false;
+    return { clicked: false, popupRes: emptyPopupRes, navigatedUrl: null };
   }
+}
+
+async function handleInstahyreExternalApply(
+  resilientBrowser: ResilientBrowser,
+  instahyrePage: Page,
+  jobData: DataJob,
+  cleanJobId: string,
+  applyStatus: InstahyreApplyStatus,
+  clickRes: InstahyreClickResult
+): Promise<void> {
+  const keptPagesToCleanup = new Set<Page>();
+
+  const processOpenedLinkedInPage = async (linkedInPage: Page) => {
+    const flowResult: LinkedInApplyFlowResult = await resolveLinkedInApplyFlow(
+      resilientBrowser,
+      linkedInPage,
+      cleanJobId,
+      keptPagesToCleanup,
+      { protectedOriginPage: instahyrePage, checkStartPage: true }
+    );
+
+    if (flowResult.outcome === "skip") {
+      console.log(`[Instahyre] Skipping ${jobData.companyName || cleanJobId} after LinkedIn apply check (${flowResult.reason}).`);
+      return;
+    }
+
+    if (flowResult.outcome === "external") {
+      const saved = await saveInstahyreExternalJob(jobData, flowResult.externalLink);
+      if (saved) incrementJobsScraped();
+      return;
+    }
+
+    if (flowResult.outcome === "easy_apply") {
+      const dupCheck = await checkJobDuplicate({
+        jobId: jobData.sourceJobId,
+        extraIds: [flowResult.targetJobId],
+        portalApplyLink: jobData.portal_link,
+        websiteApplyLink: flowResult.targetUrl,
+        extraLinks: [flowResult.targetUrl],
+      });
+      if (dupCheck.exists) {
+        console.log(
+          `[Instahyre] Skipping ${jobData.companyName || cleanJobId} after following LinkedIn link: already in DB (${dupCheck.matchedBy}: ${dupCheck.matchedValue}, applied=${dupCheck.isApplied}).`
+        );
+        return;
+      }
+
+      let autoApplySuccess = false;
+      try {
+        autoApplySuccess = await handleEasyApply(flowResult.targetPage, flowResult.targetJobId);
+      } catch (err) {
+        console.error(`[Instahyre] LinkedIn Easy Apply error for ${jobData.companyName || cleanJobId}:`, err);
+        autoApplySuccess = false;
+      }
+
+      if (autoApplySuccess) {
+        jobData.link = flowResult.targetUrl || jobData.portal_link || jobData.link;
+        await saveInstahyreAppliedJob(jobData);
+        incrementJobsAutoApplied();
+        incrementJobsScraped();
+      } else {
+        const saved = await saveInstahyreExternalJob(
+          jobData,
+          flowResult.targetUrl,
+          [flowResult.targetJobId],
+          [flowResult.targetUrl]
+        );
+        if (saved) incrementJobsScraped();
+      }
+    }
+  };
+
+  try {
+    if (clickRes.popupRes.keptPages.length > 0) {
+      const linkedInPage = await claimKeptPopupPage(clickRes.popupRes.keptPages, keptPagesToCleanup);
+      await processOpenedLinkedInPage(linkedInPage);
+      return;
+    }
+
+    if (clickRes.popupRes.finalUrl && !isLinkedInUrl(clickRes.popupRes.finalUrl)) {
+      const saved = await saveInstahyreExternalJob(jobData, clickRes.popupRes.finalUrl);
+      if (saved) incrementJobsScraped();
+      return;
+    }
+
+    const fallbackUrl = clickRes.navigatedUrl || applyStatus.externalLink;
+    if (fallbackUrl) {
+      if (isLinkedInUrl(fallbackUrl)) {
+        const linkedInPage = await resilientBrowser.newPage();
+        keptPagesToCleanup.add(linkedInPage);
+        try {
+          await linkedInPage.goto(fallbackUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
+          await processOpenedLinkedInPage(linkedInPage);
+        } catch (err) {
+          console.warn(`[Instahyre] Failed to open LinkedIn apply link (${fallbackUrl}):`, err);
+        }
+        return;
+      }
+
+      const saved = await saveInstahyreExternalJob(jobData, fallbackUrl);
+      if (saved) incrementJobsScraped();
+      return;
+    }
+
+    if (clickRes.popupRes.openedNewTab) {
+      const saved = await saveInstahyreExternalJob(jobData, jobData.portal_link || jobData.link);
+      if (saved) incrementJobsScraped();
+    }
+  } finally {
+    for (const keptPage of keptPagesToCleanup) {
+      await closeChildTabs(resilientBrowser, keptPage);
+      await safeClosePage(keptPage);
+    }
+  }
+}
+
+async function finishExternalApplyStep(
+  resilientBrowser: ResilientBrowser,
+  page: Page,
+  jobData: DataJob,
+  cleanJobId: string,
+  companyName: string,
+  applyStatus: InstahyreApplyStatus,
+  clickRes: InstahyreClickResult
+): Promise<"break" | "continue"> {
+  await handleInstahyreExternalApply(resilientBrowser, page, jobData, cleanJobId, applyStatus, clickRes);
+  await delay(WAIT_TIME);
+
+  await dismissModalAndMoveAhead(page);
+  await delay(400);
+  const stillSameAfterExternal = await page.evaluate((oldName) => {
+    const currentName = document.querySelector("h2.company-name")?.textContent?.trim();
+    return Boolean(currentName && currentName === oldName);
+  }, companyName);
+  if (stillSameAfterExternal) {
+    await forceCloseModals(page);
+    return "break";
+  }
+  return "continue";
 }
 
 async function dismissModalAndMoveAhead(page: Page): Promise<boolean> {
@@ -404,6 +921,7 @@ async function dismissModalAndMoveAhead(page: Page): Promise<boolean> {
 }
 
 async function handleAlreadyNotInterested(
+  resilientBrowser: ResilientBrowser,
   page: Page,
   companyName: string | null
 ): Promise<void> {
@@ -418,7 +936,7 @@ async function handleAlreadyNotInterested(
   incrementJobsScraped();
 
   console.log("[Instahyre] Hitting apply button again...");
-  await clickApplyButton(page);
+  await clickApplyButton(resilientBrowser, page, false);
   await delay(WAIT_TIME);
 
   const stillSameJob = await page.evaluate((old) => {
@@ -438,7 +956,11 @@ async function handleAlreadyNotInterested(
   }
 }
 
-async function applyJobs(page: Page, onRestartNeeded?: () => Promise<void>): Promise<void> {
+async function applyJobs(
+  resilientBrowser: ResilientBrowser,
+  page: Page,
+  onRestartNeeded?: () => Promise<void>
+): Promise<void> {
   let lastStuckCompany: string | null = null;
   let loopCount = 0;
   const MAX_LOOPS_PER_MODAL = 4;
@@ -456,13 +978,14 @@ async function applyJobs(page: Page, onRestartNeeded?: () => Promise<void>): Pro
       // 1. If job is already applied, dismiss modal and continue
       if (await isModalShowingApplied(page)) {
         console.log("[Instahyre] Modal indicates job is already applied.");
-        const { companyName, isAlreadyProcessed } = await extractJobData(page);
-        if (!isAlreadyProcessed) {
-          console.log(`[Instahyre] Recording ${companyName || "job"} as auto-applied.`);
+        const modalInfo = await extractModalJobData(page);
+        if (modalInfo.companyName && modalInfo.jobData && !modalInfo.isAlreadyProcessed && !modalInfo.isBlacklisted) {
+          console.log(`[Instahyre] Recording ${modalInfo.companyName} as auto-applied.`);
+          await saveInstahyreAppliedJob(modalInfo.jobData);
           incrementJobsAutoApplied();
           incrementJobsScraped();
         } else {
-          console.log(`[Instahyre] Job for ${companyName || "company"} already exists in DB. Skipping duplicate count.`);
+          console.log(`[Instahyre] Job for ${modalInfo.companyName || "company"} already exists in DB or skipped. Skipping duplicate count.`);
         }
 
         console.log("[Instahyre] Dismissing already-applied modal and moving ahead...");
@@ -496,19 +1019,22 @@ async function applyJobs(page: Page, onRestartNeeded?: () => Promise<void>): Pro
 
       // 2. Check if the "already marked not interested" banner is displayed
       if (await hasAlreadyNotInterestedBanner(page)) {
-        const { companyName } = await extractJobData(page);
-        if (companyName && lastStuckCompany === companyName) {
+        const modalInfo = await extractModalJobData(page);
+        if (modalInfo.companyName && lastStuckCompany === modalInfo.companyName) {
           console.log("[Instahyre] Modal still stuck on same job. Dismissing to move ahead...");
           await dismissModalAndMoveAhead(page);
           break;
         }
-        lastStuckCompany = companyName;
-        await handleAlreadyNotInterested(page, companyName);
+        lastStuckCompany = modalInfo.companyName;
+        if (modalInfo.companyName && modalInfo.jobData && !modalInfo.isAlreadyProcessed && !modalInfo.isBlacklisted) {
+          await saveInstahyreAppliedJob(modalInfo.jobData);
+        }
+        await handleAlreadyNotInterested(resilientBrowser, page, modalInfo.companyName);
         continue;
       }
 
-      const { companyName, isAlreadyProcessed } = await extractJobData(page);
-      const isBlacklisted = companyName ? isBlacklistedCompany(companyName) : false;
+      const modalInfo = await extractModalJobData(page);
+      const { companyName, cleanJobId, isAlreadyProcessed, isBlacklisted, jobData } = modalInfo;
 
       // 3. Skip if already processed or blacklisted
       if (isAlreadyProcessed || isBlacklisted) {
@@ -518,7 +1044,7 @@ async function applyJobs(page: Page, onRestartNeeded?: () => Promise<void>): Pro
             break;
           }
           lastStuckCompany = companyName;
-          await handleAlreadyNotInterested(page, companyName);
+          await handleAlreadyNotInterested(resilientBrowser, page, companyName);
           continue;
         }
 
@@ -548,7 +1074,7 @@ async function applyJobs(page: Page, onRestartNeeded?: () => Promise<void>): Pro
             break;
           }
           lastStuckCompany = companyName;
-          await handleAlreadyNotInterested(page, companyName);
+          await handleAlreadyNotInterested(resilientBrowser, page, companyName);
           continue;
         }
 
@@ -562,57 +1088,125 @@ async function applyJobs(page: Page, onRestartNeeded?: () => Promise<void>): Pro
         continue;
       }
 
-      // 4. Click Apply / Submit Button
-      if (companyName) {
-        await clickApplyButton(page);
-        await delay(WAIT_TIME);
-
-        // Check if banner or already applied message appeared after clicking
-        if (await isModalShowingApplied(page)) {
-          console.log(`[Instahyre] Application confirmed for ${companyName}.`);
-          incrementJobsAutoApplied();
-          incrementJobsScraped();
-          await dismissModalAndMoveAhead(page);
-          continue;
-        }
-
-        if (await hasAlreadyNotInterestedBanner(page)) {
-          if (companyName && lastStuckCompany === companyName) {
-            await dismissModalAndMoveAhead(page);
-            break;
-          }
-          lastStuckCompany = companyName;
-          await handleAlreadyNotInterested(page, companyName);
-          continue;
-        }
-
-        // Dismiss any popup that appeared after applying (e.g. follow us / premium)
-        await handleInterferingModals(page);
-        await delay(500);
-
-        const isSuccess = await page.evaluate((oldName) => {
-          const currentName = document.querySelector("h2.company-name")?.textContent?.trim();
-          const applyBtnExists = !!document.querySelector(".apply button, #apply-btn");
-          return !applyBtnExists || currentName !== oldName;
-        }, companyName);
-
-        if (isSuccess) {
-          incrementJobsAutoApplied();
-          incrementJobsScraped();
-        } else {
-          // If not transitioned, check if it says applied now
-          if (await isModalShowingApplied(page)) {
-            incrementJobsAutoApplied();
-            incrementJobsScraped();
-            await dismissModalAndMoveAhead(page);
-            continue;
-          }
-          // Dismiss modal to avoid getting stuck
-          await dismissModalAndMoveAhead(page);
-        }
-      } else {
+      // 4. Check whether modal has Easy Apply or Apply on site button
+      if (!companyName || !jobData) {
         await dismissModalAndMoveAhead(page);
         break;
+      }
+
+      let applyStatus = await checkInstahyreApplyStatus(page);
+      if (!applyStatus.hasApplyButton && !applyStatus.isExpired) {
+        for (let w = 0; w < 3; w++) {
+          await delay(500);
+          applyStatus = await checkInstahyreApplyStatus(page);
+          if (applyStatus.hasApplyButton || applyStatus.isExpired) break;
+        }
+      }
+
+      if (applyStatus.isExpired || !applyStatus.hasApplyButton) {
+        console.log(`[Instahyre] No Easy Apply or Apply on site button found for ${companyName} (closed/expired). Dismissing modal.`);
+        await dismissModalAndMoveAhead(page);
+        break;
+      }
+
+      // 5. Handle Apply on site (external) vs Easy Apply
+      if (applyStatus.isExternalApply) {
+        console.log(`[Instahyre] Detected Apply on site for ${companyName}. Clicking to resolve external link...`);
+        const clickRes = await clickApplyButton(resilientBrowser, page, true);
+        const stepAction = await finishExternalApplyStep(
+          resilientBrowser,
+          page,
+          jobData,
+          cleanJobId,
+          companyName,
+          applyStatus,
+          clickRes
+        );
+        if (stepAction === "break") break;
+        continue;
+      }
+
+      // Easy Apply flow on Instahyre
+      const clickRes = await clickApplyButton(resilientBrowser, page, false);
+
+      // If clicking the Easy Apply button actually opened an external site / LinkedIn tab, handle as Apply on site
+      if (
+        clickRes.popupRes.openedNewTab ||
+        clickRes.popupRes.keptPages.length > 0 ||
+        Boolean(clickRes.popupRes.finalUrl) ||
+        Boolean(clickRes.navigatedUrl)
+      ) {
+        console.log(`[Instahyre] Apply button for ${companyName} redirected externally. Handling as Apply on site...`);
+        const stepAction = await finishExternalApplyStep(
+          resilientBrowser,
+          page,
+          jobData,
+          cleanJobId,
+          companyName,
+          applyStatus,
+          clickRes
+        );
+        if (stepAction === "break") break;
+        continue;
+      }
+
+      await delay(WAIT_TIME);
+
+      // Check if banner or already applied message appeared after clicking Easy Apply
+      if (await isModalShowingApplied(page)) {
+        console.log(`[Instahyre] Application confirmed for ${companyName}.`);
+        await saveInstahyreAppliedJob(jobData);
+        incrementJobsAutoApplied();
+        incrementJobsScraped();
+        await dismissModalAndMoveAhead(page);
+        continue;
+      }
+
+      if (await hasAlreadyNotInterestedBanner(page)) {
+        if (companyName && lastStuckCompany === companyName) {
+          await dismissModalAndMoveAhead(page);
+          break;
+        }
+        lastStuckCompany = companyName;
+        await saveInstahyreAppliedJob(jobData);
+        await handleAlreadyNotInterested(resilientBrowser, page, companyName);
+        continue;
+      }
+
+      // Dismiss any popup that appeared after applying (e.g. follow us / premium)
+      await handleInterferingModals(page);
+      await delay(500);
+
+      const modalOpenNow = await isAnyModalOpen(page);
+      const currentNameNow = modalOpenNow
+        ? await page.evaluate(() => document.querySelector("h2.company-name")?.textContent?.trim() || null)
+        : null;
+      const postClickStatus = modalOpenNow && currentNameNow === companyName
+        ? await checkInstahyreApplyStatus(page)
+        : null;
+      const isSuccess =
+        !modalOpenNow ||
+        currentNameNow !== companyName ||
+        (postClickStatus !== null && !postClickStatus.hasApplyButton);
+
+      if (isSuccess) {
+        await saveInstahyreAppliedJob(jobData);
+        incrementJobsAutoApplied();
+        incrementJobsScraped();
+      } else {
+        if (await isModalShowingApplied(page)) {
+          await saveInstahyreAppliedJob(jobData);
+          incrementJobsAutoApplied();
+          incrementJobsScraped();
+          await dismissModalAndMoveAhead(page);
+          continue;
+        }
+        if (clickRes.clicked) {
+          const saved = await saveInstahyreExternalJob(jobData, jobData.portal_link || jobData.link);
+          if (saved) incrementJobsScraped();
+        }
+        // Dismiss modal to avoid getting stuck
+        await dismissModalAndMoveAhead(page);
       }
     } catch (error) {
       console.error("[Instahyre] Error in applyJobs loop:", error);
@@ -632,7 +1226,11 @@ async function applyJobs(page: Page, onRestartNeeded?: () => Promise<void>): Pro
   }
 }
 
-async function processAllVisibleJobs(page: Page, onRestartNeeded?: () => Promise<void>) {
+async function processAllVisibleJobs(
+  resilientBrowser: ResilientBrowser,
+  page: Page,
+  onRestartNeeded?: () => Promise<void>
+) {
   let consecutiveNoJobs = 0;
   while (consecutiveNoJobs < 2) {
     // 1. Dismiss any interfering modal before searching for job cards
@@ -683,7 +1281,7 @@ async function processAllVisibleJobs(page: Page, onRestartNeeded?: () => Promise
     }
 
     if (modalOpened) {
-      await applyJobs(page, onRestartNeeded);
+      await applyJobs(resilientBrowser, page, onRestartNeeded);
     }
 
     // 4. Ensure no modal stays open before next iteration
@@ -721,7 +1319,7 @@ export default async function instahyer(resilientBrowser: ResilientBrowser): Pro
 
       // 1. Process visible jobs on root page
       try {
-        await processAllVisibleJobs(page, onRestartNeeded);
+        await processAllVisibleJobs(resilientBrowser, page, onRestartNeeded);
       } catch (error) {
         console.error("[Instahyre] Failed to apply on root page", error);
       }
@@ -771,7 +1369,7 @@ export default async function instahyer(resilientBrowser: ResilientBrowser): Pro
         await delay(WAIT_TIME * 2);
 
         try {
-          await processAllVisibleJobs(page, onRestartNeeded);
+          await processAllVisibleJobs(resilientBrowser, page, onRestartNeeded);
         } catch (e) {
           console.log("[Instahyre] No jobs found in dk search.");
         }

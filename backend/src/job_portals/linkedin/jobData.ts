@@ -586,7 +586,7 @@ export async function checkLinkedInApplyStatus(page: Page): Promise<LinkedInAppl
   }, EXCLUDED_LINK_CONTAINERS);
 }
 
-function isLinkedInUrl(rawUrl: string | null | undefined): boolean {
+export function isLinkedInUrl(rawUrl: string | null | undefined): boolean {
   if (!rawUrl) return false;
   try {
     const host = new URL(rawUrl).hostname.toLowerCase();
@@ -863,7 +863,7 @@ async function closeHopPage(
   await safeClosePage(targetPage);
 }
 
-async function claimKeptPopupPage(
+export async function claimKeptPopupPage(
   keptPages: Page[],
   keptPagesToCleanup: Set<Page>
 ): Promise<Page> {
@@ -981,23 +981,52 @@ async function clickApplyButtonAndResolveNext(
   return { kind: "no_result" };
 }
 
-type LinkedInApplyFlowResult =
+export type LinkedInApplyFlowResult =
   | { outcome: "external"; externalLink: string }
   | { outcome: "easy_apply"; targetPage: Page; targetUrl: string; targetJobId: string }
   | { outcome: "skip"; reason: string };
 
-async function resolveLinkedInApplyFlow(
+export interface ResolveLinkedInFlowOptions {
+  protectedOriginPage?: Page;
+  checkStartPage?: boolean;
+}
+
+export async function resolveLinkedInApplyFlow(
   browser: ResilientBrowser,
-  initialPage: Page,
+  startPage: Page,
   initialJobId: string,
-  keptPagesToCleanup: Set<Page>
+  keptPagesToCleanup: Set<Page>,
+  options?: ResolveLinkedInFlowOptions
 ): Promise<LinkedInApplyFlowResult> {
-  let activePage = initialPage;
-  const visitedUrls = new Set<string>([normalizeUrlForLoop(initialPage.url())]);
+  const protectedPage = options?.protectedOriginPage ?? startPage;
+  const checkStartPage = options?.checkStartPage ?? false;
+  let activePage = startPage;
+  const visitedUrls = new Set<string>();
+  const protectedUrl = (() => {
+    try { return protectedPage.url(); } catch { return ""; }
+  })();
+  if (protectedUrl) visitedUrls.add(normalizeUrlForLoop(protectedUrl));
+  if (startPage !== protectedPage) {
+    const startUrl = (() => {
+      try { return startPage.url(); } catch { return ""; }
+    })();
+    if (startUrl) visitedUrls.add(normalizeUrlForLoop(startUrl));
+  }
+
+  if (checkStartPage && isLinkedInGatewayUrl(activePage.url())) {
+    const unwrapped = decodeRedirectUrl(activePage.url());
+    if (unwrapped && !isLinkedInGatewayUrl(unwrapped)) {
+      if (!isLinkedInUrl(unwrapped)) {
+        await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
+        return { outcome: "external", externalLink: unwrapped };
+      }
+      await activePage.goto(unwrapped, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
+    }
+  }
 
   for (let hop = 0; hop < MAX_LINKEDIN_REDIRECT_HOPS; hop++) {
-    // On redirected LinkedIn pages (hop > 0), verify the page has Easy Apply or Apply on site
-    if (hop > 0) {
+    // Verify redirected LinkedIn pages (or startPage when opened from another portal) have Easy Apply or Apply on site
+    if (hop > 0 || checkStartPage) {
       await waitForLinkedInJobControls(activePage);
       await delay(WAIT_TIME);
 
@@ -1007,13 +1036,13 @@ async function resolveLinkedInApplyFlow(
           if (safetyRes.popupRes.keptPages.length > 0) {
             const nextPage = await claimKeptPopupPage(safetyRes.popupRes.keptPages, keptPagesToCleanup);
             if (activePage !== nextPage) {
-              await closeHopPage(browser, activePage, initialPage, keptPagesToCleanup);
+              await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
             }
             activePage = nextPage;
             await waitForLinkedInJobControls(activePage);
             await delay(WAIT_TIME);
           } else if (safetyRes.popupRes.finalUrl && !isLinkedInUrl(safetyRes.popupRes.finalUrl)) {
-            await closeHopPage(browser, activePage, initialPage, keptPagesToCleanup);
+            await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
             return { outcome: "external", externalLink: safetyRes.popupRes.finalUrl };
           }
         }
@@ -1039,13 +1068,13 @@ async function resolveLinkedInApplyFlow(
       }
       if (nextStatus.isAlreadyApplied) {
         console.log(`[LinkedIn] Redirected LinkedIn page for job ${initialJobId} is already applied. Closing and skipping.`);
-        await closeHopPage(browser, activePage, initialPage, keptPagesToCleanup);
+        await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
         return { outcome: "skip", reason: "already_applied" };
       }
 
       if (nextStatus.isExpired || !nextStatus.hasApplyButton) {
         console.log(`[LinkedIn] Opened LinkedIn page (${activePage.url()}) has no Easy Apply or Apply on site button. Closing tab.`);
-        await closeHopPage(browser, activePage, initialPage, keptPagesToCleanup);
+        await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
         return { outcome: "skip", reason: "no_apply_button" };
       }
 
@@ -1064,14 +1093,14 @@ async function resolveLinkedInApplyFlow(
     // Current page has an outside job link / Apply on site button -> click it and capture link
     const applyBtn = await findExternalApplyButton(activePage);
     if (!applyBtn) {
-      await closeHopPage(browser, activePage, initialPage, keptPagesToCleanup);
+      await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
       return { outcome: "skip", reason: "apply_button_not_found" };
     }
 
     const clickRes = await clickApplyButtonAndResolveNext(browser, activePage, applyBtn, keptPagesToCleanup);
 
     if (clickRes.kind === "external_link") {
-      await closeHopPage(browser, activePage, initialPage, keptPagesToCleanup);
+      await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
       return { outcome: "external", externalLink: clickRes.url };
     }
 
@@ -1096,9 +1125,9 @@ async function resolveLinkedInApplyFlow(
       }
 
       if (!isLinkedInUrl(nextUrl)) {
-        await closeHopPage(browser, nextPage, initialPage, keptPagesToCleanup);
+        await closeHopPage(browser, nextPage, protectedPage, keptPagesToCleanup);
         if (activePage !== nextPage) {
-          await closeHopPage(browser, activePage, initialPage, keptPagesToCleanup);
+          await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
         }
         return { outcome: "external", externalLink: nextUrl };
       }
@@ -1106,9 +1135,9 @@ async function resolveLinkedInApplyFlow(
       const normNext = normalizeUrlForLoop(nextUrl);
       if (visitedUrls.has(normNext)) {
         console.log(`[LinkedIn] Detected redirect cycle back to ${nextUrl} for job ${initialJobId}. Closing and skipping.`);
-        await closeHopPage(browser, nextPage, initialPage, keptPagesToCleanup);
+        await closeHopPage(browser, nextPage, protectedPage, keptPagesToCleanup);
         if (activePage !== nextPage) {
-          await closeHopPage(browser, activePage, initialPage, keptPagesToCleanup);
+          await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
         }
         return { outcome: "skip", reason: "redirect_cycle" };
       }
@@ -1117,19 +1146,19 @@ async function resolveLinkedInApplyFlow(
       console.log(`[LinkedIn] Outside job link stayed on LinkedIn (${nextUrl}). Keeping page open to check apply options (hop ${hop + 1}/${MAX_LINKEDIN_REDIRECT_HOPS}).`);
 
       if (activePage !== nextPage) {
-        await closeHopPage(browser, activePage, initialPage, keptPagesToCleanup);
+        await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
       }
       activePage = nextPage;
       continue;
     }
 
     // No new link or navigation happened after clicking
-    await closeHopPage(browser, activePage, initialPage, keptPagesToCleanup);
+    await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
     return { outcome: "skip", reason: "no_navigation_after_click" };
   }
 
   console.log(`[LinkedIn] Reached max redirect hops (${MAX_LINKEDIN_REDIRECT_HOPS}) for job ${initialJobId}. Closing and skipping.`);
-  await closeHopPage(browser, activePage, initialPage, keptPagesToCleanup);
+  await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
   return { outcome: "skip", reason: "max_hops_exceeded" };
 }
 
