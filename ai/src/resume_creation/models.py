@@ -44,6 +44,7 @@ class ResumeMatchEvaluation:
     experience_fit: Dict[str, Any] = field(default_factory=dict)
     raw_llm_score: Optional[float] = None
     applied_caps: List[str] = field(default_factory=list)
+    llm_missing_mandatory: List[str] = field(default_factory=list)
 
     def meets_target(self) -> bool:
         return (
@@ -106,9 +107,11 @@ class ResumeCreationResult:
     missing_keywords: List[str] = field(default_factory=list)
     skipped: bool = False
     error: Optional[str] = None
+    reused_existing: bool = False
+    reuse_mode: str = ""
 
     def to_metadata_dict(self) -> Dict[str, Any]:
-        return {
+        meta: Dict[str, Any] = {
             "resume_profile": self.profile_name,
             "matched_role": self.matched_role,
             "resume_match_score": round(self.matching_score, 1),
@@ -117,4 +120,8 @@ class ResumeCreationResult:
             "resume_best_attempt": self.best_attempt,
             "resume_page_count": self.page_count,
             "resume_match_summary": self.summary[:600] if self.summary else "",
+            "resume_reused": self.reused_existing,
         }
+        if self.reuse_mode:
+            meta["resume_reuse_mode"] = self.reuse_mode
+        return meta

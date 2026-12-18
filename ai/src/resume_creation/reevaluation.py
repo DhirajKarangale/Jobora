@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from resume_creation.latex_to_pdf import compile_latex_to_pdf
 from resume_creation.matching import evaluate_resume_match, extract_resume_text_for_matching
@@ -33,28 +33,14 @@ def is_better_candidate(candidate: ResumeCandidate, current_best: ResumeCandidat
     return cand_key > best_key
 
 
-def optimize_and_reevaluate(
+def build_baseline_candidate(
     profile_name: str,
     baseline_latex: str,
     baseline_plain_text: str,
     job_info: Dict[str, Any],
     baseline_evaluation: ResumeMatchEvaluation,
-    max_attempts: int = MAX_OPTIMIZATION_ATTEMPTS,
-) -> Tuple[ResumeCandidate, int]:
-    """
-    Build the baseline candidate PDF and, if score <= TARGET_MATCH_SCORE (98%) or shortlisting chances != VERY_HIGH,
-    run up to `max_attempts` optimize -> compile (1-page) -> re-evaluate iterations.
-    Always returns the best-performing candidate and the number of optimization attempts executed.
-    """
-    logger.info(
-        "[ResumeCreation] Baseline '%s' evaluation for '%s - %s': score=%.1f%%, chances=%s",
-        profile_name,
-        job_info.get("company"),
-        job_info.get("role"),
-        baseline_evaluation.matching_score,
-        baseline_evaluation.shortlisting_chances,
-    )
-
+) -> ResumeCandidate:
+    """Compile the baseline LaTeX resume to a verified 1-page PDF and re-evaluate only if repaired."""
     allowed_urls = _get_allowed_catalog_urls()
 
     def _repair_fn(tex: str, violations: list) -> str:
@@ -80,7 +66,7 @@ def optimize_and_reevaluate(
             job_info=job_info,
         )
 
-    best_candidate = ResumeCandidate(
+    return ResumeCandidate(
         attempt=0,
         profile_name=profile_name,
         latex_source=final_baseline_latex,
@@ -89,7 +75,44 @@ def optimize_and_reevaluate(
         pdf_result=baseline_pdf,
     )
 
-    if final_baseline_eval.meets_target() and best_candidate.is_valid_one_page_pdf:
+
+def optimize_and_reevaluate(
+    profile_name: str,
+    baseline_latex: str,
+    baseline_plain_text: str,
+    job_info: Dict[str, Any],
+    baseline_evaluation: ResumeMatchEvaluation,
+    max_attempts: int = MAX_OPTIMIZATION_ATTEMPTS,
+    baseline_candidate: Optional[ResumeCandidate] = None,
+) -> Tuple[ResumeCandidate, int]:
+    """
+    Build the baseline candidate PDF and, if score <= TARGET_MATCH_SCORE (98%) or shortlisting chances != VERY_HIGH,
+    run up to `max_attempts` optimize -> compile (1-page) -> re-evaluate iterations.
+    Always returns the best-performing candidate and the number of optimization attempts executed.
+    """
+    logger.info(
+        "[ResumeCreation] Baseline '%s' evaluation for '%s - %s': score=%.1f%%, chances=%s",
+        profile_name,
+        job_info.get("company"),
+        job_info.get("role"),
+        baseline_evaluation.matching_score,
+        baseline_evaluation.shortlisting_chances,
+    )
+
+    allowed_urls = _get_allowed_catalog_urls()
+
+    def _repair_fn(tex: str, violations: list) -> str:
+        return repair_resume_latex_with_llm(tex, violations, reference_latex=baseline_latex)
+
+    best_candidate = baseline_candidate or build_baseline_candidate(
+        profile_name=profile_name,
+        baseline_latex=baseline_latex,
+        baseline_plain_text=baseline_plain_text,
+        job_info=job_info,
+        baseline_evaluation=baseline_evaluation,
+    )
+
+    if best_candidate.evaluation.meets_target() and best_candidate.is_valid_one_page_pdf:
         logger.info("[ResumeCreation] Baseline already meets target (>%d%% & VERY_HIGH, 1 page). Skipping optimization.", int(TARGET_MATCH_SCORE))
         return best_candidate, 0
 

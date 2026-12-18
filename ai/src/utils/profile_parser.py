@@ -90,7 +90,7 @@ _FILENAME_TRACK_HINTS: Dict[str, str] = {
 def _resume_contains_token(haystack: str, token: str) -> bool:
     if not haystack or not token:
         return False
-    pattern = r"(?<![a-z0-9+#.])" + re.escape(token.lower()) + r"(?![a-z0-9+#.])"
+    pattern = r"(?<![a-z0-9+#.])" + re.escape(token.lower()) + r"(?![a-z0-9+#]|\.[a-z0-9])"
     return bool(re.search(pattern, haystack.lower()))
 
 

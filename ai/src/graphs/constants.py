@@ -176,10 +176,10 @@ def _clean_string_list(val: Any) -> List[str]:
 
 
 def _contains_token(haystack: str, token: str) -> bool:
-    """Check token presence with alphanumeric/+/#/. boundaries so 'java' != 'javascript'."""
+    """Check token presence with alphanumeric/+/#/. boundaries so 'java' != 'javascript' while allowing sentence-ending periods."""
     if not haystack or not token:
         return False
-    pattern = r"(?<![a-z0-9+#.])" + re.escape(token) + r"(?![a-z0-9+#.])"
+    pattern = r"(?<![a-z0-9+#.])" + re.escape(token) + r"(?![a-z0-9+#]|\.[a-z0-9])"
     return bool(re.search(pattern, haystack))
 
 

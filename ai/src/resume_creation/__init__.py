@@ -65,8 +65,23 @@ from resume_creation.template import (
     parse_resume_template,
     render_template_latex,
 )
+from resume_creation.old_resume_checker import (
+    DIRECT_REUSE_THRESHOLD,
+    LLM_SHORTLIST_THRESHOLD,
+    LLM_SUITABLE_MIN_SCORE,
+    ExtractedJDKeywords,
+    OldResumeCheckResult,
+    OldResumeScore,
+    extract_jd_keywords,
+    find_matching_existing_resume,
+    is_llm_suitable_match,
+    load_pdf_resume_text,
+    normalize_pdf_resume_text,
+    scan_generated_resumes,
+    score_resume_against_jd,
+)
 from resume_creation.pipeline import run_resume_creation_pipeline
-from resume_creation.reevaluation import is_better_candidate, optimize_and_reevaluate
+from resume_creation.reevaluation import build_baseline_candidate, is_better_candidate, optimize_and_reevaluate
 
 __all__ = [
     "TARGET_MATCH_SCORE",
@@ -112,8 +127,22 @@ __all__ = [
     "get_pdf_page_count",
     "apply_layout_tightening",
     "compile_latex_to_pdf",
+    "build_baseline_candidate",
     "is_better_candidate",
     "optimize_and_reevaluate",
+    "DIRECT_REUSE_THRESHOLD",
+    "LLM_SHORTLIST_THRESHOLD",
+    "LLM_SUITABLE_MIN_SCORE",
+    "ExtractedJDKeywords",
+    "OldResumeScore",
+    "OldResumeCheckResult",
+    "normalize_pdf_resume_text",
+    "load_pdf_resume_text",
+    "scan_generated_resumes",
+    "extract_jd_keywords",
+    "score_resume_against_jd",
+    "is_llm_suitable_match",
+    "find_matching_existing_resume",
     "get_generated_resumes_dir",
     "build_resume_filename",
     "save_generated_resume",

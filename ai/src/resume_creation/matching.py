@@ -505,6 +505,32 @@ def _derive_default_matched_role(profile_name: str, job_info: Dict[str, Any]) ->
     return track_label
 
 
+_ALL_STRICT_SYNONYM_TERMS: Set[str] = {
+    term
+    for canon, syns in _STRICT_SYNONYMS.items()
+    for term in (canon, *syns)
+}
+
+_SKILL_DESCRIPTOR_SUFFIX_RE = re.compile(
+    r"\s+\b(?:design|development|engineering|integration|integrations|systems?|system|"
+    r"workflows?|pipelines?|architectures?|architecture|frameworks?|platforms?|services?|tools?|technologies)\b$",
+    re.IGNORECASE,
+)
+
+
+def _strip_known_skill_descriptor(term: str) -> str:
+    """Strip trailing generic nouns ONLY if the remaining base is an exact known strict-synonym term."""
+    cur = re.sub(r"\s+", " ", (term or "").strip().lower())
+    for _ in range(2):
+        stripped = _SKILL_DESCRIPTOR_SUFFIX_RE.sub("", cur).strip()
+        if not stripped or stripped == cur:
+            break
+        if stripped in _ALL_STRICT_SYNONYM_TERMS:
+            return stripped
+        cur = stripped
+    return ""
+
+
 def _strict_candidates_for_term(term: str) -> Set[str]:
     clean = re.sub(r"\s+", " ", (term or "").strip().lower())
     if not clean:
@@ -530,7 +556,7 @@ def _adjacent_candidates_for_term(term: str) -> Set[str]:
 def _contains_token_case_sensitive(haystack: str, token: str) -> bool:
     if not haystack or not token:
         return False
-    pattern = r"(?<![A-Za-z0-9+#.])" + re.escape(token) + r"(?![A-Za-z0-9+#.])"
+    pattern = r"(?<![A-Za-z0-9+#.])" + re.escape(token) + r"(?![A-Za-z0-9+#]|\.[A-Za-z0-9])"
     return bool(re.search(pattern, haystack))
 
 
@@ -573,7 +599,7 @@ def _term_present_in(text_lower: str, term: str, text_raw: str = "") -> bool:
         if cand == "go":
             # Avoid matching English prose ("go live", "go-to-market", "go through")
             if text_raw:
-                if re.search(r"(?<![A-Za-z0-9+#.-])(?:Go|GO)(?![A-Za-z0-9+#.-])(?!\s+(?:live|to|through|ahead|back)\b)", text_raw):
+                if re.search(r"(?<![A-Za-z0-9+#.-])(?:Go|GO)(?![A-Za-z0-9+#-]|\.[A-Za-z0-9])(?!\s+(?:live|to|through|ahead|back)\b)", text_raw):
                     return True
             else:
                 if re.search(r"(?<![a-z0-9+#.-])golang(?![a-z0-9+#.-])", text_lower):
@@ -629,6 +655,16 @@ def _classify_single_clause(
         or _term_present_in(full_lower, outer, full_raw)
     )
     outer_status = "EXACT_EXP" if outer_exp else ("EXACT_SKILLS" if outer_sk else "MISSING")
+
+    if outer_status == "MISSING" and outer:
+        stripped_outer = _strip_known_skill_descriptor(outer)
+        if stripped_outer:
+            if _term_present_in(exp_proj_lower, stripped_outer, exp_proj_raw):
+                outer_status = "EXACT_EXP"
+            elif _term_present_in(skills_lower, stripped_outer, skills_raw) or _term_present_in(
+                full_lower, stripped_outer, full_raw
+            ):
+                outer_status = "EXACT_SKILLS"
 
     if not parens:
         if outer_status != "MISSING":
@@ -1345,9 +1381,11 @@ def evaluate_resume_match(
             max_tier = _downgrade_tier(max_tier, "MEDIUM")
             applied_caps.append("single_blocker")
 
+        llm_missing_mandatory = _clean_str_list(
+            list(llm_result.get("missing_mandatory") or []) + mand_assess["missing"]
+        )
         missing_mandatory = _clean_str_list(
-            list(llm_result.get("missing_mandatory") or [])
-            + mand_assess["missing"]
+            llm_missing_mandatory
             + [s for s in telemetry["required_missing"] if _is_concrete_tech_requirement(s)]
         )
         if missing_mandatory:
@@ -1395,6 +1433,7 @@ def evaluate_resume_match(
             experience_fit=exp_fit,
             raw_llm_score=raw_llm_score,
             applied_caps=applied_caps,
+            llm_missing_mandatory=llm_missing_mandatory,
         )
     except AllTokensExhaustedException:
         raise

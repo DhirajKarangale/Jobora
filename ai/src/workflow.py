@@ -130,8 +130,14 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
                         shortlisting_chances = resume_result.shortlisting_chances or None
                         if resume_result.success and resume_result.resume_path:
                             resume_path = resume_result.resume_path
+                            action_label = (
+                                f"Reused existing resume ({resume_result.reuse_mode})"
+                                if resume_result.reused_existing
+                                else "Generated resume"
+                            )
                             logger.info(
-                                "Generated resume for job %s: %s (matched_role=%s, score=%.1f%%, chances=%s, pages=%d, attempts=%d)",
+                                "%s for job %s: %s (matched_role=%s, score=%.1f%%, chances=%s, pages=%d, attempts=%d)",
+                                action_label,
                                 job_id,
                                 resume_path,
                                 matched_role,
