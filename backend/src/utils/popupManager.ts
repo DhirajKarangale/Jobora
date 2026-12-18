@@ -234,7 +234,8 @@ async function waitForConfirmedPopupUrl(
   target: Target,
   page: Page | null,
   isChildOfTrackedFlow: boolean,
-  timeoutMs: number
+  timeoutMs: number,
+  keepPopupIf?: (url: string) => boolean
 ): Promise<string> {
   const targetId = getTargetId(target);
   const readUrl = (): string => {
@@ -265,17 +266,20 @@ async function waitForConfirmedPopupUrl(
     }
 
     const isBlank = !currentUrl || currentUrl === "about:blank";
+    const isGateway = isExternalRedirectGateway(currentUrl);
+    const shouldKeepCurrent = Boolean(keepPopupIf && !isGateway && keepPopupIf(currentUrl));
     const isPortalRedirect =
-      isExternalRedirectGateway(currentUrl) ||
-      (isChildOfTrackedFlow && isProtectedPortalPage(currentUrl));
+      isGateway ||
+      (isChildOfTrackedFlow && isProtectedPortalPage(currentUrl) && !shouldKeepCurrent);
+    const requiredSettleMs = shouldKeepCurrent ? 1200 : 600;
 
-    // Once we have reached a real external URL, wait briefly (600ms) for any immediate redirect chain to settle
-    if (!isBlank && !isPortalRedirect && Date.now() - lastChangedAt >= 600) {
+    // Once we have reached a settled URL, wait briefly for any immediate redirect chain to complete
+    if (!isBlank && !isPortalRedirect && Date.now() - lastChangedAt >= requiredSettleMs) {
       return currentUrl;
     }
 
     // For unrelated non-child targets already on a protected portal page, don't stall waiting for redirect
-    if (!isChildOfTrackedFlow && isProtectedPortalPage(currentUrl) && !isExternalRedirectGateway(currentUrl)) {
+    if (!isChildOfTrackedFlow && isProtectedPortalPage(currentUrl) && !isGateway && !shouldKeepCurrent) {
       return currentUrl;
     }
 
@@ -331,18 +335,32 @@ export async function closeChildTabs(
   return closed;
 }
 
+export interface TrackPopupsOptions {
+  timeoutMs?: number;
+  settleDelayMs?: number;
+  keepPopupIf?: (url: string) => boolean;
+}
+
+export interface TrackPopupsResult {
+  openedNewTab: boolean;
+  finalUrl: string | null;
+  urls: string[];
+  keptPages: Page[];
+}
+
 /**
  * Executes a click on an "apply on site" button, waits for any newly opened
  * external company site tab/window to resolve its confirmed destination URL,
  * and closes ONLY that external tab/window (even when the browser is in the
- * background or throttled). Never closes unrelated concurrent portal tabs.
+ * background or throttled), unless `keepPopupIf` returns true for the URL.
+ * Never closes unrelated concurrent portal tabs.
  */
 export async function trackAndClosePopups(
   browser: Browser | BrowserLike,
   mainPage: Page,
   action: () => Promise<void>,
-  options?: { timeoutMs?: number; settleDelayMs?: number }
-): Promise<{ openedNewTab: boolean; finalUrl: string | null; urls: string[] }> {
+  options?: TrackPopupsOptions
+): Promise<TrackPopupsResult> {
   const detectDelayMs = options?.settleDelayMs ?? 2500;
   const urlSettleTimeoutMs = options?.timeoutMs ?? 8000;
   const rawBrowser = await getRawBrowser(browser);
@@ -424,6 +442,7 @@ export async function trackAndClosePopups(
   rawBrowser.on("targetcreated", targetListener);
 
   const urls: string[] = [];
+  const keptPages: Page[] = [];
   let finalUrl: string | null = null;
   let externalPopupCount = 0;
   const processedTargetIds = new Set<string>();
@@ -448,7 +467,7 @@ export async function trackAndClosePopups(
         for (const t of trackedTargets) {
           if (!managedWorkerTargets.has(t) && !confirmedPopupTargets.has(t)) {
             const u = (() => { try { return t.url(); } catch { return ""; } })();
-            if (u && u !== "about:blank" && !isProtectedPortalPage(u)) {
+            if (u && u !== "about:blank" && (!isProtectedPortalPage(u) || Boolean(options?.keepPopupIf?.(u)))) {
               confirmedPopupTargets.add(t);
             }
           }
@@ -518,10 +537,21 @@ export async function trackAndClosePopups(
           target,
           popupPage,
           isChildOfTrackedFlow,
-          urlSettleTimeoutMs
+          urlSettleTimeoutMs,
+          options?.keepPopupIf
         );
 
-        if (!isChildOfTrackedFlow && isProtectedPortalPage(u) && !isExternalRedirectGateway(u)) {
+        const wasGateway = isExternalRedirectGateway(u);
+        if (wasGateway) {
+          const decoded = extractGatewayTargetUrl(u);
+          if (decoded) {
+            u = decoded;
+          }
+        }
+
+        const shouldKeep = Boolean(options?.keepPopupIf && u && u !== "about:blank" && options.keepPopupIf(u));
+
+        if (!isChildOfTrackedFlow && isProtectedPortalPage(u) && !wasGateway && !shouldKeep) {
           console.log(`[PopupManager] Preserving portal page: ${u}`);
           continue;
         }
@@ -531,16 +561,16 @@ export async function trackAndClosePopups(
           continue;
         }
 
-        if (isExternalRedirectGateway(u)) {
-          const decoded = extractGatewayTargetUrl(u);
-          if (decoded) {
-            u = decoded;
-          }
-        }
-
         if (u && u !== "about:blank") {
           urls.push(u);
           if (!finalUrl) finalUrl = u;
+        }
+
+        if (shouldKeep && popupPage && !popupPage.isClosed()) {
+          registerManagedTarget(target);
+          keptPages.push(popupPage);
+          console.log(`[PopupManager] Keeping portal popup page open for inspection: ${u}`);
+          continue;
         }
 
         externalPopupCount++;
@@ -561,8 +591,9 @@ export async function trackAndClosePopups(
   }
 
   return {
-    openedNewTab: externalPopupCount > 0,
+    openedNewTab: externalPopupCount > 0 || keptPages.length > 0,
     finalUrl,
-    urls
+    urls,
+    keptPages
   };
 }

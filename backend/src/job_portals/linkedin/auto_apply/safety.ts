@@ -1,7 +1,7 @@
 import { type Page } from "puppeteer-core";
 import { setTimeout as delay } from "node:timers/promises";
 import { WAIT_TIME_AUTO_APPLY } from "../../../utils/constants.ts";
-import { trackAndClosePopups } from "../../../utils/popupManager.ts";
+import { trackAndClosePopups, type TrackPopupsResult } from "../../../utils/popupManager.ts";
 
 /**
  * Checks if the "Job search safety reminder" modal (including its loading shell) is currently open.
@@ -77,12 +77,15 @@ async function waitAfterSafetyContinue(page: Page, timeoutMs: number = 8000): Pr
 
 /**
  * Clicks the "Continue applying" button or link on the "Job search safety reminder" modal,
- * tracking and closing any external company site tab that gets opened.
+ * tracking and closing any external company site tab that gets opened (unless `keepPopupIf` keeps it open).
  */
-export async function handleSafetyReminderModal(page: Page): Promise<boolean> {
+export async function clickSafetyReminderContinue(
+  page: Page,
+  keepPopupIf?: (url: string) => boolean
+): Promise<{ handled: boolean; popupRes?: TrackPopupsResult }> {
   try {
     const isPresent = await isSafetyReminderModal(page);
-    if (!isPresent) return false;
+    if (!isPresent) return { handled: false };
 
     console.log("[LinkedIn AutoApply] Detected 'Job search safety reminder' modal. Waiting for 'Continue applying'...");
 
@@ -121,40 +124,56 @@ export async function handleSafetyReminderModal(page: Page): Promise<boolean> {
       await delay(250);
     }
 
-    if (!continueEl) return false;
+    if (!continueEl) return { handled: false };
 
-    const popupRes = await trackAndClosePopups(page.browser(), page, async () => {
-      const href = await continueEl.evaluate(el => el.getAttribute('href') || '');
-      const isExternalHref = href.includes('/safety/go/') || (href.startsWith('http') && !href.includes('linkedin.com'));
+    const popupRes = await trackAndClosePopups(
+      page.browser(),
+      page,
+      async () => {
+        const href = await continueEl.evaluate(el => el.getAttribute('href') || '');
+        const isExternalHref = href.includes('/safety/go/') || (href.startsWith('http') && !href.includes('linkedin.com'));
 
-      await continueEl.evaluate((el, keepSameTab) => {
-        if (keepSameTab && el.tagName.toLowerCase() === 'a') {
-          el.removeAttribute('target');
+        await continueEl.evaluate((el, keepSameTab) => {
+          if (keepSameTab && el.tagName.toLowerCase() === 'a') {
+            el.removeAttribute('target');
+          }
+          el.scrollIntoView({ behavior: 'instant', block: 'center' });
+        }, !isExternalHref && !keepPopupIf);
+
+        try {
+          await continueEl.click();
+        } catch {
+          await continueEl.evaluate(el => {
+            el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+            el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+            el.click();
+          });
         }
-        el.scrollIntoView({ behavior: 'instant', block: 'center' });
-      }, !isExternalHref);
-
-      try {
-        await continueEl.click();
-      } catch {
-        await continueEl.evaluate(el => {
-          el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-          el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
-          el.click();
-        });
-      }
-    });
+      },
+      keepPopupIf ? { keepPopupIf } : undefined
+    );
 
     if (popupRes.openedNewTab) {
-      console.log(`[LinkedIn AutoApply] Safety reminder opened external site. Closed external tab: ${popupRes.finalUrl || 'new tab'}`);
-      return true;
+      if (popupRes.keptPages.length === 0) {
+        console.log(`[LinkedIn AutoApply] Safety reminder opened external site. Closed external tab: ${popupRes.finalUrl || 'new tab'}`);
+      }
+      return { handled: true, popupRes };
     }
 
     await waitAfterSafetyContinue(page);
     await delay(WAIT_TIME_AUTO_APPLY);
-    return true;
+    return { handled: true, popupRes };
   } catch (error) {
     console.error("[LinkedIn AutoApply] Error handling safety reminder modal:", error);
-    return false;
+    return { handled: false };
   }
+}
+
+/**
+ * Clicks the "Continue applying" button or link on the "Job search safety reminder" modal,
+ * tracking and closing any external company site tab that gets opened.
+ */
+export async function handleSafetyReminderModal(page: Page): Promise<boolean> {
+  const { handled } = await clickSafetyReminderContinue(page);
+  return handled;
 }
