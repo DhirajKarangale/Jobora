@@ -152,7 +152,7 @@ export async function saveInstahyreExternalJob(
 
   if (postDup.exists) {
     console.log(
-      `[Instahyre] Skipping ${jobData.companyName || jobData.sourceJobId}: already in DB (${postDup.matchedBy}: ${postDup.matchedValue}, applied=${postDup.isApplied}).`
+      `[Instahyre] Skipping ${jobData.companyName || jobData.sourceJobId}: already tracked (${postDup.status || "duplicate"}, ${postDup.matchedBy}: ${postDup.matchedValue}, applied=${postDup.isApplied}).`
     );
     return false;
   }

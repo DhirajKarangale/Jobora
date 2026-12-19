@@ -12,6 +12,7 @@ import { MAX_CONCURRENT_PORTALS } from "../utils/constants.ts";
 import { redis, connectRedis } from "../cloud/redis/config.ts";
 import { addToProcessStream } from "../cloud/redis/index.ts";
 import { getJobsByIds, setJobsIneligibleStatus, setJobAppliedFromPending, resetPendingJobStatus } from "../cloud/db/index.ts";
+import { invalidateRedisQueueCache, resetInFlightJobTracking } from "../utils/jobDuplicateChecker.ts";
 
 const GLOBAL_STREAM_KEY = process.env.REDIS_CONSUMER_PROCESS;
 
@@ -72,6 +73,7 @@ export async function startAutomationProcess(_req: Request, res: Response): Prom
     } catch (error) {
       console.error("Global automation error:", error);
     } finally {
+      resetInFlightJobTracking();
       setProcessStarted(false);
       if (globalBrowser) {
         await globalBrowser.close();
@@ -161,6 +163,7 @@ export async function removePendingJob(req: Request, res: Response): Promise<voi
 
     await connectRedis();
     await redis.xdel(GLOBAL_STREAM_KEY, messageId);
+    invalidateRedisQueueCache();
     await setJobsIneligibleStatus([dbId]);
 
     res.json({ success: true, messageId });
@@ -181,6 +184,7 @@ export async function markPendingJobApplied(req: Request, res: Response): Promis
 
     await connectRedis();
     await redis.xdel(GLOBAL_STREAM_KEY, messageId);
+    invalidateRedisQueueCache();
     await setJobAppliedFromPending(dbId);
 
     res.json({ success: true, messageId });
@@ -217,6 +221,7 @@ export async function clearAllPendingJobs(_req: Request, res: Response): Promise
     }
 
     await redis.del(GLOBAL_STREAM_KEY);
+    invalidateRedisQueueCache();
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: "Failed to clear pending jobs" });

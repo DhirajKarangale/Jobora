@@ -1,7 +1,11 @@
 import { type Page } from "puppeteer-core";
 import { ResilientBrowser } from "../../utils/resilientBrowser.ts";
 import { saveJob, saveEligibleAndAppliedJob } from "../../cloud/db/index.ts";
-import { checkJobDuplicate } from "../../utils/jobDuplicateChecker.ts";
+import {
+  registerProcessingQueue,
+  releaseProcessingQueue,
+  withJobProcessingLock,
+} from "../../utils/jobDuplicateChecker.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
 import { type DataJob, WELLFOUND_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
@@ -443,134 +447,159 @@ async function tryApplyJob(page: Page, resilientBrowser: ResilientBrowser, jobDa
 export async function getJobData(resilientBrowser: ResilientBrowser, jobIds: string[]) {
   console.log(`[Wellfound] Starting to process ${jobIds.length} job(s)...`);
 
-  for (const jobId of jobIds) {
-    let page: Page | null = null;
-    try {
+  const { queueToken, items: queuedItems } = registerProcessingQueue(
+    jobIds.map(id => {
+      const clean = id ? id.trim().toLowerCase() : "";
+      return {
+        jobId: clean,
+        portalApplyLink: clean ? `${WELLFOUND_URL_JOB}${clean}` : null,
+        extraLinks: clean ? [`https://wellfound.com/jobs/${clean}`] : [],
+      };
+    })
+  );
+
+  try {
+    for (let i = 0; i < jobIds.length; i++) {
+      const jobId = jobIds[i];
+      const queuedItem = queuedItems[i];
       const cleanJobId = jobId ? jobId.trim().toLowerCase() : "";
       if (!cleanJobId) {
         console.log(`[Wellfound] Skipping ${cleanJobId}: empty job ID.`);
         continue;
       }
+      if (queuedItem?.alreadyTracked) {
+        console.log(`[Wellfound] Skipping ${cleanJobId}: already queued or applying.`);
+        continue;
+      }
 
       const applicationLink = `${WELLFOUND_URL_JOB}${cleanJobId}`;
-      const preDup = await checkJobDuplicate({
-        jobId: cleanJobId,
-        portalApplyLink: applicationLink,
-        extraLinks: [`https://wellfound.com/jobs/${cleanJobId}`],
-      });
-      if (preDup.exists) {
-        console.log(`[Wellfound] Skipping ${cleanJobId}: already in DB (${preDup.matchedBy}: ${preDup.matchedValue}, applied=${preDup.isApplied}).`);
-        continue;
-      }
-      console.log(`[Wellfound] Navigating to apply for job ID: ${cleanJobId}`);
+      let page: Page | null = null;
 
-      page = await resilientBrowser.newPage();
       try {
-        await page.goto(applicationLink, { waitUntil: "domcontentloaded", timeout: 45000 });
-      } catch (navErr: any) {
-        console.warn(`[Wellfound] Navigation timeout or error for job ID ${cleanJobId}:`, navErr.message);
-        continue;
-      }
-      try {
-        await page.waitForSelector('h1, #job-description', { timeout: 10000 });
-      } catch {}
-      await delay(WAIT_TIME);
+        const lockOutcome = await withJobProcessingLock(
+          queuedItem.input,
+          { queueToken, queueItemId: queuedItem.itemId },
+          async (claim) => {
+            console.log(`[Wellfound] Navigating to apply for job ID: ${cleanJobId}`);
 
-      const data = await extractData(page, jobId);
-      await delay(WAIT_TIME);
+            page = await resilientBrowser.newPage();
+            try {
+              await page.goto(applicationLink, { waitUntil: "domcontentloaded", timeout: 45000 });
+            } catch (navErr: any) {
+              console.warn(`[Wellfound] Navigation timeout or error for job ID ${cleanJobId}:`, navErr.message);
+              return;
+            }
+            try {
+              await page.waitForSelector('h1, #job-description', { timeout: 10000 });
+            } catch {}
+            await delay(WAIT_TIME);
 
-      const { role, companyName, salary, experience, location, skills, about } = data;
-      console.log(`[Wellfound] Job ID ${cleanJobId} parsed: Role="${role}", Company="${companyName}"`);
+            const data = await extractData(page, jobId);
+            await delay(WAIT_TIME);
 
-      if (!companyName || !about) {
-        console.log(`[Wellfound] Missing company name or description for job ID: ${cleanJobId}. Skipping. (company=${companyName}, about=${!!about})`);
-        continue;
-      }
+            const { role, companyName, salary, experience, location, skills, about } = data;
+            console.log(`[Wellfound] Job ID ${cleanJobId} parsed: Role="${role}", Company="${companyName}"`);
 
-      if (isBlacklistedCompany(companyName)) {
-        console.log(`[Wellfound] Company ${companyName} is blacklisted for job ID: ${cleanJobId}. Skipping.`);
-        continue;
-      }
+            if (!companyName || !about) {
+              console.log(`[Wellfound] Missing company name or description for job ID: ${cleanJobId}. Skipping. (company=${companyName}, about=${!!about})`);
+              return;
+            }
 
-      const fullDescription = [
-        salary ? `Salary: ${salary}` : "",
-        location ? `Location: ${location}` : "",
-        experience ? `Experience: ${experience}` : "",
-        skills ? `Skills: ${skills}` : "",
-        about ? `About:\n${about}` : ""
-      ].filter(Boolean).join("\n\n");
+            if (isBlacklistedCompany(companyName)) {
+              console.log(`[Wellfound] Company ${companyName} is blacklisted for job ID: ${cleanJobId}. Skipping.`);
+              return;
+            }
 
-      const preExternalLink = await page.evaluate(() => {
-        const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href]'));
-        for (const a of links) {
-          const href = (a.href || '').trim();
-          const t = (a.textContent || '').trim().toLowerCase();
-          if (
-            href.startsWith('http') &&
-            !href.includes('wellfound.com') &&
-            (t.includes('apply') || a.getAttribute('data-test')?.includes('SubmitButton'))
-          ) {
-            return href;
+            const fullDescription = [
+              salary ? `Salary: ${salary}` : "",
+              location ? `Location: ${location}` : "",
+              experience ? `Experience: ${experience}` : "",
+              skills ? `Skills: ${skills}` : "",
+              about ? `About:\n${about}` : ""
+            ].filter(Boolean).join("\n\n");
+
+            const preExternalLink = await page.evaluate(() => {
+              const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href]'));
+              for (const a of links) {
+                const href = (a.href || '').trim();
+                const t = (a.textContent || '').trim().toLowerCase();
+                if (
+                  href.startsWith('http') &&
+                  !href.includes('wellfound.com') &&
+                  (t.includes('apply') || a.getAttribute('data-test')?.includes('SubmitButton'))
+                ) {
+                  return href;
+                }
+              }
+              return null;
+            });
+
+            const pageDup = await claim.checkAndRegister({
+              jobId: cleanJobId,
+              portalApplyLink: applicationLink,
+              websiteApplyLink: preExternalLink,
+              extraLinks: [page.url()],
+            });
+            if (pageDup.exists) {
+              console.log(`[Wellfound] Skipping ${cleanJobId}: already tracked (${pageDup.status || "duplicate"}, ${pageDup.matchedBy}: ${pageDup.matchedValue}, applied=${pageDup.isApplied}).`);
+              return;
+            }
+
+            const jobData: DataJob = {
+              id: null,
+              sourceName: "Wellfound",
+              sourceJobId: jobId,
+              companyName,
+              jobId: null,
+              description: fullDescription,
+              link: preExternalLink || applicationLink,
+              portal_link: applicationLink,
+              role
+            };
+
+            const applied = await tryApplyJob(page, resilientBrowser, jobData);
+
+            if (applied) {
+              console.log(`[Wellfound] Applied successfully for job ID: ${cleanJobId}`);
+              await saveEligibleAndAppliedJob(jobData);
+              incrementJobsAutoApplied();
+              incrementJobsScraped();
+            } else {
+              const postDup = await claim.checkAndRegister({
+                jobId: cleanJobId,
+                portalApplyLink: applicationLink,
+                websiteApplyLink: jobData.link !== applicationLink ? jobData.link : preExternalLink,
+                extraLinks: [page.url()],
+              });
+              if (postDup.exists) {
+                console.log(`[Wellfound] Skipping ${cleanJobId} after resolving apply link: already tracked (${postDup.status || "duplicate"}, ${postDup.matchedBy}: ${postDup.matchedValue}, applied=${postDup.isApplied}).`);
+                return;
+              }
+              console.log(`[Wellfound] Failed to auto-apply for job ID: ${cleanJobId}. Saving to DB and stream.`);
+              const id = await saveJob(jobData);
+              if (id) {
+                await addToProcessStream({ id });
+                incrementJobsScraped();
+              }
+            }
+
+            await delay(WAIT_TIME);
           }
-        }
-        return null;
-      });
+        );
 
-      const pageDup = await checkJobDuplicate({
-        jobId: cleanJobId,
-        portalApplyLink: applicationLink,
-        websiteApplyLink: preExternalLink,
-        extraLinks: [page.url()],
-      });
-      if (pageDup.exists) {
-        console.log(`[Wellfound] Skipping ${cleanJobId}: already in DB (${pageDup.matchedBy}: ${pageDup.matchedValue}, applied=${pageDup.isApplied}).`);
-        continue;
+        if (lockOutcome.skipped) {
+          console.log(
+            `[Wellfound] Skipping ${cleanJobId}: already tracked (${lockOutcome.duplicate.status || "duplicate"}, ${lockOutcome.duplicate.matchedBy}: ${lockOutcome.duplicate.matchedValue}, applied=${lockOutcome.duplicate.isApplied}).`
+          );
+        }
+      } catch (err) {
+        console.error(`[Wellfound] Error processing job ID ${jobId}:`, err);
+      } finally {
+        await closeChildTabs(resilientBrowser, page);
+        await safeClosePage(page);
       }
-
-      const jobData: DataJob = {
-        id: null,
-        sourceName: "Wellfound",
-        sourceJobId: jobId,
-        companyName,
-        jobId: null,
-        description: fullDescription,
-        link: preExternalLink || applicationLink,
-        portal_link: applicationLink,
-        role
-      };
-
-      const applied = await tryApplyJob(page, resilientBrowser, jobData);
-
-      if (applied) {
-        console.log(`[Wellfound] Applied successfully for job ID: ${cleanJobId}`);
-        await saveEligibleAndAppliedJob(jobData);
-        incrementJobsAutoApplied();
-        incrementJobsScraped();
-      } else {
-        const postDup = await checkJobDuplicate({
-          jobId: cleanJobId,
-          portalApplyLink: applicationLink,
-          websiteApplyLink: jobData.link !== applicationLink ? jobData.link : preExternalLink,
-          extraLinks: [page.url()],
-        });
-        if (postDup.exists) {
-          console.log(`[Wellfound] Skipping ${cleanJobId} after resolving apply link: already in DB (${postDup.matchedBy}: ${postDup.matchedValue}, applied=${postDup.isApplied}).`);
-          continue;
-        }
-        console.log(`[Wellfound] Failed to auto-apply for job ID: ${cleanJobId}. Saving to DB and stream.`);
-        const id = await saveJob(jobData);
-        if (id) {
-          await addToProcessStream({ id });
-          incrementJobsScraped();
-        }
-      }
-
-      await delay(WAIT_TIME);
-    } catch (err) {
-      console.error(`[Wellfound] Error processing job ID ${jobId}:`, err);
-    } finally {
-      await closeChildTabs(resilientBrowser, page);
-      await safeClosePage(page);
     }
+  } finally {
+    releaseProcessingQueue(queueToken);
   }
 }

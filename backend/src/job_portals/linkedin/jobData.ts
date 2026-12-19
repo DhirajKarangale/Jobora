@@ -1,7 +1,14 @@
 import { type ElementHandle, type Page } from "puppeteer-core";
 import { ensurePageNameHelper, ResilientBrowser } from "../../utils/resilientBrowser.ts";
 import { saveJob, saveEligibleAndAppliedJob } from "../../cloud/db/index.ts";
-import { checkJobDuplicate, extractPortalJobIdFromUrl } from "../../utils/jobDuplicateChecker.ts";
+import {
+  checkJobDuplicate,
+  extractPortalJobIdFromUrl,
+  registerProcessingQueue,
+  releaseProcessingQueue,
+  withJobProcessingLock,
+  type ActiveJobClaim,
+} from "../../utils/jobDuplicateChecker.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
 import { type DataJob, LINKEDIN_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
@@ -1162,7 +1169,7 @@ export async function resolveLinkedInApplyFlow(
   return { outcome: "skip", reason: "max_hops_exceeded" };
 }
 
-async function extractData(browser: ResilientBrowser, jobId: string) {
+async function extractData(browser: ResilientBrowser, jobId: string, claim?: ActiveJobClaim) {
   const page = await browser.newPage();
   const keptPagesToCleanup = new Set<Page>();
   const applicationLink = `${LINKEDIN_URL_JOB}${jobId}`;
@@ -1212,14 +1219,17 @@ async function extractData(browser: ResilientBrowser, jobId: string) {
         ? status.externalLink.trim()
         : null;
 
-    const preClickDup = await checkJobDuplicate({
+    const preClickInput = {
       jobId,
       portalApplyLink: applicationLink,
       websiteApplyLink: preClickExternalLink,
       extraLinks: [page.url()],
-    });
+    };
+    const preClickDup = claim
+      ? await claim.checkAndRegister(preClickInput)
+      : await checkJobDuplicate(preClickInput);
     if (preClickDup.exists) {
-      console.log(`[LinkedIn] Skipping job ${jobId}: already in DB (${preClickDup.matchedBy}: ${preClickDup.matchedValue}, applied=${preClickDup.isApplied}).`);
+      console.log(`[LinkedIn] Skipping job ${jobId}: already tracked (${preClickDup.status || "duplicate"}, ${preClickDup.matchedBy}: ${preClickDup.matchedValue}, applied=${preClickDup.isApplied}).`);
       return null;
     }
 
@@ -1242,27 +1252,33 @@ async function extractData(browser: ResilientBrowser, jobId: string) {
 
       if (flowResult.outcome === "external") {
         const websiteApplyLink = flowResult.externalLink.trim();
-        const postDup = await checkJobDuplicate({
+        const postInput = {
           jobId,
           portalApplyLink: applicationLink,
           websiteApplyLink,
           extraLinks: [page.url()],
-        });
+        };
+        const postDup = claim
+          ? await claim.checkAndRegister(postInput)
+          : await checkJobDuplicate(postInput);
         if (postDup.exists) {
-          console.log(`[LinkedIn] Skipping job ${jobId} after resolving external apply link: already in DB (${postDup.matchedBy}: ${postDup.matchedValue}, applied=${postDup.isApplied}).`);
+          console.log(`[LinkedIn] Skipping job ${jobId} after resolving external apply link: already tracked (${postDup.status || "duplicate"}, ${postDup.matchedBy}: ${postDup.matchedValue}, applied=${postDup.isApplied}).`);
           return null;
         }
         link = websiteApplyLink || applicationLink;
       } else if (flowResult.outcome === "easy_apply") {
-        const postDup = await checkJobDuplicate({
+        const postInput = {
           jobId,
           extraIds: [flowResult.targetJobId],
           portalApplyLink: applicationLink,
           websiteApplyLink: flowResult.targetUrl,
           extraLinks: [page.url(), flowResult.targetUrl],
-        });
+        };
+        const postDup = claim
+          ? await claim.checkAndRegister(postInput)
+          : await checkJobDuplicate(postInput);
         if (postDup.exists) {
-          console.log(`[LinkedIn] Skipping job ${jobId} after following LinkedIn apply link: already in DB (${postDup.matchedBy}: ${postDup.matchedValue}, applied=${postDup.isApplied}).`);
+          console.log(`[LinkedIn] Skipping job ${jobId} after following LinkedIn apply link: already tracked (${postDup.status || "duplicate"}, ${postDup.matchedBy}: ${postDup.matchedValue}, applied=${postDup.isApplied}).`);
           return null;
         }
         try {
@@ -1305,37 +1321,53 @@ async function extractData(browser: ResilientBrowser, jobId: string) {
 
 export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
   const executing = new Set<Promise<void>>();
+  const { queueToken, items: queuedItems } = registerProcessingQueue(
+    jobIds.map(id => {
+      const clean = id ? id.trim().toLowerCase() : "";
+      return {
+        jobId: clean,
+        portalApplyLink: clean ? `${LINKEDIN_URL_JOB}${clean}` : null,
+      };
+    })
+  );
 
-  for (const jobId of jobIds) {
-    const processJob = async () => {
-      try {
-        const cleanJobId = jobId ? jobId.trim().toLowerCase() : "";
-        if (!cleanJobId) return;
-        const preDup = await checkJobDuplicate({
-          jobId: cleanJobId,
-          portalApplyLink: `${LINKEDIN_URL_JOB}${cleanJobId}`,
-        });
-        if (preDup.exists) return;
+  try {
+    for (let i = 0; i < jobIds.length; i++) {
+      const jobId = jobIds[i];
+      const queuedItem = queuedItems[i];
+      const cleanJobId = jobId ? jobId.trim().toLowerCase() : "";
+      if (!cleanJobId || queuedItem?.alreadyTracked) continue;
 
-        const result = await extractData(browser, cleanJobId);
-        if (result && result.id) {
-          if (result.autoApplied) incrementJobsAutoApplied();
-          else await addToProcessStream({ id: result.id });
-          incrementJobsScraped();
+      const processJob = async () => {
+        try {
+          await withJobProcessingLock(
+            queuedItem.input,
+            { queueToken, queueItemId: queuedItem.itemId },
+            async (claim) => {
+              const result = await extractData(browser, cleanJobId, claim);
+              if (result && result.id) {
+                if (result.autoApplied) incrementJobsAutoApplied();
+                else await addToProcessStream({ id: result.id });
+                incrementJobsScraped();
+              }
+            }
+          );
+        } catch (err) {
+          console.error(`Error processing job ${jobId}:`, err);
         }
-      } catch (err) {
-        console.error(`Error processing job ${jobId}:`, err);
+      };
+
+      const p = processJob();
+      executing.add(p);
+      p.finally(() => executing.delete(p));
+
+      if (executing.size >= 3) {
+        await Promise.race(executing);
       }
-    };
-
-    const p = processJob();
-    executing.add(p);
-    p.finally(() => executing.delete(p));
-
-    if (executing.size >= 3) {
-      await Promise.race(executing);
     }
-  }
 
-  await Promise.all(executing);
+    await Promise.all(executing);
+  } finally {
+    releaseProcessingQueue(queueToken);
+  }
 }

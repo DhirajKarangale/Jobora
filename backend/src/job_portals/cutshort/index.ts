@@ -1,7 +1,7 @@
 import { type Page } from "puppeteer-core";
 import { ResilientBrowser } from "../../utils/resilientBrowser.ts";
 import { saveJob, saveEligibleAndAppliedJob } from "../../cloud/db/index.ts";
-import { checkJobDuplicate } from "../../utils/jobDuplicateChecker.ts";
+import { withJobProcessingLock } from "../../utils/jobDuplicateChecker.ts";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { type DataJob, CURSHORT_URL_JOB, CURSHORT_URL_JOB_SEARCH, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
@@ -211,102 +211,104 @@ export default async function cutshort(resilientBrowser: ResilientBrowser): Prom
       if (!cleanJobId) continue;
 
       const portalLink = `${CURSHORT_URL_JOB_SEARCH}${jobData.jobId}`;
-      const preDup = await checkJobDuplicate({
-        jobId: cleanJobId,
-        portalApplyLink: portalLink,
-        websiteApplyLink: jobData.externalHref,
-      });
-      if (preDup.exists) continue;
-
       if (isBlacklistedCompany(jobData.company)) {
         continue;
       }
 
-      const applyLink = jobData.externalHref || portalLink;
-
-      const fullDescription = [
-        jobData.location ? `Location: ${jobData.location}` : "",
-        jobData.experience ? `Experience: ${jobData.experience}` : "",
-        jobData.salary ? `Salary: ${jobData.salary}` : "",
-        jobData.skills ? `Skills: ${jobData.skills}` : "",
-        jobData.about ? `About:\n${jobData.about}` : ""
-      ].filter(Boolean).join("\n\n");
-
-      const dataToSave: DataJob = {
-        id: null,
-        sourceName: "Cutshort",
-        sourceJobId: cleanJobId,
-        companyName: jobData.company || null,
-        jobId: cleanJobId,
-        description: fullDescription,
-        link: applyLink,
-        portal_link: portalLink,
-        role: jobData.role
-      };
-
-      let applyStatus = jobData.alreadyApplied ? 'applied' : 'failed';
-      let websiteApplyLink = jobData.externalHref || null;
-
-      if (!jobData.alreadyApplied) {
-        const popupRes = await trackAndClosePopups(resilientBrowser, page, async () => {
-          applyStatus = await page.evaluate(async (index) => {
-            const titleLinks = document.querySelectorAll('h3 a[href*="/job/"]');
-            const titleLink = titleLinks[index];
-            const container = titleLink.closest('div[display="flex"]') || titleLink.parentElement?.parentElement?.parentElement?.parentElement;
-
-            if (!container) return 'failed';
-
-            const buttons = Array.from(container.querySelectorAll('button'));
-            const applyBtn = buttons.find(b => b.textContent?.trim() === 'Apply now');
-            if (!applyBtn) return 'not_found';
-
-            applyBtn.click();
-            await new Promise(r => setTimeout(r, 2000));
-
-            const sendBtns = Array.from(document.querySelectorAll('button'));
-            const sendBtn = sendBtns.find(b => b.textContent?.trim() === 'Send');
-            if (sendBtn) {
-              sendBtn.click();
-              await new Promise(r => setTimeout(r, 3000));
-            }
-
-            const links = Array.from(container.querySelectorAll('a'));
-            const viewConvLink = links.find(l => l.textContent?.trim() === 'View conversation');
-            return viewConvLink ? 'applied' : 'failed';
-          }, i);
-        });
-
-        if (popupRes.openedNewTab) {
-          console.log(`[Cutshort] Apply button opened external site. Closed external tab: ${popupRes.finalUrl || 'new tab'}`);
-          if (popupRes.finalUrl && popupRes.finalUrl !== 'about:blank') {
-            websiteApplyLink = popupRes.finalUrl;
-            dataToSave.link = popupRes.finalUrl;
-          }
-        }
-      }
-
-      await delay(WAIT_TIME);
-
-      // Dismiss any feedback or rating modal that appeared after applying
-      await dismissInterferingModals(page);
-
-      if (applyStatus === 'applied') {
-        await saveEligibleAndAppliedJob(dataToSave);
-        incrementJobsAutoApplied();
-        incrementJobsScraped();
-      } else {
-        const postDup = await checkJobDuplicate({
+      await withJobProcessingLock(
+        {
           jobId: cleanJobId,
           portalApplyLink: portalLink,
-          websiteApplyLink,
-        });
-        if (postDup.exists) continue;
-        const id = await saveJob(dataToSave);
-        if (id) {
-          await addToProcessStream({ id });
-          incrementJobsScraped();
+          websiteApplyLink: jobData.externalHref,
+        },
+        async (claim) => {
+          const applyLink = jobData.externalHref || portalLink;
+
+          const fullDescription = [
+            jobData.location ? `Location: ${jobData.location}` : "",
+            jobData.experience ? `Experience: ${jobData.experience}` : "",
+            jobData.salary ? `Salary: ${jobData.salary}` : "",
+            jobData.skills ? `Skills: ${jobData.skills}` : "",
+            jobData.about ? `About:\n${jobData.about}` : ""
+          ].filter(Boolean).join("\n\n");
+
+          const dataToSave: DataJob = {
+            id: null,
+            sourceName: "Cutshort",
+            sourceJobId: cleanJobId,
+            companyName: jobData.company || null,
+            jobId: cleanJobId,
+            description: fullDescription,
+            link: applyLink,
+            portal_link: portalLink,
+            role: jobData.role
+          };
+
+          let applyStatus = jobData.alreadyApplied ? 'applied' : 'failed';
+          let websiteApplyLink = jobData.externalHref || null;
+
+          if (!jobData.alreadyApplied) {
+            const popupRes = await trackAndClosePopups(resilientBrowser, page, async () => {
+              applyStatus = await page.evaluate(async (index) => {
+                const titleLinks = document.querySelectorAll('h3 a[href*="/job/"]');
+                const titleLink = titleLinks[index];
+                const container = titleLink.closest('div[display="flex"]') || titleLink.parentElement?.parentElement?.parentElement?.parentElement;
+
+                if (!container) return 'failed';
+
+                const buttons = Array.from(container.querySelectorAll('button'));
+                const applyBtn = buttons.find(b => b.textContent?.trim() === 'Apply now');
+                if (!applyBtn) return 'not_found';
+
+                applyBtn.click();
+                await new Promise(r => setTimeout(r, 2000));
+
+                const sendBtns = Array.from(document.querySelectorAll('button'));
+                const sendBtn = sendBtns.find(b => b.textContent?.trim() === 'Send');
+                if (sendBtn) {
+                  sendBtn.click();
+                  await new Promise(r => setTimeout(r, 3000));
+                }
+
+                const links = Array.from(container.querySelectorAll('a'));
+                const viewConvLink = links.find(l => l.textContent?.trim() === 'View conversation');
+                return viewConvLink ? 'applied' : 'failed';
+              }, i);
+            });
+
+            if (popupRes.openedNewTab) {
+              console.log(`[Cutshort] Apply button opened external site. Closed external tab: ${popupRes.finalUrl || 'new tab'}`);
+              if (popupRes.finalUrl && popupRes.finalUrl !== 'about:blank') {
+                websiteApplyLink = popupRes.finalUrl;
+                dataToSave.link = popupRes.finalUrl;
+              }
+            }
+          }
+
+          await delay(WAIT_TIME);
+
+          // Dismiss any feedback or rating modal that appeared after applying
+          await dismissInterferingModals(page);
+
+          if (applyStatus === 'applied') {
+            await saveEligibleAndAppliedJob(dataToSave);
+            incrementJobsAutoApplied();
+            incrementJobsScraped();
+          } else {
+            const postDup = await claim.checkAndRegister({
+              jobId: cleanJobId,
+              portalApplyLink: portalLink,
+              websiteApplyLink,
+            });
+            if (postDup.exists) return;
+            const id = await saveJob(dataToSave);
+            if (id) {
+              await addToProcessStream({ id });
+              incrementJobsScraped();
+            }
+          }
         }
-      }
+      );
     }
   } catch (error) {
     console.error("[Cutshort] Automation error:", error);

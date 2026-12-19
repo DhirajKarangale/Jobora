@@ -2,11 +2,22 @@ import { type DataJob, isBlacklistedCompany } from "../../utils/constants.ts";
 import { pool, connectDb } from "./pool.ts";
 import {
   checkJobDuplicate,
+  filterActiveAndQueuedJobIds,
+  getCurrentJobLockContext,
+  withJobProcessingLock,
   type JobDuplicateCheckInput,
+  type JobDuplicateCheckOptions,
   type JobDuplicateCheckResult,
 } from "../../utils/jobDuplicateChecker.ts";
 
-export { pool, connectDb, checkJobDuplicate, type JobDuplicateCheckInput, type JobDuplicateCheckResult };
+export {
+  pool,
+  connectDb,
+  checkJobDuplicate,
+  type JobDuplicateCheckInput,
+  type JobDuplicateCheckOptions,
+  type JobDuplicateCheckResult,
+};
 
 function isUuid(str: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
@@ -19,16 +30,19 @@ export async function filterExistingJobIds(jobIds: Set<string> | string[]): Prom
   const normalizedIds = Array.from(new Set(rawIds.map(id => id ? String(id).trim().toLowerCase() : "").filter(Boolean)));
   if (normalizedIds.length === 0) return [];
 
-  const { rows } = await pool.query<{ source_job_id: string; external_job_id: string }>(
-    `
-    SELECT LOWER(TRIM(source_job_id)) AS source_job_id, LOWER(TRIM(external_job_id)) AS external_job_id
-    FROM jobs
-    WHERE LOWER(TRIM(source_job_id)) = ANY($1::text[]) OR LOWER(TRIM(external_job_id)) = ANY($1::text[])
-    `,
-    [normalizedIds]
-  );
+  const [{ rows }, activeOrQueuedIds] = await Promise.all([
+    pool.query<{ source_job_id: string; external_job_id: string }>(
+      `
+      SELECT LOWER(TRIM(source_job_id)) AS source_job_id, LOWER(TRIM(external_job_id)) AS external_job_id
+      FROM jobs
+      WHERE LOWER(TRIM(source_job_id)) = ANY($1::text[]) OR LOWER(TRIM(external_job_id)) = ANY($1::text[])
+      `,
+      [normalizedIds]
+    ),
+    filterActiveAndQueuedJobIds(normalizedIds),
+  ]);
 
-  const existingIds = new Set<string>();
+  const existingIds = new Set<string>(activeOrQueuedIds);
 
   for (const row of rows) {
     if (row.source_job_id) existingIds.add(row.source_job_id.trim().toLowerCase());
@@ -44,25 +58,12 @@ export async function isJobExisting(jobId: string): Promise<boolean> {
   return dup.exists;
 }
 
-export async function saveJob(data: DataJob): Promise<string> {
-  if (isBlacklistedCompany(data.companyName)) {
-    return "";
-  }
-
-  const cleanSourceJobId = data.sourceJobId ? String(data.sourceJobId).trim().toLowerCase() : "";
-  const cleanJobId = data.jobId ? String(data.jobId).trim().toLowerCase() : null;
-
-  const dup = await checkJobDuplicate({
-    jobId: cleanSourceJobId,
-    extraIds: [cleanJobId],
-    portalApplyLink: data.portal_link,
-    websiteApplyLink: data.link,
-  });
-  if (dup.exists) {
-    return "";
-  }
-
-    const query = `
+async function insertJobRow(
+  data: DataJob,
+  cleanSourceJobId: string,
+  cleanJobId: string | null
+): Promise<string> {
+  const query = `
     INSERT INTO jobs (
       source,
       source_job_id,
@@ -94,6 +95,34 @@ export async function saveJob(data: DataJob): Promise<string> {
 
   const { rows } = await pool.query(query, values);
   return rows[0].id;
+}
+
+export async function saveJob(data: DataJob): Promise<string> {
+  if (isBlacklistedCompany(data.companyName)) {
+    return "";
+  }
+
+  const cleanSourceJobId = data.sourceJobId ? String(data.sourceJobId).trim().toLowerCase() : "";
+  const cleanJobId = data.jobId ? String(data.jobId).trim().toLowerCase() : null;
+  const checkInput: JobDuplicateCheckInput = {
+    jobId: cleanSourceJobId,
+    extraIds: [cleanJobId],
+    portalApplyLink: data.portal_link,
+    websiteApplyLink: data.link,
+  };
+
+  if (getCurrentJobLockContext()?.claimToken) {
+    const dup = await checkJobDuplicate(checkInput);
+    if (dup.exists) {
+      return "";
+    }
+    return await insertJobRow(data, cleanSourceJobId, cleanJobId);
+  }
+
+  const outcome = await withJobProcessingLock(checkInput, async () => {
+    return await insertJobRow(data, cleanSourceJobId, cleanJobId);
+  });
+  return outcome.skipped ? "" : outcome.result;
 }
 
 export async function saveEligibleAndAppliedJob(data: DataJob): Promise<string> {

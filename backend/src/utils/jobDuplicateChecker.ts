@@ -1,4 +1,7 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import { pool } from "../cloud/db/pool.ts";
+import { redis, connectRedis } from "../cloud/redis/config.ts";
 
 export interface JobDuplicateCheckInput {
   jobId?: string | null;
@@ -8,12 +11,62 @@ export interface JobDuplicateCheckInput {
   extraLinks?: (string | null | undefined)[];
 }
 
+export type JobDuplicateMatchSource =
+  | "active_apply"
+  | "processing_queue"
+  | "redis_queue"
+  | "database";
+
+export type JobDuplicateStatus =
+  | "applying"
+  | "queued"
+  | "applied"
+  | "processed"
+  | "pending";
+
+export interface JobDuplicateCheckOptions {
+  ignoreClaimToken?: string;
+  ignoreQueueToken?: string;
+  skipActiveApplyCheck?: boolean;
+  skipQueueCheck?: boolean;
+  skipRedisCheck?: boolean;
+}
+
 export interface JobDuplicateCheckResult {
   exists: boolean;
   isApplied: boolean;
+  isInQueue: boolean;
+  isApplying: boolean;
+  status?: JobDuplicateStatus;
+  matchSource?: JobDuplicateMatchSource;
   matchedBy?: "jobId" | "link";
   matchedValue?: string;
   existingRowId?: string;
+}
+
+export interface JobLockContextOptions extends JobDuplicateCheckOptions {
+  queueToken?: string;
+  queueItemId?: string;
+}
+
+export interface ActiveJobClaim {
+  token: string;
+  checkAndRegister(extraInput: JobDuplicateCheckInput): Promise<JobDuplicateCheckResult>;
+}
+
+export type JobProcessingLockOutcome<T> =
+  | { skipped: true; duplicate: JobDuplicateCheckResult }
+  | { skipped: false; result: T };
+
+export interface RegisteredQueueItem {
+  itemId: string;
+  input: JobDuplicateCheckInput;
+  alreadyTracked: boolean;
+}
+
+export interface RegisteredProcessingQueue {
+  queueToken: string;
+  items: RegisteredQueueItem[];
 }
 
 export interface AnalyzedJobUrl {
@@ -539,22 +592,77 @@ export function analyzeJobUrl(rawUrl: string | null | undefined): AnalyzedJobUrl
   };
 }
 
-/**
- * Common cross-portal duplicate / already-applied checker.
- * Extracts and compares candidate jobId(s) against DB source_job_id & external_job_id,
- * and loosely compares candidate portalApplyLink & websiteApplyLink interchangeably
- * against DB apply_link & portal_link. Generic homepages / root careers URLs are excluded
- * to prevent false positives on unapplied jobs.
- */
-export async function checkJobDuplicate(input: JobDuplicateCheckInput): Promise<JobDuplicateCheckResult> {
-  const candidateIds = new Set<string>();
-  const candidateLinks: AnalyzedJobUrl[] = [];
-  const candidateLinkKeySet = new Set<string>();
+interface ExtractedCandidates {
+  ids: Set<string>;
+  linkKeys: Set<string>;
+  sqlPatterns: Set<string>;
+}
+
+interface ActiveClaimEntry {
+  ids: Set<string>;
+  linkKeys: Set<string>;
+}
+
+interface QueueBatchEntry {
+  items: Map<string, { ids: Set<string>; linkKeys: Set<string> }>;
+  idCounts: Map<string, number>;
+  linkKeyCounts: Map<string, number>;
+}
+
+interface RedisQueuedJobEntry {
+  messageId: string;
+  dbId: string | null;
+  ids: Set<string>;
+  linkKeys: Set<string>;
+}
+
+interface RedisProcessQueueSnapshot {
+  dbIds: Set<string>;
+  rawIds: Set<string>;
+  entries: RedisQueuedJobEntry[];
+}
+
+interface JobLockStore {
+  claimToken?: string;
+  queueToken?: string;
+}
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const REDIS_CACHE_TTL_MS = 500;
+
+const activeContextStorage = new AsyncLocalStorage<JobLockStore>();
+const activeClaims = new Map<string, ActiveClaimEntry>();
+const queuedBatches = new Map<string, QueueBatchEntry>();
+
+let cachedRedisSnapshot: { data: RedisProcessQueueSnapshot; fetchedAt: number; epoch: number } | null = null;
+let inFlightRedisFetch: { epoch: number; promise: Promise<RedisProcessQueueSnapshot> } | null = null;
+let redisCacheEpoch = 0;
+
+function emptyCheckResult(): JobDuplicateCheckResult {
+  return {
+    exists: false,
+    isApplied: false,
+    isInQueue: false,
+    isApplying: false,
+  };
+}
+
+function emptyRedisSnapshot(): RedisProcessQueueSnapshot {
+  return {
+    dbIds: new Set<string>(),
+    rawIds: new Set<string>(),
+    entries: [],
+  };
+}
+
+function extractCandidates(input: JobDuplicateCheckInput): ExtractedCandidates {
+  const ids = new Set<string>();
+  const linkKeys = new Set<string>();
   const sqlPatterns = new Set<string>();
 
   const addCandidateId = (raw?: string | null) => {
     if (!raw || isGenericIdToken(raw)) return;
-    candidateIds.add(raw.trim().toLowerCase());
+    ids.add(raw.trim().toLowerCase());
   };
 
   addCandidateId(input.jobId);
@@ -566,18 +674,229 @@ export async function checkJobDuplicate(input: JobDuplicateCheckInput): Promise<
   for (const link of rawLinks) {
     const analyzed = analyzeJobUrl(link);
     if (!analyzed.valid) continue;
-    candidateLinks.push(analyzed);
-    analyzed.canonicalKeys.forEach(k => candidateLinkKeySet.add(k));
+    analyzed.canonicalKeys.forEach(k => linkKeys.add(k));
     analyzed.sqlPatterns.forEach(p => sqlPatterns.add(p));
     if (analyzed.portalJobId) addCandidateId(analyzed.portalJobId);
   }
 
-  if (candidateIds.size === 0 && candidateLinkKeySet.size === 0) {
-    return { exists: false, isApplied: false };
+  return { ids, linkKeys, sqlPatterns };
+}
+
+function matchAgainstEntries<T extends { ids: { has(k: string): boolean }; linkKeys: { has(k: string): boolean } }>(
+  candidates: ExtractedCandidates,
+  entries: Iterable<[string, T]>,
+  ignoreKey?: string
+): { key: string; entry: T; matchedBy: "jobId" | "link"; matchedValue: string } | null {
+  for (const [key, entry] of entries) {
+    if (ignoreKey && key === ignoreKey) continue;
+
+    for (const id of candidates.ids) {
+      if (entry.ids.has(id)) {
+        return { key, entry, matchedBy: "jobId", matchedValue: id };
+      }
+    }
+
+    for (const linkKey of candidates.linkKeys) {
+      if (entry.linkKeys.has(linkKey)) {
+        return { key, entry, matchedBy: "link", matchedValue: linkKey };
+      }
+    }
+  }
+  return null;
+}
+
+function incrementCountMap(map: Map<string, number>, keys: Iterable<string>): void {
+  for (const key of keys) {
+    map.set(key, (map.get(key) ?? 0) + 1);
+  }
+}
+
+function decrementCountMap(map: Map<string, number>, keys: Iterable<string>): void {
+  for (const key of keys) {
+    const next = (map.get(key) ?? 0) - 1;
+    if (next <= 0) {
+      map.delete(key);
+    } else {
+      map.set(key, next);
+    }
+  }
+}
+
+function matchInActiveClaims(
+  candidates: ExtractedCandidates,
+  ignoreClaimToken?: string
+): JobDuplicateCheckResult | null {
+  const match = matchAgainstEntries(candidates, activeClaims.entries(), ignoreClaimToken);
+  if (!match) return null;
+
+  return {
+    exists: true,
+    isApplied: false,
+    isInQueue: false,
+    isApplying: true,
+    status: "applying",
+    matchSource: "active_apply",
+    matchedBy: match.matchedBy,
+    matchedValue: match.matchedValue,
+  };
+}
+
+function matchInQueuedBatches(
+  candidates: ExtractedCandidates,
+  ignoreQueueToken?: string
+): JobDuplicateCheckResult | null {
+  const entries = Array.from(queuedBatches.entries()).map(
+    ([token, batch]): [string, { ids: Map<string, number>; linkKeys: Map<string, number> }] => [
+      token,
+      { ids: batch.idCounts, linkKeys: batch.linkKeyCounts },
+    ]
+  );
+
+  const match = matchAgainstEntries(candidates, entries, ignoreQueueToken);
+  if (!match) return null;
+
+  return {
+    exists: true,
+    isApplied: false,
+    isInQueue: true,
+    isApplying: false,
+    status: "queued",
+    matchSource: "processing_queue",
+    matchedBy: match.matchedBy,
+    matchedValue: match.matchedValue,
+  };
+}
+
+function parseRedisFieldEntries(fields: unknown): Record<string, string> {
+  const map: Record<string, string> = {};
+  if (!Array.isArray(fields)) return map;
+
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const key = String(fields[i] ?? "").trim();
+    const val = String(fields[i + 1] ?? "").trim();
+    if (key && val) {
+      map[key] = val;
+      map[key.toLowerCase()] = val;
+    }
+  }
+  return map;
+}
+
+export function invalidateRedisQueueCache(): void {
+  redisCacheEpoch++;
+  cachedRedisSnapshot = null;
+  inFlightRedisFetch = null;
+}
+
+async function fetchRedisProcessQueueSnapshot(): Promise<RedisProcessQueueSnapshot> {
+  const streamKey = process.env.REDIS_CONSUMER_PROCESS?.trim();
+  if (!streamKey) {
+    return emptyRedisSnapshot();
   }
 
-  const idsArr = Array.from(candidateIds);
-  const patternsArr = Array.from(sqlPatterns);
+  const now = Date.now();
+  if (
+    cachedRedisSnapshot &&
+    cachedRedisSnapshot.epoch === redisCacheEpoch &&
+    now - cachedRedisSnapshot.fetchedAt < REDIS_CACHE_TTL_MS
+  ) {
+    return cachedRedisSnapshot.data;
+  }
+
+  if (inFlightRedisFetch && inFlightRedisFetch.epoch === redisCacheEpoch) {
+    return inFlightRedisFetch.promise;
+  }
+
+  const fetchEpoch = redisCacheEpoch;
+  const fetchPromise = (async (): Promise<RedisProcessQueueSnapshot> => {
+    try {
+      if (redis.status === "end") {
+        return emptyRedisSnapshot();
+      }
+      if (redis.status === "wait") {
+        await connectRedis();
+      }
+
+      const items = (await redis.xrange(streamKey, "-", "+")) as unknown[];
+      const snapshot = emptyRedisSnapshot();
+
+      for (const rawItem of items) {
+        if (!Array.isArray(rawItem) || rawItem.length < 2) continue;
+        const messageId = String(rawItem[0] ?? "");
+        const fieldMap = parseRedisFieldEntries(rawItem[1]);
+
+        const idVal = fieldMap.id || fieldMap.dbid || fieldMap.db_id || null;
+        let dbId: string | null = null;
+        let nonUuidId: string | null = null;
+
+        if (idVal) {
+          if (UUID_REGEX.test(idVal)) {
+            dbId = idVal.toLowerCase();
+            snapshot.dbIds.add(dbId);
+          } else {
+            nonUuidId = idVal;
+          }
+        }
+
+        const extracted = extractCandidates({
+          jobId: fieldMap.jobid || fieldMap.job_id || nonUuidId,
+          extraIds: [
+            fieldMap.sourcejobid,
+            fieldMap.source_job_id,
+            fieldMap.externaljobid,
+            fieldMap.external_job_id,
+          ],
+          portalApplyLink: fieldMap.portal_link || fieldMap.portallink || fieldMap.portalapplylink,
+          websiteApplyLink:
+            fieldMap.link || fieldMap.applylink || fieldMap.apply_link || fieldMap.websiteapplylink,
+        });
+
+        for (const id of extracted.ids) {
+          snapshot.rawIds.add(id);
+        }
+
+        if (extracted.ids.size > 0 || extracted.linkKeys.size > 0) {
+          snapshot.entries.push({
+            messageId,
+            dbId,
+            ids: extracted.ids,
+            linkKeys: extracted.linkKeys,
+          });
+        }
+      }
+
+      if (fetchEpoch === redisCacheEpoch) {
+        cachedRedisSnapshot = { data: snapshot, fetchedAt: Date.now(), epoch: fetchEpoch };
+      }
+      return snapshot;
+    } catch {
+      return emptyRedisSnapshot();
+    } finally {
+      if (inFlightRedisFetch?.epoch === fetchEpoch) {
+        inFlightRedisFetch = null;
+      }
+    }
+  })();
+
+  inFlightRedisFetch = { epoch: fetchEpoch, promise: fetchPromise };
+  return fetchPromise;
+}
+
+async function checkRedisAndDbDuplicate(
+  candidates: ExtractedCandidates,
+  options?: JobDuplicateCheckOptions
+): Promise<JobDuplicateCheckResult> {
+  if (candidates.ids.size === 0 && candidates.linkKeys.size === 0) {
+    return emptyCheckResult();
+  }
+
+  const redisSnapshot = options?.skipRedisCheck
+    ? emptyRedisSnapshot()
+    : await fetchRedisProcessQueueSnapshot();
+
+  const idsArr = Array.from(candidates.ids);
+  const patternsArr = Array.from(candidates.sqlPatterns);
+  const redisDbIdsArr = Array.from(redisSnapshot.dbIds);
 
   const { rows } = await pool.query<{
     id: string;
@@ -586,45 +905,74 @@ export async function checkJobDuplicate(input: JobDuplicateCheckInput): Promise<
     apply_link: string | null;
     portal_link: string | null;
     applied_date: Date | null;
+    fit_resume: string | null;
   }>(
     `
-    SELECT id, source_job_id, external_job_id, apply_link, portal_link, applied_date
-    FROM jobs
-    WHERE (
-      $1::text[] <> '{}'::text[]
-      AND (LOWER(TRIM(source_job_id)) = ANY($1::text[]) OR LOWER(TRIM(external_job_id)) = ANY($1::text[]))
-    )
-    OR (
-      $2::text[] <> '{}'::text[]
-      AND (apply_link ILIKE ANY($2::text[]) OR portal_link ILIKE ANY($2::text[]))
-    )
-    LIMIT 250
+    SELECT id, source_job_id, external_job_id, apply_link, portal_link, applied_date, fit_resume
+    FROM (
+      (
+        SELECT id, source_job_id, external_job_id, apply_link, portal_link, applied_date, fit_resume
+        FROM jobs
+        WHERE (
+          $1::text[] <> '{}'::text[]
+          AND (LOWER(TRIM(source_job_id)) = ANY($1::text[]) OR LOWER(TRIM(external_job_id)) = ANY($1::text[]))
+        )
+        OR (
+          $2::text[] <> '{}'::text[]
+          AND (apply_link ILIKE ANY($2::text[]) OR portal_link ILIKE ANY($2::text[]))
+        )
+        LIMIT 250
+      )
+      UNION
+      (
+        SELECT id, source_job_id, external_job_id, apply_link, portal_link, applied_date, fit_resume
+        FROM jobs
+        WHERE $3::uuid[] <> '{}'::uuid[]
+          AND id = ANY($3::uuid[])
+      )
+    ) AS matched_jobs
     `,
-    [idsArr, patternsArr]
+    [idsArr, patternsArr, redisDbIdsArr]
   );
 
   for (const row of rows) {
+    const rowId = String(row.id).trim().toLowerCase();
+    const isApplied = Boolean(row.applied_date);
+    const inRedisQueue = redisSnapshot.dbIds.has(rowId);
+    const hasFitResume = row.fit_resume !== null && row.fit_resume !== undefined;
+    const status: JobDuplicateStatus = isApplied
+      ? "applied"
+      : inRedisQueue
+        ? "queued"
+        : hasFitResume
+          ? "processed"
+          : "pending";
+    const matchSource: JobDuplicateMatchSource = inRedisQueue ? "redis_queue" : "database";
+
+    const buildDbResult = (
+      matchedBy: "jobId" | "link",
+      matchedValue: string
+    ): JobDuplicateCheckResult => ({
+      exists: true,
+      isApplied,
+      isInQueue: inRedisQueue,
+      isApplying: false,
+      status,
+      matchSource,
+      matchedBy,
+      matchedValue,
+      existingRowId: String(row.id),
+    });
+
     const rowSourceId = row.source_job_id ? row.source_job_id.trim().toLowerCase() : "";
     const rowExtId = row.external_job_id ? row.external_job_id.trim().toLowerCase() : "";
 
-    if (rowSourceId && candidateIds.has(rowSourceId)) {
-      return {
-        exists: true,
-        isApplied: Boolean(row.applied_date),
-        matchedBy: "jobId",
-        matchedValue: rowSourceId,
-        existingRowId: String(row.id),
-      };
+    if (rowSourceId && candidates.ids.has(rowSourceId)) {
+      return buildDbResult("jobId", rowSourceId);
     }
 
-    if (rowExtId && candidateIds.has(rowExtId)) {
-      return {
-        exists: true,
-        isApplied: Boolean(row.applied_date),
-        matchedBy: "jobId",
-        matchedValue: rowExtId,
-        existingRowId: String(row.id),
-      };
+    if (rowExtId && candidates.ids.has(rowExtId)) {
+      return buildDbResult("jobId", rowExtId);
     }
 
     // Interchangeable loose comparison: candidate portalApplyLink / websiteApplyLink vs DB apply_link / portal_link
@@ -633,29 +981,317 @@ export async function checkJobDuplicate(input: JobDuplicateCheckInput): Promise<
       const dbAnalyzed = analyzeJobUrl(dbLink);
       if (!dbAnalyzed.valid) continue;
 
-      if (dbAnalyzed.portalJobId && candidateIds.has(dbAnalyzed.portalJobId)) {
-        return {
-          exists: true,
-          isApplied: Boolean(row.applied_date),
-          matchedBy: "jobId",
-          matchedValue: dbAnalyzed.portalJobId,
-          existingRowId: String(row.id),
-        };
+      if (dbAnalyzed.portalJobId && candidates.ids.has(dbAnalyzed.portalJobId)) {
+        return buildDbResult("jobId", dbAnalyzed.portalJobId);
       }
 
       for (const dbKey of dbAnalyzed.canonicalKeys) {
-        if (candidateLinkKeySet.has(dbKey)) {
-          return {
-            exists: true,
-            isApplied: Boolean(row.applied_date),
-            matchedBy: "link",
-            matchedValue: dbKey,
-            existingRowId: String(row.id),
-          };
+        if (candidates.linkKeys.has(dbKey)) {
+          return buildDbResult("link", dbKey);
         }
       }
     }
   }
 
-  return { exists: false, isApplied: false };
+  // Fallback: match stream entries carrying inline job IDs / links even if no DB row matched
+  if (redisSnapshot.entries.length > 0) {
+    const streamMatch = matchAgainstEntries(
+      candidates,
+      redisSnapshot.entries.map(e => [e.messageId, e] as [string, RedisQueuedJobEntry])
+    );
+    if (streamMatch) {
+      return {
+        exists: true,
+        isApplied: false,
+        isInQueue: true,
+        isApplying: false,
+        status: "queued",
+        matchSource: "redis_queue",
+        matchedBy: streamMatch.matchedBy,
+        matchedValue: streamMatch.matchedValue,
+        existingRowId: streamMatch.entry.dbId || undefined,
+      };
+    }
+  }
+
+  return emptyCheckResult();
+}
+
+function getEffectiveTokens(options?: JobDuplicateCheckOptions): {
+  ignoreClaimToken?: string;
+  ignoreQueueToken?: string;
+} {
+  const store = activeContextStorage.getStore();
+  return {
+    ignoreClaimToken: options?.ignoreClaimToken ?? store?.claimToken,
+    ignoreQueueToken: options?.ignoreQueueToken ?? store?.queueToken,
+  };
+}
+
+/**
+ * Registers a batch of jobs into the active in-memory processing queue so concurrent
+ * portals/pipelines detect jobs already queued in the current run.
+ */
+export function registerProcessingQueue(inputs: JobDuplicateCheckInput[]): RegisteredProcessingQueue {
+  const queueToken = randomUUID();
+  const batch: QueueBatchEntry = {
+    items: new Map(),
+    idCounts: new Map(),
+    linkKeyCounts: new Map(),
+  };
+  queuedBatches.set(queueToken, batch);
+
+  const items: RegisteredQueueItem[] = inputs.map((input, idx) => {
+    const itemId = String(idx);
+    const candidates = extractCandidates(input);
+    if (candidates.ids.size === 0 && candidates.linkKeys.size === 0) {
+      return { itemId, input, alreadyTracked: false };
+    }
+
+    // Check against currently applying jobs and all existing queued batches (including prior items in this batch)
+    if (matchInActiveClaims(candidates) || matchInQueuedBatches(candidates)) {
+      return { itemId, input, alreadyTracked: true };
+    }
+
+    batch.items.set(itemId, { ids: candidates.ids, linkKeys: candidates.linkKeys });
+    incrementCountMap(batch.idCounts, candidates.ids);
+    incrementCountMap(batch.linkKeyCounts, candidates.linkKeys);
+
+    return { itemId, input, alreadyTracked: false };
+  });
+
+  return { queueToken, items };
+}
+
+export function consumeQueueItem(queueToken: string | undefined, itemId: string | undefined): void {
+  if (!queueToken || !itemId) return;
+  const batch = queuedBatches.get(queueToken);
+  if (!batch) return;
+
+  const entry = batch.items.get(itemId);
+  if (!entry) return;
+
+  batch.items.delete(itemId);
+  decrementCountMap(batch.idCounts, entry.ids);
+  decrementCountMap(batch.linkKeyCounts, entry.linkKeys);
+}
+
+export function releaseProcessingQueue(queueToken: string | undefined): void {
+  if (!queueToken) return;
+  queuedBatches.delete(queueToken);
+}
+
+export function resetInFlightJobTracking(): void {
+  activeClaims.clear();
+  queuedBatches.clear();
+  invalidateRedisQueueCache();
+}
+
+export function getCurrentJobLockContext(): JobLockStore | undefined {
+  return activeContextStorage.getStore();
+}
+
+export async function filterActiveAndQueuedJobIds(
+  jobIds: string[],
+  options?: JobDuplicateCheckOptions
+): Promise<Set<string>> {
+  const matched = new Set<string>();
+  if (jobIds.length === 0) return matched;
+
+  const { ignoreClaimToken, ignoreQueueToken } = getEffectiveTokens(options);
+  const redisSnapshot = options?.skipRedisCheck
+    ? emptyRedisSnapshot()
+    : await fetchRedisProcessQueueSnapshot();
+
+  for (const rawId of jobIds) {
+    const cleanId = rawId ? rawId.trim().toLowerCase() : "";
+    if (!cleanId || isGenericIdToken(cleanId)) continue;
+
+    if (!options?.skipActiveApplyCheck) {
+      for (const [token, claim] of activeClaims.entries()) {
+        if (ignoreClaimToken && token === ignoreClaimToken) continue;
+        if (claim.ids.has(cleanId)) {
+          matched.add(cleanId);
+          break;
+        }
+      }
+      if (matched.has(cleanId)) continue;
+    }
+
+    if (!options?.skipQueueCheck) {
+      for (const [token, batch] of queuedBatches.entries()) {
+        if (ignoreQueueToken && token === ignoreQueueToken) continue;
+        if (batch.idCounts.has(cleanId)) {
+          matched.add(cleanId);
+          break;
+        }
+      }
+      if (matched.has(cleanId)) continue;
+    }
+
+    if (!options?.skipRedisCheck && redisSnapshot.rawIds.has(cleanId)) {
+      matched.add(cleanId);
+    }
+  }
+
+  return matched;
+}
+
+/**
+ * Atomically checks for duplicates (applying now, queued for processing, Redis stream, DB)
+ * and acquires an in-flight applying lock for the duration of `fn`, propagating the claim
+ * context via AsyncLocalStorage so nested `checkJobDuplicate` / `saveJob` calls ignore
+ * the worker's own lock while still catching duplicates from other workers/sources.
+ */
+export async function withJobProcessingLock<T>(
+  input: JobDuplicateCheckInput,
+  fn: (claim: ActiveJobClaim) => Promise<T>
+): Promise<JobProcessingLockOutcome<T>>;
+export async function withJobProcessingLock<T>(
+  input: JobDuplicateCheckInput,
+  options: JobLockContextOptions,
+  fn: (claim: ActiveJobClaim) => Promise<T>
+): Promise<JobProcessingLockOutcome<T>>;
+export async function withJobProcessingLock<T>(
+  input: JobDuplicateCheckInput,
+  optionsOrFn: JobLockContextOptions | ((claim: ActiveJobClaim) => Promise<T>),
+  maybeFn?: (claim: ActiveJobClaim) => Promise<T>
+): Promise<JobProcessingLockOutcome<T>> {
+  const options: JobLockContextOptions = typeof optionsOrFn === "function" ? {} : optionsOrFn;
+  const fn = typeof optionsOrFn === "function" ? optionsOrFn : maybeFn!;
+
+  const candidates = extractCandidates(input);
+  const { ignoreQueueToken } = getEffectiveTokens(options);
+  const effectiveQueueToken = options.queueToken ?? ignoreQueueToken;
+
+  if (candidates.ids.size === 0 && candidates.linkKeys.size === 0) {
+    const noopClaim: ActiveJobClaim = {
+      token: "",
+      checkAndRegister: extraInput => checkJobDuplicate(extraInput, options),
+    };
+    const result = await activeContextStorage.run({ queueToken: effectiveQueueToken }, () => fn(noopClaim));
+    return { skipped: false, result };
+  }
+
+  if (!options.skipActiveApplyCheck) {
+    const activeMatch = matchInActiveClaims(candidates);
+    if (activeMatch) {
+      consumeQueueItem(options.queueToken, options.queueItemId);
+      return { skipped: true, duplicate: activeMatch };
+    }
+  }
+
+  if (!options.skipQueueCheck) {
+    const queueMatch = matchInQueuedBatches(candidates, effectiveQueueToken);
+    if (queueMatch) {
+      consumeQueueItem(options.queueToken, options.queueItemId);
+      return { skipped: true, duplicate: queueMatch };
+    }
+  }
+
+  const claimToken = randomUUID();
+  const claimEntry: ActiveClaimEntry = {
+    ids: new Set(candidates.ids),
+    linkKeys: new Set(candidates.linkKeys),
+  };
+  activeClaims.set(claimToken, claimEntry);
+
+  const claim: ActiveJobClaim = {
+    token: claimToken,
+    async checkAndRegister(extraInput: JobDuplicateCheckInput): Promise<JobDuplicateCheckResult> {
+      const extraCandidates = extractCandidates(extraInput);
+      if (extraCandidates.ids.size === 0 && extraCandidates.linkKeys.size === 0) {
+        return emptyCheckResult();
+      }
+
+      if (!options.skipActiveApplyCheck) {
+        const activeMatch = matchInActiveClaims(extraCandidates, claimToken);
+        if (activeMatch) return activeMatch;
+      }
+
+      if (!options.skipQueueCheck) {
+        const queueMatch = matchInQueuedBatches(extraCandidates, effectiveQueueToken);
+        if (queueMatch) return queueMatch;
+      }
+
+      const addedIds: string[] = [];
+      const addedLinkKeys: string[] = [];
+
+      for (const id of extraCandidates.ids) {
+        if (!claimEntry.ids.has(id)) {
+          claimEntry.ids.add(id);
+          addedIds.push(id);
+        }
+      }
+      for (const key of extraCandidates.linkKeys) {
+        if (!claimEntry.linkKeys.has(key)) {
+          claimEntry.linkKeys.add(key);
+          addedLinkKeys.push(key);
+        }
+      }
+
+      try {
+        const dbOrRedisDup = await checkRedisAndDbDuplicate(extraCandidates, options);
+        if (dbOrRedisDup.exists) {
+          for (const id of addedIds) claimEntry.ids.delete(id);
+          for (const key of addedLinkKeys) claimEntry.linkKeys.delete(key);
+          return dbOrRedisDup;
+        }
+        return emptyCheckResult();
+      } catch (err) {
+        for (const id of addedIds) claimEntry.ids.delete(id);
+        for (const key of addedLinkKeys) claimEntry.linkKeys.delete(key);
+        throw err;
+      }
+    },
+  };
+
+  try {
+    const dbOrRedisDup = await checkRedisAndDbDuplicate(candidates, options);
+    if (dbOrRedisDup.exists) {
+      return { skipped: true, duplicate: dbOrRedisDup };
+    }
+
+    const result = await activeContextStorage.run(
+      { claimToken, queueToken: effectiveQueueToken },
+      () => fn(claim)
+    );
+    return { skipped: false, result };
+  } finally {
+    activeClaims.delete(claimToken);
+    consumeQueueItem(options.queueToken, options.queueItemId);
+  }
+}
+
+/**
+ * Common cross-portal duplicate / already-processed checker.
+ * Checks:
+ *  1) Jobs currently being applied to / processed right now in active workers.
+ *  2) Jobs already queued in the current automation processing queue.
+ *  3) Jobs currently queued in the Redis processing stream (including AI worker in-progress items).
+ *  4) Jobs already recorded in PostgreSQL `jobs` (applied, AI-processed, or pending).
+ * Generic homepages / root careers URLs are excluded to prevent false positives.
+ */
+export async function checkJobDuplicate(
+  input: JobDuplicateCheckInput,
+  options?: JobDuplicateCheckOptions
+): Promise<JobDuplicateCheckResult> {
+  const candidates = extractCandidates(input);
+  if (candidates.ids.size === 0 && candidates.linkKeys.size === 0) {
+    return emptyCheckResult();
+  }
+
+  const { ignoreClaimToken, ignoreQueueToken } = getEffectiveTokens(options);
+
+  if (!options?.skipActiveApplyCheck) {
+    const activeMatch = matchInActiveClaims(candidates, ignoreClaimToken);
+    if (activeMatch) return activeMatch;
+  }
+
+  if (!options?.skipQueueCheck) {
+    const queueMatch = matchInQueuedBatches(candidates, ignoreQueueToken);
+    if (queueMatch) return queueMatch;
+  }
+
+  return await checkRedisAndDbDuplicate(candidates, options);
 }

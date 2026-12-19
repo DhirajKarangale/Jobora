@@ -1,4 +1,5 @@
 import { redis } from "./config.ts";
+import { invalidateRedisQueueCache } from "../../utils/jobDuplicateChecker.ts";
 
 export async function addToProcessStream(data: Record<string, any>): Promise<string> {
   const streamKey = process.env.REDIS_CONSUMER_PROCESS;
@@ -25,5 +26,6 @@ export async function addToProcessStream(data: Record<string, any>): Promise<str
     throw new Error(`Failed to add message to stream: ${streamKey}`);
   }
 
+  invalidateRedisQueueCache();
   return messageId;
 }

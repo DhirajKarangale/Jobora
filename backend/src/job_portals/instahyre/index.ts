@@ -6,7 +6,11 @@ import {
   saveInstahyreAppliedJob,
   saveInstahyreExternalJob,
 } from "./jobData.ts";
-import { checkJobDuplicate } from "../../utils/jobDuplicateChecker.ts";
+import {
+  checkJobDuplicate,
+  withJobProcessingLock,
+  type ActiveJobClaim,
+} from "../../utils/jobDuplicateChecker.ts";
 import { handleEasyApply } from "../linkedin/auto_apply/index.ts";
 import {
   claimKeptPopupPage,
@@ -683,7 +687,8 @@ async function handleInstahyreExternalApply(
   jobData: DataJob,
   cleanJobId: string,
   applyStatus: InstahyreApplyStatus,
-  clickRes: InstahyreClickResult
+  clickRes: InstahyreClickResult,
+  claim?: ActiveJobClaim
 ): Promise<void> {
   const keptPagesToCleanup = new Set<Page>();
 
@@ -702,22 +707,38 @@ async function handleInstahyreExternalApply(
     }
 
     if (flowResult.outcome === "external") {
+      if (claim) {
+        const extDup = await claim.checkAndRegister({
+          jobId: jobData.sourceJobId,
+          portalApplyLink: jobData.portal_link,
+          websiteApplyLink: flowResult.externalLink,
+        });
+        if (extDup.exists) {
+          console.log(
+            `[Instahyre] Skipping ${jobData.companyName || cleanJobId} after resolving external apply link: already tracked (${extDup.status || "duplicate"}, ${extDup.matchedBy}: ${extDup.matchedValue}, applied=${extDup.isApplied}).`
+          );
+          return;
+        }
+      }
       const saved = await saveInstahyreExternalJob(jobData, flowResult.externalLink);
       if (saved) incrementJobsScraped();
       return;
     }
 
     if (flowResult.outcome === "easy_apply") {
-      const dupCheck = await checkJobDuplicate({
+      const checkInput = {
         jobId: jobData.sourceJobId,
         extraIds: [flowResult.targetJobId],
         portalApplyLink: jobData.portal_link,
         websiteApplyLink: flowResult.targetUrl,
         extraLinks: [flowResult.targetUrl],
-      });
+      };
+      const dupCheck = claim
+        ? await claim.checkAndRegister(checkInput)
+        : await checkJobDuplicate(checkInput);
       if (dupCheck.exists) {
         console.log(
-          `[Instahyre] Skipping ${jobData.companyName || cleanJobId} after following LinkedIn link: already in DB (${dupCheck.matchedBy}: ${dupCheck.matchedValue}, applied=${dupCheck.isApplied}).`
+          `[Instahyre] Skipping ${jobData.companyName || cleanJobId} after following LinkedIn link: already tracked (${dupCheck.status || "duplicate"}, ${dupCheck.matchedBy}: ${dupCheck.matchedValue}, applied=${dupCheck.isApplied}).`
         );
         return;
       }
@@ -798,9 +819,10 @@ async function finishExternalApplyStep(
   cleanJobId: string,
   companyName: string,
   applyStatus: InstahyreApplyStatus,
-  clickRes: InstahyreClickResult
+  clickRes: InstahyreClickResult,
+  claim?: ActiveJobClaim
 ): Promise<"break" | "continue"> {
-  await handleInstahyreExternalApply(resilientBrowser, page, jobData, cleanJobId, applyStatus, clickRes);
+  await handleInstahyreExternalApply(resilientBrowser, page, jobData, cleanJobId, applyStatus, clickRes, claim);
   await delay(WAIT_TIME);
 
   await dismissModalAndMoveAhead(page);
@@ -1109,105 +1131,123 @@ async function applyJobs(
         break;
       }
 
-      // 5. Handle Apply on site (external) vs Easy Apply
-      if (applyStatus.isExternalApply) {
-        console.log(`[Instahyre] Detected Apply on site for ${companyName}. Clicking to resolve external link...`);
-        const clickRes = await clickApplyButton(resilientBrowser, page, true);
-        const stepAction = await finishExternalApplyStep(
-          resilientBrowser,
-          page,
-          jobData,
-          cleanJobId,
-          companyName,
-          applyStatus,
-          clickRes
+      // 5. Handle Apply on site (external) vs Easy Apply under active job lock
+      const lockOutcome = await withJobProcessingLock(
+        {
+          jobId: cleanJobId,
+          portalApplyLink: jobData.portal_link,
+          websiteApplyLink: applyStatus.externalLink,
+        },
+        async (claim): Promise<"break" | "continue"> => {
+          if (applyStatus.isExternalApply) {
+            console.log(`[Instahyre] Detected Apply on site for ${companyName}. Clicking to resolve external link...`);
+            const clickRes = await clickApplyButton(resilientBrowser, page, true);
+            return await finishExternalApplyStep(
+              resilientBrowser,
+              page,
+              jobData,
+              cleanJobId,
+              companyName,
+              applyStatus,
+              clickRes,
+              claim
+            );
+          }
+
+          // Easy Apply flow on Instahyre
+          const clickRes = await clickApplyButton(resilientBrowser, page, false);
+
+          // If clicking the Easy Apply button actually opened an external site / LinkedIn tab, handle as Apply on site
+          if (
+            clickRes.popupRes.openedNewTab ||
+            clickRes.popupRes.keptPages.length > 0 ||
+            Boolean(clickRes.popupRes.finalUrl) ||
+            Boolean(clickRes.navigatedUrl)
+          ) {
+            console.log(`[Instahyre] Apply button for ${companyName} redirected externally. Handling as Apply on site...`);
+            return await finishExternalApplyStep(
+              resilientBrowser,
+              page,
+              jobData,
+              cleanJobId,
+              companyName,
+              applyStatus,
+              clickRes,
+              claim
+            );
+          }
+
+          await delay(WAIT_TIME);
+
+          // Check if banner or already applied message appeared after clicking Easy Apply
+          if (await isModalShowingApplied(page)) {
+            console.log(`[Instahyre] Application confirmed for ${companyName}.`);
+            await saveInstahyreAppliedJob(jobData);
+            incrementJobsAutoApplied();
+            incrementJobsScraped();
+            await dismissModalAndMoveAhead(page);
+            return "continue";
+          }
+
+          if (await hasAlreadyNotInterestedBanner(page)) {
+            if (companyName && lastStuckCompany === companyName) {
+              await dismissModalAndMoveAhead(page);
+              return "break";
+            }
+            lastStuckCompany = companyName;
+            await saveInstahyreAppliedJob(jobData);
+            await handleAlreadyNotInterested(resilientBrowser, page, companyName);
+            return "continue";
+          }
+
+          // Dismiss any popup that appeared after applying (e.g. follow us / premium)
+          await handleInterferingModals(page);
+          await delay(500);
+
+          const modalOpenNow = await isAnyModalOpen(page);
+          const currentNameNow = modalOpenNow
+            ? await page.evaluate(() => document.querySelector("h2.company-name")?.textContent?.trim() || null)
+            : null;
+          const postClickStatus = modalOpenNow && currentNameNow === companyName
+            ? await checkInstahyreApplyStatus(page)
+            : null;
+          const isSuccess =
+            !modalOpenNow ||
+            currentNameNow !== companyName ||
+            (postClickStatus !== null && !postClickStatus.hasApplyButton);
+
+          if (isSuccess) {
+            await saveInstahyreAppliedJob(jobData);
+            incrementJobsAutoApplied();
+            incrementJobsScraped();
+          } else {
+            if (await isModalShowingApplied(page)) {
+              await saveInstahyreAppliedJob(jobData);
+              incrementJobsAutoApplied();
+              incrementJobsScraped();
+              await dismissModalAndMoveAhead(page);
+              return "continue";
+            }
+            if (clickRes.clicked) {
+              const saved = await saveInstahyreExternalJob(jobData, jobData.portal_link || jobData.link);
+              if (saved) incrementJobsScraped();
+            }
+            // Dismiss modal to avoid getting stuck
+            await dismissModalAndMoveAhead(page);
+          }
+          return "continue";
+        }
+      );
+
+      if (lockOutcome.skipped) {
+        console.log(
+          `[Instahyre] Skipping ${companyName}: already tracked (${lockOutcome.duplicate.status || "duplicate"}, ${lockOutcome.duplicate.matchedBy}: ${lockOutcome.duplicate.matchedValue}, applied=${lockOutcome.duplicate.isApplied}).`
         );
-        if (stepAction === "break") break;
-        continue;
-      }
-
-      // Easy Apply flow on Instahyre
-      const clickRes = await clickApplyButton(resilientBrowser, page, false);
-
-      // If clicking the Easy Apply button actually opened an external site / LinkedIn tab, handle as Apply on site
-      if (
-        clickRes.popupRes.openedNewTab ||
-        clickRes.popupRes.keptPages.length > 0 ||
-        Boolean(clickRes.popupRes.finalUrl) ||
-        Boolean(clickRes.navigatedUrl)
-      ) {
-        console.log(`[Instahyre] Apply button for ${companyName} redirected externally. Handling as Apply on site...`);
-        const stepAction = await finishExternalApplyStep(
-          resilientBrowser,
-          page,
-          jobData,
-          cleanJobId,
-          companyName,
-          applyStatus,
-          clickRes
-        );
-        if (stepAction === "break") break;
-        continue;
-      }
-
-      await delay(WAIT_TIME);
-
-      // Check if banner or already applied message appeared after clicking Easy Apply
-      if (await isModalShowingApplied(page)) {
-        console.log(`[Instahyre] Application confirmed for ${companyName}.`);
-        await saveInstahyreAppliedJob(jobData);
-        incrementJobsAutoApplied();
-        incrementJobsScraped();
         await dismissModalAndMoveAhead(page);
-        continue;
+        break;
       }
-
-      if (await hasAlreadyNotInterestedBanner(page)) {
-        if (companyName && lastStuckCompany === companyName) {
-          await dismissModalAndMoveAhead(page);
-          break;
-        }
-        lastStuckCompany = companyName;
-        await saveInstahyreAppliedJob(jobData);
-        await handleAlreadyNotInterested(resilientBrowser, page, companyName);
-        continue;
-      }
-
-      // Dismiss any popup that appeared after applying (e.g. follow us / premium)
-      await handleInterferingModals(page);
-      await delay(500);
-
-      const modalOpenNow = await isAnyModalOpen(page);
-      const currentNameNow = modalOpenNow
-        ? await page.evaluate(() => document.querySelector("h2.company-name")?.textContent?.trim() || null)
-        : null;
-      const postClickStatus = modalOpenNow && currentNameNow === companyName
-        ? await checkInstahyreApplyStatus(page)
-        : null;
-      const isSuccess =
-        !modalOpenNow ||
-        currentNameNow !== companyName ||
-        (postClickStatus !== null && !postClickStatus.hasApplyButton);
-
-      if (isSuccess) {
-        await saveInstahyreAppliedJob(jobData);
-        incrementJobsAutoApplied();
-        incrementJobsScraped();
-      } else {
-        if (await isModalShowingApplied(page)) {
-          await saveInstahyreAppliedJob(jobData);
-          incrementJobsAutoApplied();
-          incrementJobsScraped();
-          await dismissModalAndMoveAhead(page);
-          continue;
-        }
-        if (clickRes.clicked) {
-          const saved = await saveInstahyreExternalJob(jobData, jobData.portal_link || jobData.link);
-          if (saved) incrementJobsScraped();
-        }
-        // Dismiss modal to avoid getting stuck
-        await dismissModalAndMoveAhead(page);
-      }
+      if (lockOutcome.result === "break") break;
+      continue;
     } catch (error) {
       console.error("[Instahyre] Error in applyJobs loop:", error);
       break;

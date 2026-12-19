@@ -1,7 +1,11 @@
 import { type Page } from "puppeteer-core";
 import { ResilientBrowser } from "../../utils/resilientBrowser.ts";
 import { saveJob, saveEligibleAndAppliedJob } from "../../cloud/db/index.ts";
-import { checkJobDuplicate } from "../../utils/jobDuplicateChecker.ts";
+import {
+  registerProcessingQueue,
+  releaseProcessingQueue,
+  withJobProcessingLock,
+} from "../../utils/jobDuplicateChecker.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
 import { type DataJob, NAUKRI_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
@@ -249,146 +253,163 @@ async function handleApply(browser: ResilientBrowser, page: Page, currentUrl: st
 }
 
 export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
-  for (const jobId of jobIds) {
-    let page: Page | null = null;
-    try {
+  const { queueToken, items: queuedItems } = registerProcessingQueue(
+    jobIds.map(id => {
+      const clean = id ? id.trim().toLowerCase() : "";
+      return {
+        jobId: clean,
+        portalApplyLink: clean ? `${NAUKRI_URL_JOB}${clean}` : null,
+      };
+    })
+  );
+
+  try {
+    for (let i = 0; i < jobIds.length; i++) {
+      const jobId = jobIds[i];
+      const queuedItem = queuedItems[i];
       const cleanJobId = jobId ? jobId.trim().toLowerCase() : "";
-      if (!cleanJobId) continue;
+      if (!cleanJobId || queuedItem?.alreadyTracked) continue;
 
       const applicationLink = `${NAUKRI_URL_JOB}${cleanJobId}`;
-      const preDup = await checkJobDuplicate({
-        jobId: cleanJobId,
-        portalApplyLink: applicationLink,
-      });
-      if (preDup.exists) continue;
 
-      page = await browser.newPage();
+      let page: Page | null = null;
       try {
-        await page.goto(applicationLink, { waitUntil: "domcontentloaded", timeout: 45000 });
-      } catch (navErr: any) {
-        console.warn(`[Naukri] Navigation failed or timed out for job ID ${cleanJobId}:`, navErr.message);
-        continue;
+        await withJobProcessingLock(
+          queuedItem.input,
+          { queueToken, queueItemId: queuedItem.itemId },
+          async (claim) => {
+            page = await browser.newPage();
+            try {
+              await page.goto(applicationLink, { waitUntil: "domcontentloaded", timeout: 45000 });
+            } catch (navErr: any) {
+              console.warn(`[Naukri] Navigation failed or timed out for job ID ${cleanJobId}:`, navErr.message);
+              return;
+            }
+            await waitForNaukriJobReady(page);
+            await delay(WAIT_TIME);
+
+            const isAlreadyApplied = await page.evaluate(() => {
+              const companyBtn = document.querySelector('#company-site-button');
+              if (companyBtn) return false;
+
+              const btn = document.querySelector('.apply-button, #apply-button');
+              if (btn) {
+                const text = btn.textContent?.trim().toLowerCase() || '';
+                if (text === 'already applied' || text === 'applied') return true;
+              }
+              return !!document.querySelector('.already-applied') || !!document.querySelector('.applied-job-content');
+            });
+
+            if (isAlreadyApplied) {
+              console.log(`[Naukri] Job ${cleanJobId} is already applied. Skipping.`);
+              return;
+            }
+
+            let data = await extractData(page, jobId);
+            if (!data.companyName || !data.about) {
+              await waitForNaukriJobReady(page);
+              await delay(WAIT_TIME);
+              data = await extractData(page, jobId);
+            }
+
+            const { role, companyName, salary, experience, location, skills, about } = data;
+
+            if (!companyName || !about) {
+              console.warn(`[Naukri] Skipping job ${cleanJobId}: missing required fields (companyName=${Boolean(companyName)}, aboutLen=${about.length}, role=${Boolean(role)}).`);
+              await delay(WAIT_TIME);
+              return;
+            }
+
+            if (isBlacklistedCompany(companyName)) {
+              console.log(`[Naukri] Skipping blacklisted company "${companyName}" for job ${cleanJobId}.`);
+              await delay(WAIT_TIME);
+              return;
+            }
+
+            const fullDescription = [
+              experience ? `Experience: ${experience}` : "",
+              location ? `Location: ${location}` : "",
+              salary ? `Salary: ${salary}` : "",
+              skills ? `Skills: ${skills}` : "",
+              about ? `About:\n${about}` : ""
+            ].filter(Boolean).join("\n\n");
+
+            const preWebsiteLink = await page.evaluate(() => {
+              const btn = document.querySelector('#company-site-button, a.company-site-button, button.company-site-button');
+              if (!btn) return null;
+              const href = btn.getAttribute('href') || (btn as any).dataset?.href || (btn as any).dataset?.url;
+              if (!href) return null;
+              try {
+                const u = new URL(href, window.location.origin);
+                return u.searchParams.get('url') || u.searchParams.get('target') || u.searchParams.get('redirect') || href;
+              } catch {
+                return href;
+              }
+            });
+
+            const pageDup = await claim.checkAndRegister({
+              jobId: cleanJobId,
+              portalApplyLink: applicationLink,
+              websiteApplyLink: preWebsiteLink,
+              extraLinks: [page.url()],
+            });
+            if (pageDup.exists) {
+              console.log(`[Naukri] Skipping job ${cleanJobId}: already tracked (${pageDup.status || "duplicate"}, ${pageDup.matchedBy}: ${pageDup.matchedValue}, applied=${pageDup.isApplied}).`);
+              return;
+            }
+
+            const { applied, applyLink } = await handleApply(browser, page, applicationLink);
+            const resolvedWebsiteLink =
+              applyLink && applyLink !== 'about:blank' && applyLink !== applicationLink ? applyLink : preWebsiteLink;
+
+            if (!applied) {
+              const postDup = await claim.checkAndRegister({
+                jobId: cleanJobId,
+                portalApplyLink: applicationLink,
+                websiteApplyLink: resolvedWebsiteLink,
+                extraLinks: [page.url()],
+              });
+              if (postDup.exists) {
+                console.log(`[Naukri] Skipping job ${cleanJobId} after resolving apply link: already tracked (${postDup.status || "duplicate"}, ${postDup.matchedBy}: ${postDup.matchedValue}, applied=${postDup.isApplied}).`);
+                return;
+              }
+            }
+
+            const jobData: DataJob = {
+              id: null,
+              sourceName: "Naukri",
+              sourceJobId: jobId,
+              companyName,
+              jobId: null,
+              description: fullDescription,
+              link: resolvedWebsiteLink || applicationLink,
+              portal_link: applicationLink,
+              role
+            };
+
+            if (applied) {
+              await saveEligibleAndAppliedJob(jobData);
+              incrementJobsAutoApplied();
+              incrementJobsScraped();
+            } else {
+              const id = await saveJob(jobData);
+              if (id) {
+                await addToProcessStream({ id });
+                incrementJobsScraped();
+              }
+            }
+
+            await delay(WAIT_TIME);
+          }
+        );
+      } catch (err) {
+        console.error(`[Naukri] Error processing job ${jobId}:`, err);
+      } finally {
+        await closeChildTabs(browser, page);
+        await safeClosePage(page);
       }
-      await waitForNaukriJobReady(page);
-      await delay(WAIT_TIME);
-
-      const isAlreadyApplied = await page.evaluate(() => {
-        const companyBtn = document.querySelector('#company-site-button');
-        if (companyBtn) return false;
-
-        const btn = document.querySelector('.apply-button, #apply-button');
-        if (btn) {
-          const text = btn.textContent?.trim().toLowerCase() || '';
-          if (text === 'already applied' || text === 'applied') return true;
-        }
-        return !!document.querySelector('.already-applied') || !!document.querySelector('.applied-job-content');
-      });
-
-      if (isAlreadyApplied) {
-        console.log(`[Naukri] Job ${cleanJobId} is already applied. Skipping.`);
-        continue;
-      }
-
-      let data = await extractData(page, jobId);
-      if (!data.companyName || !data.about) {
-        await waitForNaukriJobReady(page);
-        await delay(WAIT_TIME);
-        data = await extractData(page, jobId);
-      }
-
-      const { role, companyName, salary, experience, location, skills, about } = data;
-
-      if (!companyName || !about) {
-        console.warn(`[Naukri] Skipping job ${cleanJobId}: missing required fields (companyName=${Boolean(companyName)}, aboutLen=${about.length}, role=${Boolean(role)}).`);
-        await delay(WAIT_TIME);
-        continue;
-      }
-
-      if (isBlacklistedCompany(companyName)) {
-        console.log(`[Naukri] Skipping blacklisted company "${companyName}" for job ${cleanJobId}.`);
-        await delay(WAIT_TIME);
-        continue;
-      }
-
-      const fullDescription = [
-        experience ? `Experience: ${experience}` : "",
-        location ? `Location: ${location}` : "",
-        salary ? `Salary: ${salary}` : "",
-        skills ? `Skills: ${skills}` : "",
-        about ? `About:\n${about}` : ""
-      ].filter(Boolean).join("\n\n");
-
-      const preWebsiteLink = await page.evaluate(() => {
-        const btn = document.querySelector('#company-site-button, a.company-site-button, button.company-site-button');
-        if (!btn) return null;
-        const href = btn.getAttribute('href') || (btn as any).dataset?.href || (btn as any).dataset?.url;
-        if (!href) return null;
-        try {
-          const u = new URL(href, window.location.origin);
-          return u.searchParams.get('url') || u.searchParams.get('target') || u.searchParams.get('redirect') || href;
-        } catch {
-          return href;
-        }
-      });
-
-      const pageDup = await checkJobDuplicate({
-        jobId: cleanJobId,
-        portalApplyLink: applicationLink,
-        websiteApplyLink: preWebsiteLink,
-        extraLinks: [page.url()],
-      });
-      if (pageDup.exists) {
-        console.log(`[Naukri] Skipping job ${cleanJobId}: already in DB (${pageDup.matchedBy}: ${pageDup.matchedValue}, applied=${pageDup.isApplied}).`);
-        continue;
-      }
-
-      const { applied, applyLink } = await handleApply(browser, page, applicationLink);
-      const resolvedWebsiteLink =
-        applyLink && applyLink !== 'about:blank' && applyLink !== applicationLink ? applyLink : preWebsiteLink;
-
-      if (!applied) {
-        const postDup = await checkJobDuplicate({
-          jobId: cleanJobId,
-          portalApplyLink: applicationLink,
-          websiteApplyLink: resolvedWebsiteLink,
-          extraLinks: [page.url()],
-        });
-        if (postDup.exists) {
-          console.log(`[Naukri] Skipping job ${cleanJobId} after resolving apply link: already in DB (${postDup.matchedBy}: ${postDup.matchedValue}, applied=${postDup.isApplied}).`);
-          continue;
-        }
-      }
-
-      const jobData: DataJob = {
-        id: null,
-        sourceName: "Naukri",
-        sourceJobId: jobId,
-        companyName,
-        jobId: null,
-        description: fullDescription,
-        link: resolvedWebsiteLink || applicationLink,
-        portal_link: applicationLink,
-        role
-      };
-
-      if (applied) {
-        await saveEligibleAndAppliedJob(jobData);
-        incrementJobsAutoApplied();
-        incrementJobsScraped();
-      } else {
-        const id = await saveJob(jobData);
-        if (id) {
-          await addToProcessStream({ id });
-          incrementJobsScraped();
-        }
-      }
-
-      await delay(WAIT_TIME);
-    } catch (err) {
-      console.error(`[Naukri] Error processing job ${jobId}:`, err);
-    } finally {
-      await closeChildTabs(browser, page);
-      await safeClosePage(page);
     }
+  } finally {
+    releaseProcessingQueue(queueToken);
   }
 }
