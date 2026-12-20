@@ -388,7 +388,10 @@ export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
             };
 
             if (applied) {
-              await saveEligibleAndAppliedJob(jobData);
+              const id = await saveEligibleAndAppliedJob(jobData);
+              if (id) {
+                await addToProcessStream({ id });
+              }
               incrementJobsAutoApplied();
               incrementJobsScraped();
             } else {

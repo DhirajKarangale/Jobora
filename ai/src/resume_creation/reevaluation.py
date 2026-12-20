@@ -50,7 +50,7 @@ def build_baseline_candidate(
     baseline_pdf = compile_latex_to_pdf(
         baseline_latex,
         llm_tighten_fn=tighten_resume_latex_with_llm,
-        allow_layout_override=False,
+        allow_layout_override=True,
         reference_latex=baseline_latex,
         verify_rules=True,
         llm_repair_fn=_repair_fn,
@@ -168,7 +168,7 @@ def optimize_and_reevaluate(
         opt_pdf = compile_latex_to_pdf(
             opt_latex,
             llm_tighten_fn=tighten_resume_latex_with_llm,
-            allow_layout_override=False,
+            allow_layout_override=True,
             reference_latex=baseline_latex,
             verify_rules=True,
             llm_repair_fn=_repair_fn,

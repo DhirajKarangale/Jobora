@@ -132,7 +132,11 @@ export async function saveInstahyreAppliedJob(jobData: DataJob): Promise<string>
     ...jobData,
     link: jobData.link || jobData.portal_link || "",
   };
-  return await saveEligibleAndAppliedJob(payload);
+  const id = await saveEligibleAndAppliedJob(payload);
+  if (id) {
+    await addToProcessStream({ id });
+  }
+  return id;
 }
 
 export async function saveInstahyreExternalJob(

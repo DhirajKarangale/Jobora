@@ -291,7 +291,10 @@ export default async function cutshort(resilientBrowser: ResilientBrowser): Prom
           await dismissInterferingModals(page);
 
           if (applyStatus === 'applied') {
-            await saveEligibleAndAppliedJob(dataToSave);
+            const id = await saveEligibleAndAppliedJob(dataToSave);
+            if (id) {
+              await addToProcessStream({ id });
+            }
             incrementJobsAutoApplied();
             incrementJobsScraped();
           } else {

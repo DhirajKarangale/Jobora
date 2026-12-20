@@ -1,4 +1,5 @@
 import logging
+import os
 from typing import Any, Dict, Optional
 
 from graphs.constants import VALID_RESUMES
@@ -99,6 +100,7 @@ def _finalize_candidate_result(
         company=job_info["company"],
         role=job_info["role"],
         output_dir=output_dir,
+        job_id=job_id or None,
     )
 
     if persist_path and conn is not None and job_id:
@@ -132,12 +134,15 @@ def run_resume_creation_pipeline(
     max_attempts: int = MAX_OPTIMIZATION_ATTEMPTS,
     conn=None,
     persist_path: bool = False,
+    require_direct_link: Optional[bool] = None,
+    reuse_existing: Optional[bool] = None,
+    force_optimize: bool = False,
 ) -> ResumeCreationResult:
     """
     Execute the optimized Resume Creation workflow for a shortlisted job:
-    1. Resume Score Check: evaluate selected base resume; if >= threshold (>=97% & VERY_HIGH), use it directly.
-    2. Old Resume Check: scan existing generated PDFs (>=95% reuse directly; 90-95% LLM verify; <=90% reject).
-    3. New Resume Creation: if no existing resume qualifies, optimize -> compile 1-page PDF -> re-evaluate -> save.
+    1. Resume Score Check: evaluate selected base resume; if >= threshold (>=97% & VERY_HIGH) and not force_optimize, save dedicated copy.
+    2. Old Resume Check (only when reuse_existing=True): scan existing generated PDFs.
+    3. New Resume Creation: optimize -> compile 1-page PDF -> re-evaluate -> save per-job PDF.
     """
     if profile_name not in VALID_RESUMES:
         raise ValueError(
@@ -148,23 +153,34 @@ def run_resume_creation_pipeline(
     role = str(job.get("role") or (structured_data or {}).get("role") or "role").strip()
     job_id = str(job.get("id") or "")
 
-    # Pre-check: skip ALL resume operations unless job has a direct company apply link.
-    is_direct_link, link_reason = check_direct_company_apply_link(job)
-    if not is_direct_link:
-        logger.info(
-            "[ResumeCreation] Skipping job %s (%s - %s): %s",
-            job_id,
-            company,
-            role,
-            link_reason,
-        )
-        return ResumeCreationResult(
-            success=False,
-            profile_name=profile_name,
-            resume_path=None,
-            skipped=True,
-            error=link_reason,
-        )
+    enforce_direct = (
+        require_direct_link
+        if require_direct_link is not None
+        else os.getenv("REQUIRE_DIRECT_APPLY_LINK", "false").strip().lower() in ("1", "true", "yes", "on")
+    )
+    if enforce_direct:
+        is_direct_link, link_reason = check_direct_company_apply_link(job)
+        if not is_direct_link:
+            logger.info(
+                "[ResumeCreation] Skipping job %s (%s - %s): %s",
+                job_id,
+                company,
+                role,
+                link_reason,
+            )
+            return ResumeCreationResult(
+                success=False,
+                profile_name=profile_name,
+                resume_path=None,
+                skipped=True,
+                error=link_reason,
+            )
+
+    allow_reuse = (
+        reuse_existing
+        if reuse_existing is not None
+        else os.getenv("REUSE_EXISTING_RESUMES", "false").strip().lower() in ("1", "true", "yes", "on")
+    )
 
     try:
         # Step 1: Resume Score Check on the selected base resume
@@ -176,7 +192,7 @@ def run_resume_creation_pipeline(
         )
 
         precompiled_baseline: Optional[ResumeCandidate] = None
-        if baseline_eval.meets_target():
+        if not force_optimize and baseline_eval.meets_target():
             logger.info(
                 "[ResumeCreation] Selected '%s' resume meets threshold (>=%.0f%% & VERY_HIGH, score=%.1f%%) for job %s; using directly.",
                 profile_name,
@@ -206,37 +222,38 @@ def run_resume_creation_pipeline(
                     baseline_evaluation=baseline_eval,
                 )
 
-        # Step 2: Old Resume Check Module (find and reuse previously generated resumes)
-        old_resume_result = find_matching_existing_resume(
-            job_info=job_info,
-            profile_name=profile_name,
-            resumes_dir=output_dir,
-        )
-        if old_resume_result.found and old_resume_result.selected_resume_path and old_resume_result.evaluation:
-            eval_obj = old_resume_result.evaluation
-            reused_path = old_resume_result.selected_resume_path
-            if persist_path and conn is not None and job_id:
-                persist_resume_metadata(
-                    conn,
-                    job_id,
-                    resume_path=reused_path,
-                    matched_role=eval_obj.matched_role,
-                    resume_match_score=eval_obj.matching_score,
-                    shortlisting_chances=eval_obj.shortlisting_chances,
-                    selection_probability=eval_obj.selection_probability,
-                )
-            diag_kwargs = _evaluation_result_kwargs(eval_obj, baseline_eval=baseline_eval)
-            return ResumeCreationResult(
-                success=True,
+        # Step 2: Old Resume Check Module (opt-in when reuse_existing=True)
+        if allow_reuse:
+            old_resume_result = find_matching_existing_resume(
+                job_info=job_info,
                 profile_name=profile_name,
-                resume_path=reused_path,
-                best_attempt=0,
-                optimization_attempts=0,
-                page_count=1,
-                reused_existing=True,
-                reuse_mode=old_resume_result.selection_mode,
-                **diag_kwargs,
+                resumes_dir=output_dir,
             )
+            if old_resume_result.found and old_resume_result.selected_resume_path and old_resume_result.evaluation:
+                eval_obj = old_resume_result.evaluation
+                reused_path = old_resume_result.selected_resume_path
+                if persist_path and conn is not None and job_id:
+                    persist_resume_metadata(
+                        conn,
+                        job_id,
+                        resume_path=reused_path,
+                        matched_role=eval_obj.matched_role,
+                        resume_match_score=eval_obj.matching_score,
+                        shortlisting_chances=eval_obj.shortlisting_chances,
+                        selection_probability=eval_obj.selection_probability,
+                    )
+                diag_kwargs = _evaluation_result_kwargs(eval_obj, baseline_eval=baseline_eval)
+                return ResumeCreationResult(
+                    success=True,
+                    profile_name=profile_name,
+                    resume_path=reused_path,
+                    best_attempt=0,
+                    optimization_attempts=0,
+                    page_count=1,
+                    reused_existing=True,
+                    reuse_mode=old_resume_result.selection_mode,
+                    **diag_kwargs,
+                )
 
         # Step 3: New Resume Creation (Optimize -> Compile 1-page PDF -> Re-evaluate)
         best_candidate, attempts_run = optimize_and_reevaluate(

@@ -39,6 +39,44 @@ def sanitize_data(obj: Any) -> Any:
     return obj
 
 
+def _escape_unescaped_inner_quotes(json_str: str) -> str:
+    """Repair unescaped ASCII quotes inside JSON string literals via structural lookahead."""
+    out = []
+    n = len(json_str)
+    i = 0
+    in_string = False
+    while i < n:
+        ch = json_str[i]
+        if ch == "\\" and i + 1 < n and in_string:
+            out.append(ch)
+            out.append(json_str[i + 1])
+            i += 2
+            continue
+        if ch == '"':
+            if not in_string:
+                in_string = True
+                out.append(ch)
+            else:
+                j = i + 1
+                while j < n and json_str[j] in " \t\r\n":
+                    j += 1
+                next_ch = json_str[j] if j < n else ""
+                if next_ch in ("", ",", "}", "]", ":"):
+                    in_string = False
+                    out.append(ch)
+                else:
+                    out.append("'")
+            i += 1
+            continue
+        if in_string and ch in ("\n", "\r"):
+            out.append(" ")
+            i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def fix_invalid_json_syntax(json_str: str) -> str:
     json_str = re.sub(r",\s*([\}\]])", r"\1", json_str)
     json_str = re.sub(r"(?<=[{,])\s*'([^'\"]+)'\s*:", r'"\1":', json_str)
@@ -80,13 +118,14 @@ def extract_json(raw_text: Any) -> Dict[str, Any]:
     except json.JSONDecodeError:
         pass
 
-    # Fallback: try syntax repair (trailing commas, single-quoted keys, missing newline commas)
+    # Fallback: try syntax repair (trailing commas, single-quoted keys, missing newline commas, inner quotes)
     fixed_json_string = fix_invalid_json_syntax(json_string)
-    try:
-        parsed_dict = json.loads(fixed_json_string)
-        return sanitize_data(parsed_dict)
-    except json.JSONDecodeError:
-        pass
+    for candidate in (fixed_json_string, fix_invalid_json_syntax(_escape_unescaped_inner_quotes(json_string))):
+        try:
+            parsed_dict = json.loads(candidate)
+            return sanitize_data(parsed_dict)
+        except json.JSONDecodeError:
+            pass
 
     # Last fallback: clean HTML entities before retrying syntax repair
     cleaned = clean_text(raw_text)
@@ -94,10 +133,13 @@ def extract_json(raw_text: Any) -> Dict[str, Any]:
     c_start = cleaned.find("{")
     c_end = cleaned.rfind("}")
     if c_start != -1 and c_end > c_start:
-        try:
-            parsed_dict = json.loads(fix_invalid_json_syntax(cleaned[c_start : c_end + 1]))
-            return sanitize_data(parsed_dict)
-        except json.JSONDecodeError as e:
-            raise ValueError(f"Failed to decode JSON after syntax repair: {e}")
+        sub = cleaned[c_start : c_end + 1]
+        for candidate in (fix_invalid_json_syntax(sub), fix_invalid_json_syntax(_escape_unescaped_inner_quotes(sub))):
+            try:
+                parsed_dict = json.loads(candidate)
+                return sanitize_data(parsed_dict)
+            except json.JSONDecodeError as e:
+                last_err = e
+        raise ValueError(f"Failed to decode JSON after syntax repair: {last_err}")
 
     raise ValueError("No JSON object found in model output: " + cleaned[:100])

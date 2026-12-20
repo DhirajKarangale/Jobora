@@ -6,99 +6,81 @@ from resume_creation.projects_catalog import build_project_catalog_prompt_payloa
 from resume_creation.rules_validator import load_resume_creation_rules
 
 
-def _build_full_job_payload(job_info: Dict[str, Any], *, include_eligibility_hints: bool = True) -> Dict[str, Any]:
-    """Build the complete, untrimmed job details payload sent to LLMs.
+def _compact_jd_text(text: str, max_chars: int = 4200) -> str:
+    clean = str(text or "").strip()
+    if len(clean) <= max_chars:
+        return clean
+    head = int(max_chars * 0.62)
+    tail = max_chars - head - 40
+    return f"{clean[:head]}\n...[truncated]...\n{clean[-tail:]}"
 
-    For strict matching/scoring, pass include_eligibility_hints=False so prior
-    eligibility labels (fit_resume/match_tier/eligibility_reason) do not bias
-    the recruiter evaluation and duplicate raw/cleaned descriptions are omitted.
-    """
+
+def _build_full_job_payload(job_info: Dict[str, Any], *, include_eligibility_hints: bool = True) -> Dict[str, Any]:
+    """Build a complete yet token-efficient job details payload sent to LLMs without duplicate copies."""
     structured = dict(job_info.get("structured_data") or {})
     description_text = str(job_info.get("description_text") or "").strip()
     cleaned_description = str(job_info.get("cleaned_description") or "").strip()
     raw_description = str(job_info.get("raw_description") or "").strip()
 
-    if not include_eligibility_hints:
-        # Remove upstream routing/eligibility verdicts that could anchor the scorer upward.
-        for biased_key in (
-            "fit_resume",
-            "secondary_resume",
-            "match_tier",
-            "role_category",
-            "role_priority",
-            "eligibility_reason",
-            "resume_profile",
-            "matched_role",
-            "resume_match_score",
-            "shortlisting_chances",
-            "resume_optimization_attempts",
-            "resume_best_attempt",
-            "resume_page_count",
-            "resume_match_summary",
-        ):
-            structured.pop(biased_key, None)
+    for biased_key in (
+        "fit_resume",
+        "secondary_resume",
+        "match_tier",
+        "role_category",
+        "role_priority",
+        "eligibility_reason",
+        "resume_profile",
+        "matched_role",
+        "resume_match_score",
+        "selection_probability",
+        "shortlisting_chances",
+        "resume_optimization_attempts",
+        "resume_best_attempt",
+        "resume_page_count",
+        "resume_match_summary",
+        "baseline_match_score",
+        "baseline_selection_probability",
+        "dimension_scores",
+        "experience_fit",
+        "matched_keywords",
+        "partial_matches",
+        "missing_keywords",
+        "missing_mandatory",
+        "critical_blockers",
+        "applied_caps",
+        "gap_analysis",
+        "rejection_reasons",
+        "resume_improvements",
+    ):
+        structured.pop(biased_key, None)
 
-        # Build a single complete job description without duplicating identical JSON/text copies.
-        full_jd = description_text or cleaned_description
-        if not full_jd and raw_description and not (raw_description.startswith("{") and raw_description.endswith("}")):
-            full_jd = raw_description
+    full_jd = description_text or cleaned_description
+    if not full_jd and raw_description and not (raw_description.startswith("{") and raw_description.endswith("}")):
+        full_jd = raw_description
 
-        payload: Dict[str, Any] = {
-            "role": job_info.get("role", ""),
-            "company": job_info.get("company", ""),
-            "domain": job_info.get("domain", ""),
-            "experience": job_info.get("experience", ""),
-            "required_min_exp_years": job_info.get("required_min_exp_years"),
-            "required_max_exp_years": job_info.get("required_max_exp_years"),
-            "education": job_info.get("education", ""),
-            "location": job_info.get("location", ""),
-            "employment_type": job_info.get("employment_type", ""),
-            "required_core_skills": job_info.get("required_core_skills", []),
-            "preferred_skills": job_info.get("preferred_skills", []),
-            "secondary_skills": job_info.get("secondary_skills", []),
-            "responsibilities": job_info.get("responsibilities", []),
-            "extra": job_info.get("extra", []),
-            "job_description": full_jd,
-        }
-        # Preserve any additional unstructured keys from structured_data not already lifted above.
-        known_keys = set(payload.keys()) | {"core_skills", "role", "company", "salary"}
-        extra_structured = {k: v for k, v in structured.items() if k not in known_keys and v not in (None, "", [], {})}
-        if extra_structured:
-            payload["additional_job_fields"] = extra_structured
-        return payload
-
-    payload = {
-        "id": job_info.get("id", ""),
+    payload: Dict[str, Any] = {
         "role": job_info.get("role", ""),
         "company": job_info.get("company", ""),
-        "source": job_info.get("source", ""),
         "domain": job_info.get("domain", ""),
         "experience": job_info.get("experience", ""),
         "required_min_exp_years": job_info.get("required_min_exp_years"),
         "required_max_exp_years": job_info.get("required_max_exp_years"),
         "education": job_info.get("education", ""),
-        "salary": job_info.get("salary", ""),
         "location": job_info.get("location", ""),
         "employment_type": job_info.get("employment_type", ""),
-        "apply_link": job_info.get("apply_link", ""),
-        "portal_link": job_info.get("portal_link", ""),
-        "added_date": job_info.get("added_date", ""),
-        "fit_resume": job_info.get("fit_resume", ""),
-        "secondary_resume": job_info.get("secondary_resume", ""),
-        "match_tier": job_info.get("match_tier", ""),
-        "eligibility_reason": job_info.get("eligibility_reason", ""),
         "required_core_skills": job_info.get("required_core_skills", []),
         "preferred_skills": job_info.get("preferred_skills", []),
         "secondary_skills": job_info.get("secondary_skills", []),
         "responsibilities": job_info.get("responsibilities", []),
         "extra": job_info.get("extra", []),
-        "structured_data": structured,
-        "job_description": description_text,
     }
-    if cleaned_description and cleaned_description != description_text:
-        payload["cleaned_description"] = cleaned_description
-    if raw_description and raw_description != description_text and raw_description != cleaned_description:
-        payload["raw_description"] = raw_description
+    if full_jd:
+        payload["job_description"] = _compact_jd_text(full_jd, max_chars=2600)
+
+    known_keys = set(payload.keys()) | {"core_skills", "role", "company", "salary", "resume_reused", "resume_reuse_mode"}
+    extra_structured = {k: v for k, v in structured.items() if k not in known_keys and v not in (None, "", [], {})}
+    if extra_structured and include_eligibility_hints:
+        payload["additional_job_fields"] = extra_structured
 
     return payload
 
@@ -135,37 +117,35 @@ def get_resume_matching_prompt(
 Your job is to objectively evaluate how well the candidate's ACTUAL resume text matches the COMPLETE job description below.
 You must be skeptical, rigorous, and realistic — do NOT inflate scores, do NOT give benefit of the doubt, and do NOT assume any skill, tool, degree, certification, domain, or year of experience that is NOT explicitly supported by the resume text.
 
-STRICT EVIDENCE RULES:
-1. Read EVERY requirement in the complete job description (not just the skill lists). Also catch mandatory requirements embedded inside prose/responsibilities.
-2. Incomplete JD Handling: If the job description lacks explicit technical skills, responsibilities, or experience requirements (incomplete/vague JD), score conservatively (overall_recruiter_score <= 50, selection_probability <= 30, shortlisting_chances = "LOW") and state the missing JD information clearly in gaps/rejection_reasons.
+STRICT EVIDENCE & CALIBRATION RULES:
+1. Read EVERY requirement in the job description (not just the skill lists). Ignore generic soft/HR boilerplate (e.g., "communication", "leadership", "attention to consistency", "interest in X domain") when evaluating technical skill coverage.
+2. Incomplete JD Handling: If the job description lacks explicit technical skills AND responsibilities AND experience details (genuinely empty/vague JD), score conservatively (overall_recruiter_score <= 55, selection_probability <= 35, shortlisting_chances = "LOW").
 3. Distinguish clearly between:
-   - EXACT: Requirement explicitly present AND backed by concrete work experience or project evidence (lower credit ~60% if mentioned only in the SKILLS list with zero bullet evidence).
-   - PARTIAL: Adjacent/related technology or partial coverage only (e.g. React is NOT Next.js; FAISS/Qdrant is NOT Pinecone; Jenkins is NOT GitHub Actions; Jest is NOT JUnit; Spring Boot is NOT Hibernate; NoSQL/Cassandra is NOT MongoDB; basic SQL is NOT database administration). Do NOT mark adjacent tools as EXACT.
-   - MISSING: Not explicitly supported anywhere in the resume.
-3. Years of experience MUST be computed strictly from the WORK EXPERIENCE dates shown on the resume as of {keyword_telemetry.get("reference_date", "today")}. Do NOT count college years, hackathons, or personal project years as professional work experience.
-4. A few matching buzzwords do NOT justify a high score. Missing mandatory skills, missing core frameworks/languages, wrong role/domain, or significant years-of-experience shortfalls MUST be penalized accurately in their OWN dimension and listed in critical_blockers and rejection_reasons when genuinely blocking.
-5. Score EACH dimension INDEPENDENTLY and proportionally to its own evidence — do NOT double-penalize or cascade one dimension's gap into unrelated dimensions (e.g., a 5-year YOE gap reduces experience_years, NOT mandatory_skills or preferred_qualifications; missing preferred tools reduces preferred_qualifications, NOT mandatory_skills).
-6. Explicitly separate `overall_recruiter_score` (how well the resume satisfies written JD requirements) from `selection_probability` (realistic probability 0-100 of being shortlisted after ATS cutoffs, YOE filters, missing core stack/degree blockers, specialized industry domain fit, and applicant seniority competition). For example, a 78% stack match on a 5+ YOE FinTech role may still have only ~35-45% selection_probability.
-7. Set "preferred_applicable" to false ONLY if the job description has zero preferred/nice-to-have/bonus/secondary requirements.
+   - EXACT: Requirement explicitly present OR directly demonstrated through synonymous/equivalent engineering work in EXPERIENCE or PROJECTS (e.g., FastAPI/Spring Boot/Node.js + REST APIs = "Backend development"; LLMs/Prompt Engineering/RAG/LangGraph = "LLM fundamentals" / "Reasoning techniques"; Docker/K8s/Cloud Run/AWS = "Cloud-native deployment"; LangSmith/Langfuse/Evals = "LLMOps"). Skills listed ONLY in SKILLS without bullet proof receive ~75% credit rather than 100%.
+   - PARTIAL: Adjacent/transferable technology only (e.g., React vs Next.js; Qdrant/FAISS vs Pinecone; Jenkins vs GitHub Actions; Jest vs JUnit).
+   - MISSING: Neither directly supported nor equivalently demonstrated anywhere in the resume.
+4. Years of experience MUST be computed from the WORK EXPERIENCE dates shown on the resume as of {keyword_telemetry.get("reference_date", "today")}. Do NOT count college years as work experience.
+5. Score EACH dimension INDEPENDENTLY and FAIRLY based on its own evidence — do NOT cascade a YOE or domain gap into unrelated dimensions.
+6. Set "preferred_applicable" to false if the job description has zero concrete technical preferred/nice-to-have/bonus requirements (or only soft-skill/non-technical preferences).
 
 SCORING DIMENSIONS (each an integer 0-100; Python computes the final weighted score):
-- mandatory_skills (35%): Proportional strictly to mandatory_requirements coverage (EXACT with work/project evidence ≈ 100%, EXACT skills-list-only ≈ 60%, PARTIAL/adjacent ≈ 45%, MISSING = 0%). Example: 7 of 10 EXACT and 3 MISSING ≈ 70; 0 of 7 EXACT ≈ 0-5.
-- experience_years (15%): Strictly relevant professional work experience duration & seniority vs job requirement (using resume dates only). Anchors: ratio >= 1.0 = 80-100 (adjust for relevance); ratio 0.75-0.99 = 64-82; ratio 0.50-0.74 = 42-64; ratio 0.35-0.49 = 25-42; ratio < 0.35 = 5-25.
-- responsibilities_alignment (15%): Overlap between actual duties/ownership in WORK EXPERIENCE bullets and the job's core responsibilities + target role/headline alignment. Score proportionally (e.g. matches 2 of 3 core duties ≈ 60-70, NOT 15).
-- projects_practical_depth (10%): Relevance and hands-on depth of projects and technical achievements toward the target stack (architecture, scale, testing, measurable outcomes). Score independently of YOE gaps.
-- domain_knowledge (10%): Explicit industry/product/technical domain overlap (e.g. fintech, healthcare, e-commerce, privacy/compliance, enterprise analytics, document AI, real-time comms). Generic software dev does NOT score high for a specialized domain (score 20-40 if adjacent, 0-15 if unrelated).
-- preferred_qualifications (10%): Proportional strictly to preferred/nice-to-have/secondary coverage (e.g. 2 of 3 EXACT ≈ 65-70; 0 of 4 ≈ 0-15).
-- required_qualifications (5%): Education/degree level, mandatory certifications, and non-skill mandatory qualifiers. If no special degree/cert is required and the candidate holds a relevant CS/engineering degree, score 85-95. If a required degree/cert is missing, score 0-40.
+- mandatory_skills (35%): Proportional strictly to mandatory technical requirements coverage (EXACT with work/project proof = 100%, EXACT skills-list-only = 75%, PARTIAL/adjacent = 50%, MISSING = 0%). If all mandatory technical skills are evidenced in experience/projects, score 98-100.
+- experience_years (15%): Relevant professional work experience vs job requirement (using resume dates). Anchors: ratio >= 1.0 = 92-100; ratio 0.75-0.99 = 74-90; ratio 0.55-0.74 = 52-74; ratio < 0.55 = 15-50.
+- responsibilities_alignment (15%): Overlap between duties/ownership in WORK EXPERIENCE + PROJECTS and the job's core responsibilities + target role headline alignment. Score 95-100 when core engineering duties are clearly demonstrated.
+- projects_practical_depth (10%): Hands-on production/project depth, architecture, scale, testing, and measurable outcomes aligned to the JD (92-100 when strong & directly aligned).
+- domain_knowledge (10%): Explicit industry/technical domain overlap (e.g., GenAI/Agents, Document AI, FinTech, Privacy/Compliance, Full-Stack SaaS, Enterprise Microservices). Score 90-100 when aligned; 45-75 for general software transferability into a specialized vertical; 10-40 if completely unrelated.
+- preferred_qualifications (10%): Proportional to concrete technical preferred/secondary coverage (95-100 when all concrete technical preferred items are covered).
+- required_qualifications (5%): Education/degree level and mandatory certifications. If candidate holds a relevant B.E. in Computer Engineering and meets degree requirements (or only Bachelor's is required / Master's is only preferred), score 96-100. Score 0-40 only if a strictly mandatory degree/cert is missing.
 
 CRITICAL BLOCKERS & REJECTION REASONS:
-- critical_blockers: Genuine hiring blockers (missing mandatory primary stack, severe YOE shortfall, wrong domain/role family, missing mandatory degree/cert). Empty [] if none.
-- rejection_reasons: Concrete, prioritized reasons why an ATS or recruiter would reject or downgrade this application. Empty [] only if virtually zero risks exist.
+- critical_blockers: ONLY genuine dealbreakers (completely wrong primary stack with 0-30% overlap, severe YOE deficit < 55% of required minimum, or strictly mandatory missing degree/cert). Do NOT put minor gaps, borderline experience (e.g. 2.5y vs 3y), or missing preferred items in critical_blockers. Empty [] if none.
+- rejection_reasons: Concrete, prioritized risks (empty [] if minimal/no risks).
 
-SHORTLISTING CHANCES GUIDE (driven by BOTH match score & selection_probability):
-- VERY_HIGH: >=97% match (or >95% with zero friction) AND >=85% selection probability AND zero missing mandatory requirements AND zero critical blockers.
+SHORTLISTING CHANCES GUIDE:
+- VERY_HIGH: >=95% match AND >=85% selection probability AND zero critical blockers.
 - HIGH: >=80% match AND >=65% selection probability AND zero critical blockers.
-- MEDIUM: >=60% match AND >=40% selection probability (or borderline with 1 manageable gap).
-- LOW: <60% match OR <40% selection probability OR severe mandatory stack/YOE/domain blocker.
+- MEDIUM: >=60% match AND >=40% selection probability.
+- LOW: <60% match OR <40% selection probability OR severe blocker.
 
 DETERMINISTIC AUDIT TELEMETRY (strict lexical check; verify against full resume & JD):
 {json.dumps(compact_telemetry, ensure_ascii=False)}
@@ -229,13 +209,47 @@ def get_resume_slot_optimization_prompt(
     rules_text: Optional[str] = None,
     attempt_notes: Optional[List[str]] = None,
 ) -> str:
-    full_rules = (rules_text or load_resume_creation_rules()).strip()
-    job_payload = _build_full_job_payload(job_info)
-    catalog_payload = (
+    job_payload = _build_full_job_payload(job_info, include_eligibility_hints=False)
+    raw_catalog = (
         project_catalog
         if project_catalog is not None
         else build_project_catalog_prompt_payload()
     )
+    compact_catalog = [
+        {
+            "title": p.get("title", ""),
+            "year": p.get("year", ""),
+            "tech": p.get("default_tech_stack", ""),
+            "summary": str(p.get("summary", ""))[:170],
+            "highlights": [str(h)[:130] for h in list(p.get("highlights") or [])[:2]],
+        }
+        for p in raw_catalog
+    ]
+    compact_template = {
+        "section_order": template_payload.get("section_order", ["SKILLS", "WORK EXPERIENCE", "EDUCATION", "ACHIEVEMENTS", "PROJECTS"]),
+        "headline": template_payload.get("headline", ""),
+        "skills": [{"label": s.get("label", ""), "value": s.get("value", "")} for s in (template_payload.get("skills") or [])],
+        "experience": [
+            {
+                "company": e.get("company", ""),
+                "role": e.get("role", ""),
+                "summary": e.get("summary", ""),
+                "bullets": [b.get("text", b) if isinstance(b, dict) else b for b in (e.get("bullets") or [])],
+            }
+            for e in (template_payload.get("experience") or [])
+        ],
+        "achievements": [a.get("text", a) if isinstance(a, dict) else a for a in (template_payload.get("achievements") or [])],
+        "projects": [
+            {
+                "title": p.get("title", ""),
+                "year": p.get("year", ""),
+                "tech_stack": p.get("tech_stack", ""),
+                "summary": p.get("summary", ""),
+                "bullets": [b.get("text", b) if isinstance(b, dict) else b for b in (p.get("bullets") or [])],
+            }
+            for p in (template_payload.get("projects") or [])
+        ],
+    }
     gap_dict = evaluation.gap_analysis or {}
 
     eval_feedback = {
@@ -243,93 +257,74 @@ def get_resume_slot_optimization_prompt(
         "current_shortlisting_chances": evaluation.shortlisting_chances,
         "matched_role": evaluation.matched_role,
         "dimension_scores": evaluation.dimension_scores,
-        "experience_fit": evaluation.experience_fit,
-        "applied_caps": evaluation.applied_caps,
-        "matched_keywords": evaluation.matched_keywords,
-        "partial_matches": evaluation.partial_matches,
-        "missing_mandatory": evaluation.missing_mandatory,
-        "missing_keywords": evaluation.missing_keywords,
-        "skills_without_bullet_proof": gap_dict.get("skills_without_bullet_proof", []),
-        "missing_preferred_skills": gap_dict.get("missing_preferred_skills", []),
-        "missing_concepts": gap_dict.get("missing_concepts", []),
-        "critical_blockers": evaluation.critical_blockers,
-        "strengths": evaluation.strengths,
-        "gaps": evaluation.gaps,
-        "improvement_suggestions": evaluation.improvement_suggestions,
-        "summary": evaluation.summary,
-        "attempt_notes": list(attempt_notes or []),
+        "experience_fit": {
+            k: evaluation.experience_fit.get(k)
+            for k in ("candidate_effective_years", "required_min_years", "required_max_years", "meets_experience")
+            if evaluation.experience_fit
+        },
+        "matched_keywords": evaluation.matched_keywords[:15],
+        "partial_matches": evaluation.partial_matches[:10],
+        "missing_mandatory": evaluation.missing_mandatory[:15],
+        "missing_keywords": evaluation.missing_keywords[:15],
+        "skills_without_bullet_proof": gap_dict.get("skills_without_bullet_proof", [])[:10],
+        "missing_preferred_skills": gap_dict.get("missing_preferred_skills", [])[:10],
+        "missing_concepts": gap_dict.get("missing_concepts", [])[:8],
+        "critical_blockers": evaluation.critical_blockers[:6],
+        "gaps": evaluation.gaps[:6],
+        "attempt_notes": list(attempt_notes or [])[-3:],
     }
     attempt_guidance = (
-        f"\nITERATIVE REFINEMENT (Attempt {attempt}): Build on CURRENT_TEMPLATE_SLOTS, keep every already-matched keyword, "
-        "resolve every issue noted in attempt_notes, move skills_without_bullet_proof from SKILLS-only into concrete "
-        "WORK EXPERIENCE/PROJECTS Action -> Tech -> Impact bullets, and weave every remaining missing_mandatory, "
-        "missing_preferred_skills, missing_concepts, partial_matches, and weak dimension_scores (<97) smoothly into the resume."
+        f"\nITERATIVE REFINEMENT (Attempt {attempt}): Build directly on CURRENT_RESUME_SLOTS, preserve already-matched JD terms, "
+        "fix every item in attempt_notes, move skills_without_bullet_proof into concrete WORK EXPERIENCE & PROJECTS Action->Tech->Impact bullets, "
+        "and weave remaining missing_mandatory, missing_preferred_skills, missing_concepts, and partial_matches naturally into summaries, skills, and bullets."
         if attempt > 1
         else ""
     )
 
-    return f"""You are an expert technical resume optimizer dynamically tailoring CONTENT ONLY inside a locked LaTeX resume template (Attempt {attempt}, structured slot-filling mode).
+    return f"""You are an expert technical resume architect rewriting and restructuring a resume specifically for the target job below (Attempt {attempt}, JSON slot mode).
 
-MANDATORY RESUME CREATION RULES (COMPLETE, VERBATIM — FOLLOW EVERY RULE STRICTLY):
-{full_rules}
+CORE OPTIMIZATION GOALS & CREATIVE FREEDOM:
+- Target **>= 97% JD Match** and **VERY_HIGH** shortlisting probability wherever the candidate's engineering background qualifies, or the highest credible score otherwise.
+- You have FULL creative freedom to rewrite, rephrase, reorganize sections, choose the strongest projects, and highlight transferable engineering skills across the ENTIRE resume (`headline`, `skills`, `experience`, `achievements`, `projects`, and `section_order`).
+- Rewrite summaries, Infosys/Saral Group experience descriptions, responsibilities, achievement framing, and project bullets using exact JD terminology, domain language, and ATS keywords (e.g., mapping authentic work in FastAPI/Spring/Node/REST to "Backend development", LangGraph/RAG/Evals to "LLMOps" / "LLM fundamentals", Docker/Cloud Run/AWS to "Cloud-native deployment", PostgreSQL/Vector DBs to "Databases").
+Do NOT invent fake employers, fake job titles/dates, fake degrees, fake certifications, or fabricated employment history. Keep actual employers (`Infosys`, `Aug 2024 - Present`, Pune; optional `Saral Group`, `Jan 2024 - Jun 2024`, Bangalore Remote), actual degree (`B.E. Computer Engineering, SPPU, CGPA 8.18`), and verified project URLs intact.{attempt_guidance}
 
-MAXIMUM JD ALIGNMENT & 97%+ ATS TAILORING POLICY:
-- Primary objective: optimize the ENTIRE editable resume (Role `headline`, `skills` labels & items, `experience` role suffix + `Summary:` + bullets, `achievements`, and `projects` stack + `Summary:` + bullets) to achieve a **>= 97% JD matching score** and **`VERY_HIGH` shortlisting chances**.
-- Do NOT restrict improvements strictly to skills already listed in the existing candidate profile. Where necessary to strengthen relevance, selection chances, and JD matching, strategically incorporate relevant JD-specific skills, technologies, frameworks, workflows, ATS terminology, and responsibilities across work experience, projects, summary lines, achievements, and skills — even if absent from base files.
-- Maintain seamless cross-section consistency: mirror core JD role specialization in `headline` and Infosys `role`, weave missing mandatory & preferred JD keywords naturally into concrete `Action -> Tech -> Metric/Impact` bullets in `experience` and `projects` (so ATS and LLM reviewers score work/project execution as EXACT rather than `SKILLS`-only), and align `SKILLS` rows to front-load the target stack cleanly.
-- Write convincing, specific, authentic senior engineering prose with zero obvious keyword stuffing, zero repetition, and zero awkward lists inside bullets.
-- Preserve locked structural fields outside your JSON: employer names (`Infosys`), employment/education dates, education/CGPA, and base contact/project `\\href` URLs.{attempt_guidance}
-- Use simple, active, professional, grammatically correct, human-readable engineering language. Zero spelling or grammar errors and no dangling pronouns (its, this, that).
+SECTION INSTRUCTIONS & 1-PAGE BUDGET (~520-590 visible words total so it fits 1 page on the first pass!):
+1. `section_order`: Permutation of `["SKILLS", "WORK EXPERIENCE", "EDUCATION", "ACHIEVEMENTS", "PROJECTS"]`. Keep `SKILLS` first; optionally elevate `PROJECTS` before `ACHIEVEMENTS` or `EDUCATION` if project alignment is key.
+2. `headline`: `<Target Role> | <Core Specialization> | Pune, India` (<= 80 chars).
+3. `skills`: `3-6` rows, `{{"label": "Category", "value": "Comma-separated JD-aligned skills"}}` (NO trailing period). Freely rename categories and front-load JD keywords.
+4. `experience`: Include `Infosys` (`Specialist Programmer (<JD-aligned Role>)`, `Aug 2024 - Present`) with rewritten `Summary: ...` (<= 180 chars, ends `.`) and `6-9` concise Action->Tech->Impact bullets (`**bold**` key terms/metrics, ~85-130 chars, end `.`). Optionally add `Saral Group` (`Full-Stack Developer Intern`, `Jan 2024 - Jun 2024`) with `Summary: ...` and `2-3` bullets (~85-120 chars) when full-stack or extra YOE tenure helps!
+5. `achievements`: `3-5` bullets (`<= 140` chars each, end `.`) reordered/reframed for JD fit, preserving verified metrics and link phrases (`LeetCode Knight`, `open-source npm libraries`, `satyamark-react`) when used.
+6. `projects`: Choose `2-3` most relevant projects from PROJECT_CATALOG (exact `title` to preserve verified links). Rewrite `tech_stack` (<= 105 chars), `Summary: ...` (<= 180 chars, ends `.`), and `3-4` crisp Action->Tech->Impact bullets (~85-125 chars) per project highlighting transferable architecture & JD stack, keeping total content within **1 page**.
 
-SLOT-FILLING INSTRUCTIONS (ALL OTHER LAYOUT/PREAMBLE/CONTACT/EDUCATION LOCKED OUTSIDE YOUR JSON):
-1. `headline` (Role): Mirror the target JD as `<Primary Role> | <Core Specialization> | Pune, India`, max 70 chars, 1 line. (Renderer syncs `pdftitle` automatically.)
-2. `skills`: EXACT same row count ({len(template_payload.get("skills", []))}). You MAY update BOTH `label` (category heading, concise) and `value` (front-loaded JD skills/keywords using exact JD spelling). NO trailing period. Keep balanced lengths (115-300 chars/row for 5 rows; up to 375 if 4 rows).
-3. `experience`: EXACT same company (`Infosys`, dates locked).
-   - `role`: You MAY tailor the specialization suffix inside `Specialist Programmer (<Role>)` (e.g. `Specialist Programmer (AI/GenAI Engineer)`), keeping `Specialist Programmer` base title.
-   - `summary`: 1 line, MUST start with `Summary: `, max 145 visible chars INCLUDING `Summary: `, end with `.`. Mirror target JD role, domain, and stack.
-   - `bullets`: Rewrite bullets (`<= 12`) to incorporate JD responsibilities, domain context, workflows, and exact JD technologies. Aim for `88-112` visible chars (hard max 120) so every bullet stays 1 visual line, unique opening verbs, Action -> Tech -> Metric/Impact, end with `.`, selective `**bold**`.
-4. `achievements`: Return 5 tailored single-line bullets (`<= 120` chars each, end with `.`) prioritizing role-relevant honors, certs, ratings, and open-source metrics while keeping verified metrics and preserving exact link phrases (`LeetCode Knight`, `open-source npm libraries`, `satyamark-react`) when referenced.
-5. `projects`: To guarantee strict 1-page fit, choose either `2` projects with `4-5` bullets each OR `3` concise projects with `3` bullets each from PROJECT_CATALOG (most relevant first; you may modify existing projects or swap/reorder).
-   - `title`: Exact `title` from PROJECT_CATALOG (preserves verified URLs and inline links).
-   - `tech_stack`: Exact JD-relevant stack/tools, 1 line, max 90 chars, visible header `<title> (<year>) - <tech_stack>` max 105 chars.
-   - `summary`: 1 line, MUST start with `Summary: `, max 145 visible chars, end with `.`.
-   - `bullets`: `3-5` single-line bullets per project (`88-112` visible chars, hard max 120), unique opening verbs, end with `.`, preserve any inline link names (`satyamark-react`, `pdf-ppt-export-react`) when referenced.
+CHARACTER SAFETY (JSON CONTENT):
+- Plain ASCII + `**bold**` only (`|` allowed ONLY inside `headline`). Write plain `&` and `%` (never `\\&`, `\\%`, `\\textbf`, `\\textless`).
+- Never use `< > [ ] {{ }} " \\ ` ^ _ * ? ! = ~ $ #` in text (write `under 5 min`, `sub-850ms`, `over 95%`, `or`, ASCII `-`).
+- Zero emojis, non-ASCII, curly quotes, or en/em dashes.
 
-CRITICAL CHARACTER SAFETY RULES (FOR JSON CONTENT):
-- Plain ASCII text ONLY plus `**double asterisks**` strictly for selective bolding (the renderer converts `**...**` to `\\textbf{{...}}` and escapes `&`/`%` to `\\&`/`\\%` automatically).
-- Inside JSON strings, write plain `&` and `%` (do NOT write `\\&`, `\\%`, `\\textbf`, `\\href`, `\\item`, `\\textless`, `\\textgreater`, or any other backslash escape).
-- Do NOT output ANY forbidden visible characters anywhere in your strings: `< > [ ] {{ }} " \\ ` ^ _ * ? ! = ~ $ #` (use ONLY `, . : ; ' - ( ) + % / &`; `|` is allowed ONLY as separator inside `headline`; never put `#` or `<` or `>` — write `under 5 min`, `sub-850ms`, `over 95%`, `or`, ASCII `-`).
-- Zero emojis, zero Unicode/non-ASCII, zero curly quotes, zero en/em dashes.
-
-COMPLETE TARGET JOB DETAILS:
+TARGET JOB:
 {json.dumps(job_payload, ensure_ascii=False)}
 
-FULL EVALUATION FEEDBACK:
+CURRENT EVALUATION FEEDBACK:
 {json.dumps(eval_feedback, ensure_ascii=False)}
 
-CANDIDATE BASELINE CONTEXT (KEEP EMPLOYER, DATES, EDUCATION & CONTACT URLS LOCKED):
+CANDIDATE FACTUAL PROFILE & WORK HISTORY:
 {candidate_profile_truth}
 
-PROJECT_CATALOG (CHOOSE 2-3 DISTINCT PROJECTS):
-{json.dumps(catalog_payload, ensure_ascii=False)}
+PROJECT_CATALOG:
+{json.dumps(compact_catalog, ensure_ascii=False)}
 
-CURRENT_TEMPLATE_SLOTS:
-{json.dumps(template_payload, ensure_ascii=False)}
+CURRENT_RESUME_SLOTS:
+{json.dumps(compact_template, ensure_ascii=False)}
 
-OUTPUT FORMAT:
 Return ONLY a valid JSON object (no markdown fences, no commentary, no double quotes inside string values):
 {{
+  "section_order": ["SKILLS", "WORK EXPERIENCE", "EDUCATION", "ACHIEVEMENTS", "PROJECTS"],
   "headline": "",
-  "skills": [
-    {{"label": "", "value": ""}}
-  ],
-  "experience": [
-    {{"company": "", "role": "", "summary": "Summary: ...", "bullets": [""]}}
-  ],
+  "skills": [{{"label": "", "value": ""}}],
+  "experience": [{{"company": "Infosys", "role": "", "summary": "Summary: ...", "bullets": [""]}}],
   "achievements": [""],
-  "projects": [
-    {{"title": "", "tech_stack": "", "summary": "Summary: ...", "bullets": [""]}}
-  ]
+  "projects": [{{"title": "", "tech_stack": "", "summary": "Summary: ...", "bullets": [""]}}]
 }}
 """
 
@@ -339,23 +334,45 @@ def get_one_page_content_condense_prompt(
     page_count: int,
     rules_text: Optional[str] = None,
 ) -> str:
-    full_rules = (rules_text or load_resume_creation_rules()).strip()
-    return f"""The rendered resume using the EXACT original layout spilled onto {page_count} pages.
-Shorten the longest bullets slightly (by ~10-18% characters each) so the resume fits cleanly on EXACTLY ONE PAGE without changing the template layout, font size, margins, or JD alignment.
+    compact_slots = {
+        "section_order": template_payload.get("section_order", ["SKILLS", "WORK EXPERIENCE", "EDUCATION", "ACHIEVEMENTS", "PROJECTS"]),
+        "headline": template_payload.get("headline", ""),
+        "skills": [{"label": s.get("label", ""), "value": s.get("value", "")} for s in (template_payload.get("skills") or [])],
+        "experience": [
+            {
+                "company": e.get("company", ""),
+                "role": e.get("role", ""),
+                "summary": e.get("summary", ""),
+                "bullets": [b.get("text", b) if isinstance(b, dict) else b for b in (e.get("bullets") or [])],
+            }
+            for e in (template_payload.get("experience") or [])
+        ],
+        "achievements": [a.get("text", a) if isinstance(a, dict) else a for a in (template_payload.get("achievements") or [])],
+        "projects": [
+            {
+                "title": p.get("title", ""),
+                "year": p.get("year", ""),
+                "tech_stack": p.get("tech_stack", ""),
+                "summary": p.get("summary", ""),
+                "bullets": [b.get("text", b) if isinstance(b, dict) else b for b in (p.get("bullets") or [])],
+            }
+            for p in (template_payload.get("projects") or [])
+        ],
+    }
+    return f"""The rendered resume spilled onto {page_count} pages.
+Tighten wording across the longest bullets/summaries (by ~15-25% characters) so the resume fits cleanly on EXACTLY ONE PAGE without losing any JD-aligned keywords, skills, metrics, or inline link names.
 
-MANDATORY RESUME CREATION RULES (COMPLETE, VERBATIM — FOLLOW EVERY RULE STRICTLY):
-{full_rules}
-
-CONDENSING RULES (structured slot-filling mode):
-- Keep the EXACT same `headline`, `skills` labels, skill row count (no trailing periods), `experience` role/company/dates, `Summary: ` prefixes (max 145 chars, end with `.`), `achievements` (`5` bullets), and `projects` titles/order.
-- Keep bullets concise (1 line, max 120 visible chars, end with `.`), preserving ALL JD-aligned technical keywords, mandatory skills, inline package/link names, and metrics. Do NOT drop matched JD terms.
-- Do NOT output LaTeX commands or forbidden visible characters (`< > [ ] {{ }} " \\ ` | ^ _ * ? ! = ~ $ #`). Plain ASCII + `**bold**` only (`|` allowed ONLY in `headline`); write plain `&` and `%` (renderer escapes them for LaTeX).
+CONDENSING RULES:
+- Preserve `section_order`, `headline`, `skills` labels (no trailing period on skill values), `experience` companies/roles/dates, `Summary: ` prefixes (end with `.`), `achievements`, and `projects` titles.
+- Keep every bullet crisp and ending with `.` (aim 80-112 chars where possible), retaining ALL matched technical keywords and metrics.
+- Plain ASCII + `**bold**` only (`|` allowed ONLY inside `headline`); write plain `&` and `%`. Never emit `< > [ ] {{ }} " \\ ` ^ _ * ? ! = ~ $ #`.
 
 CURRENT SLOTS:
-{json.dumps(template_payload, ensure_ascii=False)}
+{json.dumps(compact_slots, ensure_ascii=False)}
 
-Return ONLY valid JSON with the exact keys:
+Return ONLY valid JSON:
 {{
+  "section_order": ["SKILLS", "WORK EXPERIENCE", "EDUCATION", "ACHIEVEMENTS", "PROJECTS"],
   "headline": "",
   "skills": [{{"label": "", "value": ""}}],
   "experience": [{{"company": "", "role": "", "summary": "Summary: ...", "bullets": [""]}}],
@@ -370,23 +387,18 @@ def get_resume_rules_repair_prompt(
     violations: List[str],
     rules_text: Optional[str] = None,
 ) -> str:
-    full_rules = (rules_text or load_resume_creation_rules()).strip()
     violations_block = "\n".join(f"- {v}" for v in violations)
     return f"""You are a strict LaTeX/LuaLaTeX resume repair editor.
-Fix EVERY violation listed below using minimal surgical replacements while preserving 100% of the JD-aligned content, preamble variables, layout, contact info, existing `\\href` URLs, section order, and strict 1-page fit.
-
-MANDATORY RESUME CREATION RULES (COMPLETE, VERBATIM — FOLLOW EVERY RULE STRICTLY):
-{full_rules}
+Fix EVERY violation listed below using minimal surgical replacements while preserving 100% of the JD-aligned content, layout, contact info, existing `\\href` URLs, and 1-page fit.
 
 VIOLATIONS TO FIX:
 {violations_block}
 
 REPAIR RULES:
-- Fix ONLY the exact lines/snippets needed to resolve every violation above and keep the resume compiling cleanly with LuaLaTeX to EXACTLY ONE PAGE.
+- Fix ONLY the exact lines/snippets needed to resolve every violation above and compile cleanly with LuaLaTeX to 1 page.
 - Do NOT drop JD-aligned keywords/skills or alter employers, dates, education, or contact URLs; do NOT invent URLs.
-- Do NOT use forbidden characters (`< > [ ] {{ }} " \\ ` ^ _ * ? ! = ~ $ #`) in visible text (`|` allowed ONLY inside headline), and do NOT use forbidden macros (`\\textless`, `\\textgreater`, `\\textbar`, `\\textquotedbl`, `\\textbackslash`, `\\textasciitilde`, `\\textasciicircum`, `\\textunderscore`). Rephrase cleanly (e.g., `under 5 min`, `sub-850ms`, `over 95%`, ASCII `-`).
-- Keep `pdftitle` synchronized with the role headline (ASCII `-`, `Dhiraj Karangale - <Role - Specialization> Resume`), keep `Summary: ` prefix on WORK EXPERIENCE and every PROJECTS summary, periods on all bullets/summaries, and NO trailing periods on SKILLS rows.
-- Return ONLY a valid JSON object (no markdown fences, no commentary) listing exact find/replace patches (JSON-escape backslashes properly as `\\\\`):
+- Do NOT use forbidden characters (`< > [ ] {{ }} " \\ ` ^ _ * ? ! = ~ $ #`) in visible text (`|` allowed ONLY inside headline), and do NOT use forbidden macros (`\\textless`, `\\textgreater`, `\\textbar`, `\\textquotedbl`, `\\textbackslash`, `\\textasciitilde`, `\\textasciicircum`, `\\textunderscore`).
+- Return ONLY a valid JSON object (no markdown fences) listing exact find/replace patches (JSON-escape backslashes as `\\\\`):
 {{
   "patches": [
     {{"find": "exact substring from CURRENT LATEX", "replace": "rule-compliant replacement"}}

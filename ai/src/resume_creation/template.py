@@ -64,6 +64,9 @@ class ResumeTemplate:
     trailing: str
     achievement_plain_items: List[str] = field(default_factory=list)
     achievement_links: Dict[str, str] = field(default_factory=dict)
+    section_order: List[str] = field(
+        default_factory=lambda: ["SKILLS", "WORK EXPERIENCE", "EDUCATION", "ACHIEVEMENTS", "PROJECTS"]
+    )
 
 
 @dataclass
@@ -71,11 +74,13 @@ class ResumeContentSlots:
     headline: str
     skills: List[Tuple[str, str]]  # (label, plain value without trailing period)
     experiences: List[List[str]]   # bullet lists per experience
-    projects: List[Dict[str, object]]  # 2-3 projects: [{"title", "tech_stack", "summary", "bullets", ...}]
+    projects: List[Dict[str, object]]  # 2-4 projects: [{"title", "tech_stack", "summary", "bullets", ...}]
     experience_summaries: Optional[List[str]] = None
     experience_roles: Optional[List[str]] = None
+    experience_headers: Optional[List[Dict[str, str]]] = None
     achievements: Optional[List[str]] = None
     achievements_order: Optional[List[int]] = None
+    section_order: Optional[List[str]] = None
 
 
 _SECTION_RE = re.compile(r"^\\section\{([^}]+)\}\s*$", re.MULTILINE)
@@ -251,8 +256,15 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
         if req not in bounds:
             raise ValueError(f"Template '{profile_name}' missing required section '{req}'.")
 
-    # Header block (before \section{SKILLS}) — preserves 3-line {\centering ... \par} verbatim
-    header_raw = body[: bounds["SKILLS"][0]]
+    section_order = [
+        ("WORK EXPERIENCE" if k == "EXPERIENCE" else k)
+        for k in sorted(bounds.keys(), key=lambda name: bounds[name][0])
+        if k in ("SKILLS", exp_key, "EDUCATION", "ACHIEVEMENTS", "PROJECTS")
+    ]
+    first_sec_start = min(v[0] for v in bounds.values())
+
+    # Header block (before earliest section) — preserves 3-line {\centering ... \par} verbatim
+    header_raw = body[:first_sec_start]
     hl_match = re.search(
         r"^(.*?\\fontsize\{[^}]+\}\{[^}]+\}\\selectfont\s*)([^}]+)(\}.*)$",
         header_raw,
@@ -469,6 +481,7 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
         trailing=trailing,
         achievement_plain_items=achievement_plain_items,
         achievement_links=achievement_links,
+        section_order=section_order,
     )
 
 
@@ -485,29 +498,45 @@ def _normalize_summary_latex(raw_summary: str) -> str:
 
 
 def _pdftitle_core_from_headline(headline_plain: str) -> str:
-    base = re.sub(r"\s*\|\s*[^|]+,\s*India$", "", headline_plain, flags=re.IGNORECASE).strip()
-    return re.sub(r"\s*\|\s*", " - ", base or headline_plain).strip()
+    parts = [p.strip() for p in re.split(r"\s*\|\s*", headline_plain or "") if p.strip()]
+    if len(parts) >= 3:
+        last = parts[-1].lower()
+        if any(
+            loc in last
+            for loc in (
+                "india", "pune", "bangalore", "bengaluru", "hyderabad", "mumbai",
+                "delhi", "noida", "gurgaon", "gurugram", "chennai", "remote", "kolkata",
+            )
+        ):
+            parts = parts[:-1]
+    base = " - ".join(parts) if parts else re.sub(r"\s*\|\s*", " - ", headline_plain or "").strip()
+    base = re.sub(r"\s+", " ", base).strip(" -|:,")
+    max_core_len = 56  # "Dhiraj Karangale - " (19) + core + " Resume" (7) <= 82 chars (< 85 limit)
+    if len(base) > max_core_len:
+        cut = base[:max_core_len].rsplit(" ", 1)[0].strip(" -,:;&")
+        base = cut or base[:max_core_len].strip(" -,:;&")
+    return base
 
 
 def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots) -> str:
-    """Render updated text slots strictly in Resume_Creation_Rules.md layout & section order."""
-    if len(content.skills) != len(template.skills):
+    """Render updated text slots in clean LuaLaTeX keeping verified layout & factual structure."""
+    if not (3 <= len(content.skills) <= 6):
         raise ValueError(
-            f"Skills count mismatch: expected {len(template.skills)}, got {len(content.skills)}."
+            f"Skills count out of range: expected 3-6, got {len(content.skills)}."
         )
-    if len(content.experiences) != len(template.experiences):
+    if not (1 <= len(content.experiences) <= 2):
         raise ValueError(
-            f"Experience block count mismatch: expected {len(template.experiences)}, got {len(content.experiences)}."
+            f"Experience block count out of range: expected 1-2, got {len(content.experiences)}."
         )
-    if not (2 <= len(content.projects) <= 3):
+    if not (2 <= len(content.projects) <= 4):
         raise ValueError(
-            f"Project count out of range: expected 2-3, got {len(content.projects)}."
+            f"Project count out of range: expected 2-4, got {len(content.projects)}."
         )
 
     headline_plain = (content.headline or template.headline).strip()
     headline_tex = markdown_inline_to_latex(headline_plain, allow_bold=False, allow_pipe=True)
 
-    # Sync pdftitle in preamble with role headline (using ASCII '-' separators)
+    # Sync pdftitle in preamble with role headline (using ASCII '-' separators, guaranteed <= 85 chars)
     title_core_tex = markdown_inline_to_latex(_pdftitle_core_from_headline(headline_plain), allow_bold=False)
     expected_pdftitle = f"Dhiraj Karangale - {title_core_tex} Resume"
     preamble = re.sub(
@@ -519,9 +548,10 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
 
     header_part = f"{template.headline_prefix}{headline_tex}{template.headline_suffix}{template.contact_block}"
 
-    # SKILLS (category labels and skill items both editable, no trailing period)
+    # SKILLS (category labels and skill items both editable, 3-6 rows, no trailing period)
     skill_lines = [template.skills_header, template.skills_open]
-    for orig_slot, (new_label, new_val) in zip(template.skills, content.skills):
+    for idx, (new_label, new_val) in enumerate(content.skills):
+        orig_slot = template.skills[idx] if idx < len(template.skills) else template.skills[-1]
         label_clean = (new_label or orig_slot.label or "").strip()
         if label_clean and not label_clean.endswith(":"):
             label_clean += ":"
@@ -539,39 +569,56 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
     skill_lines.append(template.skills_close)
     skills_part = "\n".join(skill_lines)
 
-    # WORK EXPERIENCE (editable role title suffix, company/location locked, mandatory Summary line, bullets)
+    # WORK EXPERIENCE (Infosys + optional Saral Group internship; companies & dates preserved)
     exp_lines = [template.experience_header]
     exp_summaries = content.experience_summaries or []
     exp_roles = content.experience_roles or []
-    for e_idx, (orig_exp, new_bullets) in enumerate(zip(template.experiences, content.experiences)):
+    exp_headers = content.experience_headers or []
+    default_sum_prefix = template.experiences[0].summary_prefix if template.experiences else r"\noindent{\small "
+    default_sum_suffix = template.experiences[0].summary_suffix if template.experiences else r"}\par\vspace{\ExpSummaryGap}"
+    for e_idx, new_bullets in enumerate(content.experiences):
+        orig_exp = template.experiences[e_idx] if e_idx < len(template.experiences) else None
+        meta_hdr = exp_headers[e_idx] if e_idx < len(exp_headers) else {}
         if not (1 <= len(new_bullets) <= 12):
             raise ValueError(
-                f"Bullet count out of range for '{orig_exp.company_hint}': "
+                f"Bullet count out of range for experience block {e_idx + 1}: "
                 f"expected 1-12, got {len(new_bullets)}."
             )
         exp_lines.append("")
         new_role = (exp_roles[e_idx] if e_idx < len(exp_roles) else "").strip()
-        if new_role and orig_exp.header_date_suffix:
+        date_suffix = meta_hdr.get("header_date_suffix") or (orig_exp.header_date_suffix if orig_exp else "")
+        if new_role and date_suffix:
             exp_lines.append(
-                f"\\subsection{{{markdown_inline_to_latex(new_role, allow_bold=False)}{orig_exp.header_date_suffix}}}"
+                f"\\subsection{{{markdown_inline_to_latex(new_role, allow_bold=False)}{date_suffix}}}"
             )
-        else:
+        elif meta_hdr.get("header_line"):
+            exp_lines.append(meta_hdr["header_line"])
+        elif orig_exp is not None:
             exp_lines.append(orig_exp.header_line)
-        if orig_exp.company_line:
-            exp_lines.append(orig_exp.company_line)
-        new_sum = (exp_summaries[e_idx] if e_idx < len(exp_summaries) else orig_exp.summary).strip()
-        if orig_exp.summary or new_sum:
+
+        company_line = meta_hdr.get("company_line") or (orig_exp.company_line if orig_exp else "")
+        if company_line:
+            exp_lines.append(company_line)
+
+        new_sum = (
+            exp_summaries[e_idx]
+            if e_idx < len(exp_summaries)
+            else (orig_exp.summary if orig_exp else "")
+        ).strip()
+        if new_sum:
             sum_tex = _normalize_summary_latex(new_sum)
             if sum_tex:
-                exp_lines.append(f"{orig_exp.summary_prefix}{sum_tex}{orig_exp.summary_suffix}")
+                sp = orig_exp.summary_prefix if orig_exp else default_sum_prefix
+                ss = orig_exp.summary_suffix if orig_exp else default_sum_suffix
+                exp_lines.append(f"{sp}{sum_tex}{ss}")
         exp_lines.append(r"\begin{itemize}")
         for b in new_bullets:
             exp_lines.append(f"    \\item {markdown_inline_to_latex(b, allow_bold=True)}")
         exp_lines.append(r"\end{itemize}")
     exp_part = "\n".join(exp_lines)
 
-    # ACHIEVEMENTS (editable wording & order, preserving verified inline \href links)
-    if content.achievements and len(content.achievements) == len(template.achievement_items):
+    # ACHIEVEMENTS (editable wording, count 3-6, & order, preserving verified inline \href links)
+    if content.achievements and (3 <= len(content.achievements) <= 6):
         ach_lines = [template.achievements_header, r"\begin{itemize}"]
         for ach_text in content.achievements:
             ach_lines.append(
@@ -593,7 +640,7 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
     else:
         achievements_part = template.achievements_block
 
-    # PROJECTS (2-3 distinct projects, modify/swap/add/remove, Summary: 1-line, 3-5 bullets each)
+    # PROJECTS (2-4 distinct projects, 2-6 bullets each)
     proj_lines = [template.projects_header]
     default_sum_prefix = template.projects[0].summary_prefix if template.projects else r"\noindent{\small "
     default_sum_suffix = template.projects[0].summary_suffix if template.projects else r"}\par\vspace{\ProjSummaryGap}"
@@ -610,10 +657,10 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
             if "inline_links" in new_proj and isinstance(new_proj["inline_links"], dict)
             else orig_proj.inline_links
         )
-        if not (3 <= len(new_bullets) <= 5):
+        if not (2 <= len(new_bullets) <= 6):
             raise ValueError(
                 f"Bullet count out of range for project slot {p_idx + 1}: "
-                f"expected 3-5, got {len(new_bullets)}."
+                f"expected 2-6, got {len(new_bullets)}."
             )
         proj_lines.append("")
         if new_tech or " - " in header_prefix:
@@ -632,21 +679,28 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
         proj_lines.append(r"\end{itemize}")
     proj_part = "\n".join(proj_lines)
 
-    # Exact mandated order: SKILLS -> WORK EXPERIENCE -> EDUCATION -> ACHIEVEMENTS -> PROJECTS
+    section_blocks = {
+        "SKILLS": skills_part,
+        "WORK EXPERIENCE": f"% --- WORK EXPERIENCE ---\n{exp_part}",
+        "EDUCATION": f"% --- EDUCATION ---\n{template.education_block}",
+        "ACHIEVEMENTS": f"% --- ACHIEVEMENTS ---\n{achievements_part}",
+        "PROJECTS": f"% --- PROJECTS ---\n{proj_part}",
+    }
+    ordered_names = content.section_order or template.section_order or list(section_blocks.keys())
+    if set(ordered_names) != set(section_blocks.keys()) or len(ordered_names) != len(section_blocks):
+        ordered_names = list(section_blocks.keys())
+
+    sections_joined = "\n\n".join(section_blocks[name] for name in ordered_names)
     return (
         f"{preamble}\n"
         f"{header_part}"
-        f"{skills_part}\n\n"
-        f"% --- WORK EXPERIENCE ---\n{exp_part}\n\n"
-        f"% --- EDUCATION ---\n{template.education_block}\n\n"
-        f"% --- ACHIEVEMENTS ---\n{achievements_part}\n\n"
-        f"% --- PROJECTS ---\n{proj_part}\n\n"
+        f"{sections_joined}\n\n"
         f"{template.trailing}"
     )
 
 
 def template_to_prompt_payload(template: ResumeTemplate) -> Dict[str, object]:
-    """Serialize template slots into a compact JSON schema with exact length targets."""
+    """Serialize template slots into a compact JSON schema."""
     ach_texts = (
         template.achievement_plain_items
         if len(template.achievement_plain_items) == len(template.achievement_items)
@@ -656,6 +710,7 @@ def template_to_prompt_payload(template: ResumeTemplate) -> Dict[str, object]:
         ]
     )
     return {
+        "section_order": list(template.section_order),
         "headline": template.headline,
         "skills": [
             {"label": s.label, "value": s.value, "target_chars": len(s.value)}

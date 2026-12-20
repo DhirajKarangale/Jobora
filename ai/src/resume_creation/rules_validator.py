@@ -285,19 +285,21 @@ def _extract_list_items(block: str) -> List[str]:
 
 
 def _validate_summary_text(sum_vis: str, label: str) -> List[str]:
-    """Validate mandatory 'Summary: ' prefix, trailing period, max length, and character rules."""
+    """Validate mandatory 'Summary: ' prefix, trailing period, reasonable length, and character rules."""
     issues: List[str] = []
     if not sum_vis.startswith("Summary: "):
         issues.append(f"{label} must start with 'Summary: '.")
     if not sum_vis.endswith("."):
         issues.append(f"{label} must end with a period.")
-    if len(sum_vis) > 145:
-        issues.append(f"{label} exceeds 145 visible chars ({len(sum_vis)}).")
+    if len(sum_vis) > 200:
+        issues.append(f"{label} exceeds 200 visible chars ({len(sum_vis)}).")
     issues.extend(validate_visible_text(sum_vis, label))
     return issues
 
 
-def _has_required_margins(preamble: str) -> bool:
+def _has_required_margins(preamble: str, *, allow_layout_override: bool = False) -> bool:
+    if allow_layout_override and r"\geometry" in preamble:
+        return True
     literal_ok = all(
         m in preamble
         for m in ("left=0.35in", "right=0.35in", "top=0.2in", "bottom=0.2in")
@@ -318,7 +320,9 @@ def _has_required_margins(preamble: str) -> bool:
     return literal_ok or var_ok
 
 
-def _has_required_list_spacing(preamble: str) -> bool:
+def _has_required_list_spacing(preamble: str, *, allow_layout_override: bool = False) -> bool:
+    if allow_layout_override and (r"\setlist[" in preamble):
+        return True
     literal_ok = "itemsep=1.0pt" in preamble and "topsep=0.9pt" in preamble
     var_ok = all(
         m in preamble
@@ -334,17 +338,12 @@ def _has_required_list_spacing(preamble: str) -> bool:
 
 def _pdftitle_matches_headline(pt_vis: str, headline_vis: str) -> bool:
     norm = lambda s: re.sub(r"\s+", " ", s).strip().lower()
-    candidates: List[str] = []
-    for base in (
-        headline_vis,
-        re.sub(r"\s*\|\s*[^|]+,\s*India$", "", headline_vis, flags=re.IGNORECASE).strip(),
-    ):
-        if not base:
-            continue
-        candidates.append(f"Dhiraj Karangale - {base} Resume")
-        dash_variant = re.sub(r"\s*\|\s*", " - ", base).strip()
-        candidates.append(f"Dhiraj Karangale - {dash_variant} Resume")
-    return norm(pt_vis) in {norm(c) for c in candidates}
+    pt_norm = norm(pt_vis)
+    if not pt_norm.startswith("dhiraj karangale - ") or not pt_norm.endswith(" resume"):
+        return False
+    parts = [p.strip() for p in re.split(r"\s*\|\s*", headline_vis) if p.strip()]
+    first_role = norm(parts[0]) if parts else norm(headline_vis)
+    return bool(first_role and first_role in pt_norm) or norm(headline_vis) in pt_norm
 
 
 def validate_latex_against_rules(
@@ -371,9 +370,10 @@ def validate_latex_against_rules(
     code = _strip_latex_comments(src)
 
     # Disallowed layout commands and forbidden macros
+    layout_override_used = "% JOBORA_COMPACT_START" in src
     if r"\begin{center}" in code or r"\end{center}" in code:
         issues.append("Forbidden \\begin{center} used; use {\\centering ... \\par}.")
-    if r"\linespread" in code:
+    if r"\linespread" in code and not layout_override_used:
         issues.append("Forbidden \\linespread override detected.")
     if r"\hspace*{" in code:
         issues.append("Forbidden stray \\hspace*{...} detected.")
@@ -390,7 +390,7 @@ def validate_latex_against_rules(
     preamble = src[: begin_idx + len(r"\begin{document}")]
     body = src[begin_idx + len(r"\begin{document}") : end_idx]
 
-    # Preamble invariants (supports both reusable \newlength vars and legacy literal values)
+    # Preamble invariants (supports layout tightening fallback when needed for 1-page fit)
     for marker, desc in (
         (r"letterpaper", "letterpaper option"),
         (r"10pt", "10pt font size"),
@@ -401,31 +401,35 @@ def validate_latex_against_rules(
     ):
         if marker not in preamble:
             issues.append(f"Preamble missing required setting: {desc}.")
-    if not _has_required_margins(preamble):
-        issues.append("Preamble missing required margins (0.35in L/R, 0.2in T/B or \\PageMarginX/Y vars).")
-    if not _has_required_list_spacing(preamble):
-        issues.append("Preamble missing required list spacing (\\ListItemSep/\\ListTopSep vars or literal pt).")
+    if not _has_required_margins(preamble, allow_layout_override=layout_override_used):
+        issues.append("Preamble missing required margins.")
+    if not _has_required_list_spacing(preamble, allow_layout_override=layout_override_used):
+        issues.append("Preamble missing required list spacing.")
 
-    # Section order & exact names
+    # Section presence (allow LLM reordering across all 5 core sections)
     sec_order, bounds = _extract_section_bounds(body)
-    if tuple(sec_order) != REQUIRED_SECTION_ORDER:
+    if set(sec_order) != set(REQUIRED_SECTION_ORDER) or len(sec_order) != len(REQUIRED_SECTION_ORDER):
         issues.append(
-            f"Section order mismatch: expected {list(REQUIRED_SECTION_ORDER)}, got {sec_order}."
+            f"Missing or duplicate sections: expected {list(REQUIRED_SECTION_ORDER)}, got {sec_order}."
         )
         return False, issues
 
     # Header / pdftitle / headline checks
-    header_raw = body[: bounds["SKILLS"][0]]
-    if r"{\centering" not in header_raw or r"\par}" not in header_raw:
+    first_sec_pos = min(bounds[s][0] for s in sec_order)
+    header_raw = body[:first_sec_pos]
+    header_clean = re.sub(r"% JOBORA_COMPACT_START.*?% JOBORA_COMPACT_END", "", header_raw, flags=re.DOTALL)
+    if r"{\centering" not in header_clean or r"\par}" not in header_clean:
         issues.append("Header must use the 3-line {\\centering ... \\par} layout.")
 
-    hl_match = re.search(r"\\fontsize\{[^}]+\}\{[^}]+\}\\selectfont\s*([^}]+)\}", header_raw)
+    center_idx = header_clean.find(r"{\centering")
+    header_center = header_clean[center_idx:] if center_idx != -1 else header_clean
+    hl_match = re.search(r"\\fontsize\{[^}]+\}\{[^}]+\}\\selectfont\s*([^}]+)\}", header_center)
     if not hl_match:
         issues.append("Missing role headline line (\\fontsize...\\selectfont).")
     else:
         headline_vis = latex_fragment_to_visible_text(hl_match.group(1))
-        if len(headline_vis) > 70:
-            issues.append(f"Role headline exceeds 70 chars ({len(headline_vis)}): '{headline_vis}'.")
+        if len(headline_vis) > 85:
+            issues.append(f"Role headline exceeds 85 chars ({len(headline_vis)}): '{headline_vis}'.")
         issues.extend(validate_visible_text(headline_vis, "Headline", allow_pipe=True))
 
         pt_match = re.search(r"pdftitle=\{([^}]+)\}", preamble)
@@ -433,14 +437,14 @@ def validate_latex_against_rules(
             issues.append("Preamble missing pdftitle={...}.")
         else:
             pt_vis = latex_fragment_to_visible_text(pt_match.group(1))
-            if len(pt_vis) > 85:
-                issues.append(f"pdftitle exceeds 85 chars ({len(pt_vis)}): '{pt_vis}'.")
+            if len(pt_vis) > 95:
+                issues.append(f"pdftitle exceeds 95 chars ({len(pt_vis)}): '{pt_vis}'.")
             if not _pdftitle_matches_headline(pt_vis, headline_vis):
                 issues.append(
                     f"pdftitle '{pt_vis}' does not sync with headline '{headline_vis}'."
                 )
 
-    header_vis = latex_fragment_to_visible_text(header_raw)
+    header_vis = latex_fragment_to_visible_text(header_clean)
     issues.extend(validate_visible_text(header_vis, "Header", allow_email_at=True, allow_pipe=True))
 
     # URL integrity checks
@@ -474,47 +478,51 @@ def validate_latex_against_rules(
             if u not in allowed_set:
                 issues.append(f"Unverified/invented URL in \\href: '{u}'.")
 
-    # SKILLS checks
+    # SKILLS checks (3-6 rows, no strict minimum clamping)
     skills_blk = body[bounds["SKILLS"][0] : bounds["SKILLS"][1]]
     if r"\begin{skillslist}" not in skills_blk or r"\end{skillslist}" not in skills_blk:
         issues.append("SKILLS section must use skillslist environment.")
     skill_items = _extract_list_items(skills_blk)
-    if not (4 <= len(skill_items) <= 5):
-        issues.append(f"SKILLS must have 4-5 rows, got {len(skill_items)}.")
-    max_skill_len = 385 if len(skill_items) == 4 else 310
+    if not (3 <= len(skill_items) <= 6):
+        issues.append(f"SKILLS must have 3-6 rows, got {len(skill_items)}.")
     for idx, it in enumerate(skill_items, 1):
         if not re.match(r"\\textbf\{[^}]+:\}", it):
             issues.append(f"SKILLS row {idx} must start with \\textbf{{Category:}}.")
         vis = latex_fragment_to_visible_text(it)
         if vis.endswith("."):
             issues.append(f"SKILLS row {idx} must NOT end with a period.")
-        if len(vis) < 95 or len(vis) > max_skill_len:
-            issues.append(f"SKILLS row {idx} length out of range ({len(vis)} chars, max {max_skill_len}).")
+        if len(vis) < 25 or len(vis) > 450:
+            issues.append(f"SKILLS row {idx} length out of range ({len(vis)} chars, bounds 25..450).")
         issues.extend(validate_visible_text(vis, f"SKILLS row {idx}"))
 
-    # WORK EXPERIENCE checks
+    # WORK EXPERIENCE checks (1-2 blocks: Infosys + optional Saral Group)
     exp_blk = body[bounds["WORK EXPERIENCE"][0] : bounds["WORK EXPERIENCE"][1]]
-    if not re.search(r"\\subsection\{.*\\hfill\{\\normalfont\\small\s+[A-Z][a-z]{2}\s+\d{4}\s*-\s*(?:[A-Z][a-z]{2}\s+\d{4}|Present)\}\}", exp_blk):
-        issues.append("WORK EXPERIENCE role header format must preserve \\hfill{\\normalfont\\small Mon YYYY - Mon YYYY/Present}.")
-    if not re.search(r"\\noindent\\textbf\{[^}]+\}\\hfill\{\\small\s+[^}]+\}\\par\\vspace\{(?:2pt|\\CompanyGap)\}", exp_blk):
-        issues.append("WORK EXPERIENCE company/location line format was altered.")
-    exp_sum_m = re.search(r"\\noindent\{\\small\s*(.*?)\}\\par\\vspace\{(?:1\.5pt|\\ExpSummaryGap)\}", exp_blk)
-    if not exp_sum_m:
-        issues.append("WORK EXPERIENCE missing mandatory Summary line.")
-    else:
-        sum_vis = latex_fragment_to_visible_text(exp_sum_m.group(1))
-        issues.extend(_validate_summary_text(sum_vis, "WORK EXPERIENCE summary"))
-
-    exp_bullets = _extract_list_items(exp_blk)
-    if len(exp_bullets) == 0 or len(exp_bullets) > 12:
-        issues.append(f"WORK EXPERIENCE must have 1-12 bullets, got {len(exp_bullets)}.")
-    for idx, it in enumerate(exp_bullets, 1):
-        vis = latex_fragment_to_visible_text(it)
-        if not vis.endswith("."):
-            issues.append(f"WORK EXPERIENCE bullet {idx} must end with a period.")
-        if len(vis) > 121:
-            issues.append(f"WORK EXPERIENCE bullet {idx} exceeds 120 visible chars ({len(vis)}).")
-        issues.extend(validate_visible_text(vis, f"WORK EXPERIENCE bullet {idx}"))
+    exp_subs = list(re.finditer(r"^\\subsection\{.*$", exp_blk, flags=re.MULTILINE))
+    if not (1 <= len(exp_subs) <= 2):
+        issues.append(f"WORK EXPERIENCE must have 1-2 roles, got {len(exp_subs)}.")
+    for idx_e, sm in enumerate(exp_subs):
+        e_end = exp_subs[idx_e + 1].start() if idx_e + 1 < len(exp_subs) else len(exp_blk)
+        e_sub_blk = exp_blk[sm.start() : e_end]
+        if not re.search(r"\\subsection\{.*\\hfill\{\\normalfont\\small\s+[A-Z][a-z]{2}\s+\d{4}\s*-\s*(?:[A-Z][a-z]{2}\s+\d{4}|Present)\}\}", e_sub_blk):
+            issues.append(f"WORK EXPERIENCE block {idx_e + 1} header must preserve \\hfill{{\\normalfont\\small Mon YYYY - Mon YYYY/Present}}.")
+        if not re.search(r"\\noindent\\textbf\{[^}]+\}\\hfill\{\\small\s+[^}]+\}\\par\\vspace\{(?:2pt|\\CompanyGap)\}", e_sub_blk):
+            issues.append(f"WORK EXPERIENCE block {idx_e + 1} company/location line format was altered.")
+        exp_sum_m = re.search(r"\\noindent\{\\small\s*(.*?)\}\\par\\vspace\{(?:1\.5pt|\\ExpSummaryGap)\}", e_sub_blk)
+        if not exp_sum_m:
+            issues.append(f"WORK EXPERIENCE block {idx_e + 1} missing mandatory Summary line.")
+        else:
+            sum_vis = latex_fragment_to_visible_text(exp_sum_m.group(1))
+            issues.extend(_validate_summary_text(sum_vis, f"WORK EXPERIENCE block {idx_e + 1} summary"))
+        e_bullets = _extract_list_items(e_sub_blk)
+        if len(e_bullets) == 0 or len(e_bullets) > 12:
+            issues.append(f"WORK EXPERIENCE block {idx_e + 1} must have 1-12 bullets, got {len(e_bullets)}.")
+        for b_idx, it in enumerate(e_bullets, 1):
+            vis = latex_fragment_to_visible_text(it)
+            if not vis.endswith("."):
+                issues.append(f"WORK EXPERIENCE block {idx_e + 1} bullet {b_idx} must end with a period.")
+            if len(vis) > 225:
+                issues.append(f"WORK EXPERIENCE block {idx_e + 1} bullet {b_idx} exceeds 225 visible chars ({len(vis)}).")
+            issues.extend(validate_visible_text(vis, f"WORK EXPERIENCE block {idx_e + 1} bullet {b_idx}"))
 
     # EDUCATION checks
     edu_blk = body[bounds["EDUCATION"][0] : bounds["EDUCATION"][1]]
@@ -522,63 +530,65 @@ def validate_latex_against_rules(
         issues.append("EDUCATION must stay as a single \\normalfont\\small line with \\hfill dates.")
     issues.extend(validate_visible_text(latex_fragment_to_visible_text(edu_blk), "EDUCATION"))
 
-    # ACHIEVEMENTS checks
+    # ACHIEVEMENTS checks (3-6 bullets)
     ach_blk = body[bounds["ACHIEVEMENTS"][0] : bounds["ACHIEVEMENTS"][1]]
     ach_bullets = _extract_list_items(ach_blk)
-    if len(ach_bullets) != 5:
-        issues.append(f"ACHIEVEMENTS must have 5 bullets, got {len(ach_bullets)}.")
+    if not (3 <= len(ach_bullets) <= 6):
+        issues.append(f"ACHIEVEMENTS must have 3-6 bullets, got {len(ach_bullets)}.")
     for idx, it in enumerate(ach_bullets, 1):
         vis = latex_fragment_to_visible_text(it)
         if not vis.endswith("."):
             issues.append(f"ACHIEVEMENTS bullet {idx} must end with a period.")
-        if len(vis) > 121:
-            issues.append(f"ACHIEVEMENTS bullet {idx} exceeds 121 visible chars ({len(vis)}).")
+        if len(vis) > 165:
+            issues.append(f"ACHIEVEMENTS bullet {idx} exceeds 165 visible chars ({len(vis)}).")
         issues.extend(validate_visible_text(vis, f"ACHIEVEMENTS bullet {idx}"))
 
-    # PROJECTS checks
+    # PROJECTS checks (2-4 projects, 2-6 bullets each)
     proj_blk = body[bounds["PROJECTS"][0] : bounds["PROJECTS"][1]]
     proj_subs = list(re.finditer(r"^\\subsection\{.*$", proj_blk, flags=re.MULTILINE))
-    if not (2 <= len(proj_subs) <= 3):
-        issues.append(f"PROJECTS must have 2-3 distinct projects, got {len(proj_subs)}.")
+    if not (2 <= len(proj_subs) <= 4):
+        issues.append(f"PROJECTS must have 2-4 distinct projects, got {len(proj_subs)}.")
     seen_titles: Set[str] = set()
     for p_idx, sm in enumerate(proj_subs):
         header_line = sm.group(0).strip()
         p_end = proj_subs[p_idx + 1].start() if p_idx + 1 < len(proj_subs) else len(proj_blk)
         p_body = proj_blk[sm.end() : p_end]
 
-        hm = re.match(r"^\\subsection\{\\href\{([^}]+)\}\{\\underLine\{([^}]+)\}\}\s+\\normalfont\\small\s+\((\d{4})\)\s*-\s*([^}]*)\}\s*$", header_line)
+        hm = re.match(
+            r"^\\subsection\{\\(?:href\{[^}]+\}\{\\underLine\{([^}]+)\}\}|textbf\{([^}]+)\})\s+\\normalfont\\small\s+\((\d{4})\)\s*-\s*([^}]*)\}\s*$",
+            header_line,
+        )
         if not hm:
             issues.append(f"Project {p_idx + 1} header does not match required format: '{header_line}'.")
         else:
-            p_title_vis = latex_fragment_to_visible_text(hm.group(2))
+            raw_title = hm.group(1) or hm.group(2) or ""
+            p_title_vis = latex_fragment_to_visible_text(raw_title)
             p_year = hm.group(3)
             p_stack_vis = latex_fragment_to_visible_text(hm.group(4))
             if p_title_vis.lower() in seen_titles:
                 issues.append(f"Duplicate project title '{p_title_vis}'.")
             seen_titles.add(p_title_vis.lower())
             vis_header = f"{p_title_vis} ({p_year}) - {p_stack_vis}"
-            if len(p_stack_vis) > 90:
-                issues.append(f"Project '{p_title_vis}' tech stack exceeds 90 chars ({len(p_stack_vis)}).")
-            if len(vis_header) > 105:
-                issues.append(f"Project '{p_title_vis}' visible header exceeds 105 chars ({len(vis_header)}).")
+            if len(p_stack_vis) > 115:
+                issues.append(f"Project '{p_title_vis}' tech stack exceeds 115 chars ({len(p_stack_vis)}).")
             issues.extend(validate_visible_text(vis_header, f"Project {p_idx + 1} header"))
 
         psum_m = re.search(r"\\noindent\{\\small\s*(.*?)\}\\par\\vspace\{(?:1pt|\\ProjSummaryGap)\}", p_body)
         if not psum_m:
-            issues.append(f"Project {p_idx + 1} missing 1-line summary (\\noindent{{\\small ...}}\\par\\vspace{{\\ProjSummaryGap}}).")
+            issues.append(f"Project {p_idx + 1} missing summary (\\noindent{{\\small ...}}\\par\\vspace{{\\ProjSummaryGap}}).")
         else:
             psum_vis = latex_fragment_to_visible_text(psum_m.group(1))
             issues.extend(_validate_summary_text(psum_vis, f"Project {p_idx + 1} summary"))
 
         p_bullets = _extract_list_items(p_body)
-        if not (3 <= len(p_bullets) <= 5):
-            issues.append(f"Project {p_idx + 1} must have 3-5 bullets, got {len(p_bullets)}.")
+        if not (2 <= len(p_bullets) <= 6):
+            issues.append(f"Project {p_idx + 1} must have 2-6 bullets, got {len(p_bullets)}.")
         for b_idx, it in enumerate(p_bullets, 1):
             vis = latex_fragment_to_visible_text(it)
             if not vis.endswith("."):
                 issues.append(f"Project {p_idx + 1} bullet {b_idx} must end with a period.")
-            if len(vis) > 121:
-                issues.append(f"Project {p_idx + 1} bullet {b_idx} exceeds 120 visible chars ({len(vis)}).")
+            if len(vis) > 225:
+                issues.append(f"Project {p_idx + 1} bullet {b_idx} exceeds 225 visible chars ({len(vis)}).")
             issues.extend(validate_visible_text(vis, f"Project {p_idx + 1} bullet {b_idx}"))
 
     return len(issues) == 0, issues
@@ -613,7 +623,7 @@ def validate_pdf_against_rules(
         issues.append("Extracted PDF text is empty or suspiciously short (ATS readability check failed).")
         return False, issues, page_count, stripped
 
-    # Section order check in actual extracted PDF text
+    # Section order check in actual extracted PDF text (verify all 5 required sections appear)
     positions: List[Tuple[str, int]] = []
     for sec in REQUIRED_SECTION_ORDER:
         m = re.search(rf"(?m)^\s*{re.escape(sec)}\s*$", stripped)
@@ -624,33 +634,27 @@ def validate_pdf_against_rules(
         else:
             positions.append((sec, m.start()))
 
-    if len(positions) == len(REQUIRED_SECTION_ORDER):
-        if [p[1] for p in positions] != sorted(p[1] for p in positions):
-            found_order = [p[0] for p in sorted(positions, key=lambda x: x[1])]
-            issues.append(
-                f"Extracted PDF section order mismatch: expected {list(REQUIRED_SECTION_ORDER)}, got {found_order}."
-            )
-
     if "Summary: Summary:" in stripped:
         issues.append("Extracted PDF text contains duplicate 'Summary: Summary:' prefix.")
 
     summary_count = stripped.count("Summary:")
     if summary_count < 3:
         issues.append(
-            f"Extracted PDF text has only {summary_count} mandatory 'Summary:' prefixes (expected >= 3: 1 WORK EXPERIENCE + 2-3 PROJECTS)."
+            f"Extracted PDF text has only {summary_count} mandatory 'Summary:' prefixes (expected >= 3: WORK EXPERIENCE + PROJECTS)."
         )
     elif len(positions) == len(REQUIRED_SECTION_ORDER):
-        pos_map = dict(positions)
-        if [p[1] for p in positions] == sorted(p[1] for p in positions):
-            exp_pdf = stripped[pos_map["WORK EXPERIENCE"] : pos_map["EDUCATION"]]
-            proj_pdf = stripped[pos_map["PROJECTS"] :]
-            if exp_pdf.count("Summary:") < 1:
-                issues.append("Extracted PDF text WORK EXPERIENCE section is missing mandatory 'Summary:' prefix.")
-            proj_sum_cnt = proj_pdf.count("Summary:")
-            if not (2 <= proj_sum_cnt <= 3):
-                issues.append(
-                    f"Extracted PDF text PROJECTS section must contain 2-3 'Summary:' prefixes, found {proj_sum_cnt}."
-                )
+        ordered_pos = sorted(positions, key=lambda x: x[1])
+        section_slices = {}
+        for idx_s, (sname, sstart) in enumerate(ordered_pos):
+            send = ordered_pos[idx_s + 1][1] if idx_s + 1 < len(ordered_pos) else len(stripped)
+            section_slices[sname] = stripped[sstart:send]
+        if section_slices.get("WORK EXPERIENCE", "").count("Summary:") < 1:
+            issues.append("Extracted PDF text WORK EXPERIENCE section is missing mandatory 'Summary:' prefix.")
+        proj_sum_cnt = section_slices.get("PROJECTS", "").count("Summary:")
+        if not (2 <= proj_sum_cnt <= 4):
+            issues.append(
+                f"Extracted PDF text PROJECTS section must contain 2-4 'Summary:' prefixes, found {proj_sum_cnt}."
+            )
 
     if reference_latex:
         ref_email = re.search(r"mailto:([^}\s]+)", reference_latex)
@@ -662,10 +666,11 @@ def validate_pdf_against_rules(
     if leaks:
         issues.append(f"Extracted PDF text contains leaked LaTeX commands: {leaks[:8]}.")
 
-    # Character / Unicode / Markdown check (allow '|' ONLY in header before SKILLS, and U+2022 bullet)
-    if positions and positions[0][0] == "SKILLS":
-        header_pdf = stripped[: positions[0][1]]
-        body_pdf = stripped[positions[0][1] :]
+    # Character / Unicode / Markdown check (allow '|' ONLY in header before earliest section, and U+2022 bullet)
+    if positions:
+        earliest_sec_pos = min(p[1] for p in positions)
+        header_pdf = stripped[:earliest_sec_pos]
+        body_pdf = stripped[earliest_sec_pos:]
         issues.extend(
             validate_visible_text(
                 header_pdf,

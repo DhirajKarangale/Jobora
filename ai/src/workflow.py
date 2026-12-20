@@ -148,9 +148,19 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
             enable_resume_creation = os.getenv("ENABLE_RESUME_CREATION", "true").strip().lower() not in (
                 "0", "false", "no", "off"
             )
+            require_direct_link = os.getenv("REQUIRE_DIRECT_APPLY_LINK", "false").strip().lower() in (
+                "1", "true", "yes", "on"
+            )
+            reuse_existing = os.getenv("REUSE_EXISTING_RESUMES", "false").strip().lower() in (
+                "1", "true", "yes", "on"
+            )
             ran_pipeline = False
             if enable_resume_creation:
-                is_direct_link, link_reason = check_direct_company_apply_link(job)
+                is_direct_link, link_reason = (
+                    check_direct_company_apply_link(job)
+                    if require_direct_link
+                    else (True, "")
+                )
                 if not is_direct_link:
                     logger.info(
                         "Skipping resume creation for job %s (%s - %s): %s",
@@ -167,6 +177,8 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
                         cleaned_text=str(result.get("cleaned_description") or ""),
                         conn=conn,
                         persist_path=False,
+                        require_direct_link=require_direct_link,
+                        reuse_existing=reuse_existing,
                     )
                     if not resume_result.skipped:
                         ran_pipeline = True
@@ -203,14 +215,40 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
             if not ran_pipeline:
                 _attach_deterministic_diagnostics(fit_resume, eligible_flag=True)
         else:
-            # Provide full 5-output diagnostic evaluation for ineligible jobs as well (0 extra LLM calls)
+            # Evaluate/optimize closest track for ineligible jobs when PROCESS_INELIGIBLE_RESUMES=true; else deterministic diagnostics.
             fb_profile, _ = select_resume_deterministically(
                 structured_data,
                 job_role=str(job.get("role") or ""),
                 raw_text=str(job.get("description") or ""),
                 role_category=role_category if role_category in VALID_RESUMES else None,
             )
-            _attach_deterministic_diagnostics(fb_profile or "MERN", eligible_flag=False)
+            chosen_fb = fb_profile or "MERN"
+            process_ineligible = os.getenv("PROCESS_INELIGIBLE_RESUMES", "false").strip().lower() in (
+                "1", "true", "yes", "on"
+            )
+            ran_inelig = False
+            if process_ineligible and os.getenv("ENABLE_RESUME_CREATION", "true").strip().lower() not in ("0", "false", "no", "off"):
+                resume_result = run_resume_creation_pipeline(
+                    job=job,
+                    profile_name=chosen_fb,
+                    structured_data=structured_data,
+                    cleaned_text=str(result.get("cleaned_description") or ""),
+                    conn=conn,
+                    persist_path=False,
+                    require_direct_link=False,
+                    reuse_existing=False,
+                )
+                if not resume_result.skipped:
+                    ran_inelig = True
+                    structured_data.update(resume_result.to_metadata_dict())
+                    matched_role = resume_result.matched_role or None
+                    resume_match_score = round(float(resume_result.matching_score), 2)
+                    selection_probability = round(float(resume_result.selection_probability), 2)
+                    shortlisting_chances = resume_result.shortlisting_chances or None
+                    if resume_result.success and resume_result.resume_path:
+                        resume_path = resume_result.resume_path
+            if not ran_inelig:
+                _attach_deterministic_diagnostics(chosen_fb, eligible_flag=False)
 
         existing_status = str(job.get("status") or "").strip().lower()
         if existing_status in ("applied", "expired"):

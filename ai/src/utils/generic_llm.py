@@ -3,6 +3,8 @@ import logging
 import os
 import re
 import sys
+import threading
+import warnings
 from typing import Any, Optional
 
 from dotenv import load_dotenv
@@ -28,6 +30,9 @@ _DEFAULT_LLM_TIMEOUT_SECONDS = 60.0
 _LLM_CONFIG_CACHE: dict[str, Any] = {"mtime": None, "configs": {}}
 
 _DEFAULT_HF_MODELS = ["qwen2_5", "llama3_3_70b", "deepseek_v3", "llama3"]
+_GROQ_MODELS = ("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b")
+_GROQ_TPM_LIMIT = 8000
+_GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash")
 _PERMANENT_KEY_ERROR_MARKERS = (
     "401 unauthorized",
     "402 payment required",
@@ -37,6 +42,10 @@ _PERMANENT_KEY_ERROR_MARKERS = (
     "invalid api key",
     "api_key_invalid",
     "api key not valid",
+    "organization has been restricted",
+    "account_deactivated",
+    "account has been suspended",
+    "billing_not_active",
     "payment required",
     "purchase pre-paid credits",
     "pre-paid credits",
@@ -51,6 +60,7 @@ _HF_MODEL_ERROR_MARKERS = (
     "stopiteration",
 )
 
+_STATE_LOCK = threading.Lock()
 _permanent_exhausted_keys: dict[str, set[int]] = {
     "groq": set(),
     "gemini": set(),
@@ -97,14 +107,15 @@ def _load_llm_configs() -> dict[str, dict[str, Any]]:
         mtime = os.path.getmtime(_LLMS_JSON_PATH)
     except OSError:
         return {}
-    if _LLM_CONFIG_CACHE["mtime"] == mtime:
-        return _LLM_CONFIG_CACHE["configs"]
-    with open(_LLMS_JSON_PATH, "r", encoding="utf-8") as f:
-        items = json.load(f)
-    configs = {item["name"]: item for item in items if isinstance(item, dict) and "name" in item}
-    _LLM_CONFIG_CACHE["mtime"] = mtime
-    _LLM_CONFIG_CACHE["configs"] = configs
-    return configs
+    with _STATE_LOCK:
+        if _LLM_CONFIG_CACHE["mtime"] == mtime:
+            return _LLM_CONFIG_CACHE["configs"]
+        with open(_LLMS_JSON_PATH, "r", encoding="utf-8") as f:
+            items = json.load(f)
+        configs = {item["name"]: item for item in items if isinstance(item, dict) and "name" in item}
+        _LLM_CONFIG_CACHE["mtime"] = mtime
+        _LLM_CONFIG_CACHE["configs"] = configs
+        return configs
 
 
 def _extract_message_text(response: Any) -> str:
@@ -150,13 +161,25 @@ def _is_hf_model_error(err: Exception) -> bool:
 
 
 def _iter_active_key_indices(provider: str, total_keys: int) -> list[int]:
-    """Returns active key indices in round-robin order starting from the provider cursor."""
+    """Returns active key indices in round-robin order and advances cursor thread-safely."""
     if total_keys <= 0:
         return []
-    start = _key_cursors.get(provider, 0) % total_keys
-    exhausted = _permanent_exhausted_keys.setdefault(provider, set())
-    ordered = [(start + offset) % total_keys for offset in range(total_keys)]
-    return [idx for idx in ordered if idx not in exhausted]
+    with _STATE_LOCK:
+        start = _key_cursors.get(provider, 0) % total_keys
+        exhausted = _permanent_exhausted_keys.setdefault(provider, set())
+        ordered = [(start + offset) % total_keys for offset in range(total_keys)]
+        active = [idx for idx in ordered if idx not in exhausted]
+        if active:
+            _key_cursors[provider] = (active[0] + 1) % total_keys
+        return active
+
+
+def _record_key_outcome(provider: str, idx: int, total_keys: int, permanent_fail: bool = False) -> None:
+    with _STATE_LOCK:
+        if permanent_fail:
+            _permanent_exhausted_keys.setdefault(provider, set()).add(idx)
+        if total_keys > 0:
+            _key_cursors[provider] = (idx + 1) % total_keys
 
 
 def _resolve_hf_models(model_names: Optional[list[str]]) -> list[dict[str, Any]]:
@@ -188,58 +211,80 @@ def _resolve_hf_models(model_names: Optional[list[str]]) -> list[dict[str, Any]]
 
 
 def _try_groq(query: str, temperature: float) -> Optional[str]:
-    """Attempts completion via Groq keys."""
+    """Attempts completion via Groq keys across available high-quality Groq models."""
     groq_keys = _parse_keys("GROQ_API_KEY")
     active_indices = _iter_active_key_indices("groq", len(groq_keys))
     if not active_indices:
         return None
 
-    logger.info("Trying Groq provider...")
+    # Estimate tokens conservatively (Groq on_demand models enforce 8,000 TPM per request).
+    est_prompt_tokens = max(1, len(query) // 3) + 180
+    if est_prompt_tokens > _GROQ_TPM_LIMIT - 1200:
+        logger.info(
+            "Prompt (~%d est tokens, %d chars) too close to Groq %d TPM limit; falling back to Gemini directly.",
+            est_prompt_tokens,
+            len(query),
+            _GROQ_TPM_LIMIT,
+        )
+        return None
+
     try:
         from langchain_groq import ChatGroq
     except ImportError:
         logger.warning("langchain_groq is not installed, skipping Groq.")
         return None
 
-    model_name = "openai/gpt-oss-120b"
+    logger.info("Trying Groq provider...")
     timeout = _get_llm_timeout_seconds()
-    for idx in active_indices:
-        logger.info(f"Trying Groq key {idx + 1}/{len(groq_keys)}")
-        try:
-            llm = ChatGroq(
-                model_name=model_name,
-                groq_api_key=groq_keys[idx],
-                temperature=temperature,
-                max_tokens=2500,
-                reasoning_effort="low",
-                max_retries=0,
-                request_timeout=timeout,
-            )
-            text = _extract_message_text(llm.invoke(query))
-            if not text.strip():
-                raise ValueError("Empty response returned by Groq.")
-            _key_cursors["groq"] = (idx + 1) % len(groq_keys)
-            return text
-        except Exception as e:
-            logger.warning(f"Error with Groq key {idx + 1}: {e}")
-            if _is_permanent_key_error(e):
-                _permanent_exhausted_keys["groq"].add(idx)
-            _key_cursors["groq"] = (idx + 1) % len(groq_keys)
-            # If the prompt itself exceeds Groq's per-request TPM payload limit (413 or Requested > Limit),
-            # cycling identical requests across remaining keys will fail identically.
-            err_lower = str(e).lower()
-            req_limit_match = re.search(r"limit\s+(\d+).*?requested\s+(\d+)", err_lower)
-            exceeds_tpm_limit = bool(
-                req_limit_match and int(req_limit_match.group(2)) > int(req_limit_match.group(1))
-            )
-            if _get_http_status_code(e) == 413 or "request too large" in err_lower or exceeds_tpm_limit:
-                logger.info("Prompt exceeds Groq payload/TPM limit; falling back to next provider immediately.")
-                break
+    max_tokens = min(2800, max(1100, _GROQ_TPM_LIMIT - est_prompt_tokens - 150))
+
+    for model_name in _GROQ_MODELS:
+        active_indices = _iter_active_key_indices("groq", len(groq_keys))
+        if not active_indices:
+            break
+
+        payload_too_large = False
+        for idx in active_indices:
+            logger.info("Trying Groq key %d/%d (%s)", idx + 1, len(groq_keys), model_name)
+            try:
+                kwargs: dict[str, Any] = {
+                    "model_name": model_name,
+                    "groq_api_key": groq_keys[idx],
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                    "max_retries": 0,
+                    "request_timeout": timeout,
+                }
+                if "gpt-oss" in model_name:
+                    kwargs["reasoning_effort"] = "low"
+                llm = ChatGroq(**kwargs)
+                text = _extract_message_text(llm.invoke(query))
+                if not text.strip():
+                    raise ValueError("Empty response returned by Groq.")
+                _record_key_outcome("groq", idx, len(groq_keys), permanent_fail=False)
+                return text
+            except Exception as e:
+                logger.warning("Error with Groq key %d (%s): %s", idx + 1, model_name, e)
+                _record_key_outcome("groq", idx, len(groq_keys), permanent_fail=_is_permanent_key_error(e))
+
+                err_lower = str(e).lower()
+                req_limit_match = re.search(r"limit\s+(\d+).*?requested\s+(\d+)", err_lower)
+                exceeds_tpm_limit = bool(
+                    req_limit_match and int(req_limit_match.group(2)) > int(req_limit_match.group(1))
+                )
+                if _get_http_status_code(e) == 413 or "request too large" in err_lower or exceeds_tpm_limit:
+                    logger.info("Prompt exceeds Groq payload/TPM limit on %s; falling back immediately.", model_name)
+                    payload_too_large = True
+                    break
+                if _get_http_status_code(e) == 404 or "model_not_found" in err_lower or "does not exist" in err_lower:
+                    break
+        if payload_too_large:
+            break
     return None
 
 
 def _try_gemini(query: str, temperature: float) -> Optional[str]:
-    """Attempts completion via Gemini keys."""
+    """Attempts completion via Gemini keys across fast/pro fallback models."""
     gemini_keys = _parse_keys("GEMINI_API_KEY")
     active_indices = _iter_active_key_indices("gemini", len(gemini_keys))
     if not active_indices:
@@ -252,28 +297,36 @@ def _try_gemini(query: str, temperature: float) -> Optional[str]:
         logger.warning("langchain_google_genai is not installed, skipping Gemini.")
         return None
 
-    model_name = "gemini-3.5-flash-lite"
     timeout = _get_llm_timeout_seconds()
-    for idx in active_indices:
-        logger.info(f"Trying Gemini key {idx + 1}/{len(gemini_keys)}")
-        try:
-            llm = ChatGoogleGenerativeAI(
-                model=model_name,
-                google_api_key=gemini_keys[idx],
-                temperature=temperature,
-                max_retries=0,
-                timeout=timeout,
-            )
-            text = _extract_message_text(llm.invoke(query))
-            if not text.strip():
-                raise ValueError("Empty response returned by Gemini.")
-            _key_cursors["gemini"] = (idx + 1) % len(gemini_keys)
-            return text
-        except Exception as e:
-            logger.warning(f"Error with Gemini key {idx + 1}: {e}")
-            if _is_permanent_key_error(e):
-                _permanent_exhausted_keys["gemini"].add(idx)
-            _key_cursors["gemini"] = (idx + 1) % len(gemini_keys)
+    for model_name in _GEMINI_MODELS:
+        active_indices = _iter_active_key_indices("gemini", len(gemini_keys))
+        if not active_indices:
+            break
+
+        for idx in active_indices:
+            logger.info("Trying Gemini key %d/%d (%s)", idx + 1, len(gemini_keys), model_name)
+            try:
+                with warnings.catch_warnings():
+                    warnings.filterwarnings(
+                        "ignore",
+                        message=r".*uses fixed sampling defaults.*",
+                        category=UserWarning,
+                    )
+                    llm = ChatGoogleGenerativeAI(
+                        model=model_name,
+                        google_api_key=gemini_keys[idx],
+                        temperature=temperature,
+                        max_retries=0,
+                        timeout=timeout,
+                    )
+                    text = _extract_message_text(llm.invoke(query))
+                if not text.strip():
+                    raise ValueError("Empty response returned by Gemini.")
+                _record_key_outcome("gemini", idx, len(gemini_keys), permanent_fail=False)
+                return text
+            except Exception as e:
+                logger.warning("Error with Gemini key %d (%s): %s", idx + 1, model_name, e)
+                _record_key_outcome("gemini", idx, len(gemini_keys), permanent_fail=_is_permanent_key_error(e))
     return None
 
 
@@ -357,16 +410,14 @@ def _try_huggingface(
                 text = invoker(cfg, hf_keys[idx], query, temperature)
                 if not text.strip():
                     raise ValueError("Empty response returned by HuggingFace.")
-                _key_cursors["hf"] = (idx + 1) % len(hf_keys)
+                _record_key_outcome("hf", idx, len(hf_keys), permanent_fail=False)
                 return text
             except Exception as e:
                 logger.warning(f"Error with HuggingFace key {idx + 1} on '{model_id}': {e}")
                 if _is_hf_model_error(e):
                     # Model/provider unavailable: try the next model without penalizing this token.
                     break
-                if _is_permanent_key_error(e):
-                    _permanent_exhausted_keys["hf"].add(idx)
-                _key_cursors["hf"] = (idx + 1) % len(hf_keys)
+                _record_key_outcome("hf", idx, len(hf_keys), permanent_fail=_is_permanent_key_error(e))
 
     return None
 

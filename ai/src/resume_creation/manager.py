@@ -2,7 +2,7 @@ import logging
 import os
 import re
 import tempfile
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from utils.db import update_job
 
@@ -32,10 +32,19 @@ def sanitize_filename_segment(value: str, fallback: str, max_len: int = 50) -> s
     return text[:max_len].rstrip("_") or fallback
 
 
-def build_resume_filename(company: str, role: str, extension: str = ".pdf") -> str:
+def build_resume_filename(
+    company: str,
+    role: str,
+    extension: str = ".pdf",
+    job_id: Optional[str] = None,
+) -> str:
     company_slug = sanitize_filename_segment(company, fallback="company")
     role_slug = sanitize_filename_segment(role, fallback="role")
     ext = extension if extension.startswith(".") else f".{extension}"
+    if job_id:
+        id_slug = sanitize_filename_segment(str(job_id)[:8], fallback="")
+        if id_slug:
+            return f"resume_{company_slug}_{role_slug}_{id_slug}{ext}"
     return f"resume_{company_slug}_{role_slug}{ext}"
 
 
@@ -44,6 +53,7 @@ def save_generated_resume(
     company: str,
     role: str,
     output_dir: Optional[str] = None,
+    job_id: Optional[str] = None,
 ) -> str:
     if not pdf_bytes:
         raise ValueError("Cannot save empty resume PDF bytes.")
@@ -51,7 +61,7 @@ def save_generated_resume(
     target_dir = get_generated_resumes_dir(output_dir)
     os.makedirs(target_dir, exist_ok=True)
 
-    filename = build_resume_filename(company, role, extension=".pdf")
+    filename = build_resume_filename(company, role, extension=".pdf", job_id=job_id)
     target_path = os.path.abspath(os.path.join(target_dir, filename))
 
     # Write atomically so partial PDFs are never served to the downloader

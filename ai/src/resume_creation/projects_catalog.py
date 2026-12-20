@@ -299,8 +299,11 @@ def lookup_catalog_project(name: str) -> Optional[CatalogProject]:
         return None
     if norm in catalog:
         return catalog[norm]
+    norm_clean = re.sub(r"[^a-z0-9]+", " ", norm.replace("&", " and ")).strip()
     for key, proj in catalog.items():
-        if key in norm or norm in key or proj.title.lower() == norm:
+        title_low = proj.title.lower()
+        key_clean = re.sub(r"[^a-z0-9]+", " ", title_low.replace("&", " and ")).strip()
+        if key in norm or norm in key or title_low == norm or (key_clean and (key_clean in norm_clean or norm_clean in key_clean)):
             return proj
     return None
 

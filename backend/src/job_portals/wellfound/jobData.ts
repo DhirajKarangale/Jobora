@@ -561,7 +561,10 @@ export async function getJobData(resilientBrowser: ResilientBrowser, jobIds: str
 
             if (applied) {
               console.log(`[Wellfound] Applied successfully for job ID: ${cleanJobId}`);
-              await saveEligibleAndAppliedJob(jobData);
+              const id = await saveEligibleAndAppliedJob(jobData);
+              if (id) {
+                await addToProcessStream({ id });
+              }
               incrementJobsAutoApplied();
               incrementJobsScraped();
             } else {

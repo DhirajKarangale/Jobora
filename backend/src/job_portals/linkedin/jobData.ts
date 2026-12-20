@@ -1347,7 +1347,7 @@ export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
               const result = await extractData(browser, cleanJobId, claim);
               if (result && result.id) {
                 if (result.autoApplied) incrementJobsAutoApplied();
-                else await addToProcessStream({ id: result.id });
+                await addToProcessStream({ id: result.id });
                 incrementJobsScraped();
               }
             }
