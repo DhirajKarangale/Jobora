@@ -50,7 +50,7 @@ export function ApplyStatusButton({
         ) : (
           <CheckCircle2 className="w-3.5 h-3.5 mr-1.5 text-muted-foreground/60" />
         )}
-        {isPending ? (targetIsApply ? "Marking apply" : "Unmarking apply") : isApplied ? "Applied" : "Mark Apply"}
+        {isPending ? (targetIsApply ? "Applying..." : "Updating...") : isApplied ? "Applied" : "Mark Apply"}
       </Button>
     );
   }
@@ -76,7 +76,7 @@ export function ApplyStatusButton({
       ) : (
         <CheckCircle2 className="w-3 h-3 text-muted-foreground/60" />
       )}
-      {isPending ? (targetIsApply ? "Marking apply" : "Unmarking apply") : isApplied ? "Applied" : "Mark Apply"}
+      {isPending ? (targetIsApply ? "Applying..." : "Updating...") : isApplied ? "Applied" : "Mark Apply"}
     </button>
   );
 }

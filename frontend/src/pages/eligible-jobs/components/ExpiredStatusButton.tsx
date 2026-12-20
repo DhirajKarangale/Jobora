@@ -49,7 +49,7 @@ export function ExpiredStatusButton({
         ) : (
           <XCircle className="w-3.5 h-3.5 mr-1.5 text-muted-foreground/60" />
         )}
-        {isPending ? (targetIsExpired ? "Marking Expired" : "Marking Active") : isExpired ? "Expired Job" : "Mark Expired"}
+        {isPending ? (targetIsExpired ? "Expiring..." : "Restoring...") : isExpired ? "Expired Job" : "Mark Expired"}
       </Button>
     );
   }
@@ -74,7 +74,7 @@ export function ExpiredStatusButton({
       ) : (
         <XCircle className="w-3 h-3 text-muted-foreground/60" />
       )}
-      {isPending ? (targetIsExpired ? "Marking Expired" : "Marking Active") : isExpired ? "Expired Job" : "Mark Expired"}
+      {isPending ? (targetIsExpired ? "Expiring..." : "Restoring...") : isExpired ? "Expired Job" : "Mark Expired"}
     </button>
   );
 }

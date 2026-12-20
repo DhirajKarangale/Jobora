@@ -82,7 +82,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={`sm:max-w-[800px] max-h-[90vh] overflow-y-auto overflow-x-hidden flex flex-col gap-6 p-6 transition-all duration-300 bg-background ${isAppliedState
+      <DialogContent className={`sm:max-w-[850px] max-h-[90vh] overflow-y-auto overflow-x-hidden flex flex-col gap-6 p-6 transition-all duration-300 bg-background ${isAppliedState
         ? "border-2 border-emerald-500/50 shadow-[0_0_20px_-3px_rgba(16,185,129,0.15)]"
         : isExpiredState
           ? "border-2 border-red-500/50 shadow-[0_0_20px_-3px_rgba(239,68,68,0.15)]"
