@@ -215,8 +215,8 @@ def get_pdf_page_count(pdf_path: str) -> int:
 
 
 def _replace_list_spacing(block: str, itemsep: str, topsep: str) -> str:
-    block = re.sub(r"itemsep\s*=\s*[-+]?\d*\.?\d+\s*[a-z]+", f"itemsep={itemsep}", block)
-    block = re.sub(r"topsep\s*=\s*[-+]?\d*\.?\d+\s*[a-z]+", f"topsep={topsep}", block)
+    block = re.sub(r"itemsep\s*=\s*(?:\\[A-Za-z]+|[-+]?\d*\.?\d+\s*[a-z]+)", f"itemsep={itemsep}", block)
+    block = re.sub(r"topsep\s*=\s*(?:\\[A-Za-z]+|[-+]?\d*\.?\d+\s*[a-z]+)", f"topsep={topsep}", block)
     return block
 
 

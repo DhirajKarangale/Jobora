@@ -226,6 +226,7 @@ def validate_visible_text(
     *,
     allow_email_at: bool = False,
     allow_bullet_glyph: bool = False,
+    allow_pipe: bool = False,
 ) -> List[str]:
     """Check visible resume text against Resume_Creation_Rules.md character constraints."""
     issues: List[str] = []
@@ -234,7 +235,8 @@ def validate_visible_text(
 
     scrubbed = _EMAIL_RE.sub(" ", text) if allow_email_at else text
 
-    bad_chars = sorted({ch for ch in scrubbed if ch in FORBIDDEN_VISIBLE_CHARS})
+    forbidden_set = FORBIDDEN_VISIBLE_CHARS - {"|"} if allow_pipe else FORBIDDEN_VISIBLE_CHARS
+    bad_chars = sorted({ch for ch in scrubbed if ch in forbidden_set})
     if bad_chars:
         issues.append(f"{context}: contains forbidden character(s) {bad_chars}.")
 
@@ -295,6 +297,56 @@ def _validate_summary_text(sum_vis: str, label: str) -> List[str]:
     return issues
 
 
+def _has_required_margins(preamble: str) -> bool:
+    literal_ok = all(
+        m in preamble
+        for m in ("left=0.35in", "right=0.35in", "top=0.2in", "bottom=0.2in")
+    )
+    var_ok = all(
+        m in preamble
+        for m in (
+            r"\PageMarginX",
+            "0.35in",
+            r"\PageMarginY",
+            "0.2in",
+            r"left=\PageMarginX",
+            r"right=\PageMarginX",
+            r"top=\PageMarginY",
+            r"bottom=\PageMarginY",
+        )
+    )
+    return literal_ok or var_ok
+
+
+def _has_required_list_spacing(preamble: str) -> bool:
+    literal_ok = "itemsep=1.0pt" in preamble and "topsep=0.9pt" in preamble
+    var_ok = all(
+        m in preamble
+        for m in (
+            r"\ListItemSep",
+            r"\ListTopSep",
+            r"itemsep=\ListItemSep",
+            r"topsep=\ListTopSep",
+        )
+    )
+    return literal_ok or var_ok
+
+
+def _pdftitle_matches_headline(pt_vis: str, headline_vis: str) -> bool:
+    norm = lambda s: re.sub(r"\s+", " ", s).strip().lower()
+    candidates: List[str] = []
+    for base in (
+        headline_vis,
+        re.sub(r"\s*\|\s*[^|]+,\s*India$", "", headline_vis, flags=re.IGNORECASE).strip(),
+    ):
+        if not base:
+            continue
+        candidates.append(f"Dhiraj Karangale - {base} Resume")
+        dash_variant = re.sub(r"\s*\|\s*", " - ", base).strip()
+        candidates.append(f"Dhiraj Karangale - {dash_variant} Resume")
+    return norm(pt_vis) in {norm(c) for c in candidates}
+
+
 def validate_latex_against_rules(
     latex_source: str,
     reference_latex: str = "",
@@ -338,23 +390,21 @@ def validate_latex_against_rules(
     preamble = src[: begin_idx + len(r"\begin{document}")]
     body = src[begin_idx + len(r"\begin{document}") : end_idx]
 
-    # Preamble invariants
+    # Preamble invariants (supports both reusable \newlength vars and legacy literal values)
     for marker, desc in (
         (r"letterpaper", "letterpaper option"),
         (r"10pt", "10pt font size"),
         ("Ligatures={NoCommon,TeXOff}", "Ligatures={NoCommon,TeXOff}"),
-        ("left=0.35in", "left=0.35in margin"),
-        ("right=0.35in", "right=0.35in margin"),
-        ("top=0.2in", "top=0.2in margin"),
-        ("bottom=0.2in", "bottom=0.2in margin"),
-        ("itemsep=1.0pt", "itemsep=1.0pt list spacing"),
-        ("topsep=0.9pt", "topsep=0.9pt list spacing"),
         (r"\pagestyle{empty}", "\\pagestyle{empty}"),
         (r"\raggedright", "\\raggedright"),
         (r"\raggedbottom", "\\raggedbottom"),
     ):
         if marker not in preamble:
             issues.append(f"Preamble missing required setting: {desc}.")
+    if not _has_required_margins(preamble):
+        issues.append("Preamble missing required margins (0.35in L/R, 0.2in T/B or \\PageMarginX/Y vars).")
+    if not _has_required_list_spacing(preamble):
+        issues.append("Preamble missing required list spacing (\\ListItemSep/\\ListTopSep vars or literal pt).")
 
     # Section order & exact names
     sec_order, bounds = _extract_section_bounds(body)
@@ -374,23 +424,24 @@ def validate_latex_against_rules(
         issues.append("Missing role headline line (\\fontsize...\\selectfont).")
     else:
         headline_vis = latex_fragment_to_visible_text(hl_match.group(1))
-        if len(headline_vis) > 58:
-            issues.append(f"Role headline exceeds 58 chars ({len(headline_vis)}): '{headline_vis}'.")
-        issues.extend(validate_visible_text(headline_vis, "Headline"))
+        if len(headline_vis) > 70:
+            issues.append(f"Role headline exceeds 70 chars ({len(headline_vis)}): '{headline_vis}'.")
+        issues.extend(validate_visible_text(headline_vis, "Headline", allow_pipe=True))
 
         pt_match = re.search(r"pdftitle=\{([^}]+)\}", preamble)
         if not pt_match:
             issues.append("Preamble missing pdftitle={...}.")
         else:
             pt_vis = latex_fragment_to_visible_text(pt_match.group(1))
-            expected_pt = f"Dhiraj Karangale - {headline_vis} Resume"
-            if pt_vis != expected_pt:
+            if len(pt_vis) > 85:
+                issues.append(f"pdftitle exceeds 85 chars ({len(pt_vis)}): '{pt_vis}'.")
+            if not _pdftitle_matches_headline(pt_vis, headline_vis):
                 issues.append(
-                    f"pdftitle '{pt_vis}' does not match headline ('{expected_pt}')."
+                    f"pdftitle '{pt_vis}' does not sync with headline '{headline_vis}'."
                 )
 
     header_vis = latex_fragment_to_visible_text(header_raw)
-    issues.extend(validate_visible_text(header_vis, "Header", allow_email_at=True))
+    issues.extend(validate_visible_text(header_vis, "Header", allow_email_at=True, allow_pipe=True))
 
     # URL integrity checks
     cur_urls = extract_href_urls(src)
@@ -408,15 +459,11 @@ def validate_latex_against_rules(
         if ref_begin != -1 and ref_end > ref_begin:
             ref_body = reference_latex[ref_begin:ref_end]
             _, ref_bounds = _extract_section_bounds(ref_body)
-            # Contact & Achievements & Education URLs must always stay intact
+            # Contact & Education URLs must always stay intact; any URL anywhere must come from reference or catalog
             if "SKILLS" in ref_bounds:
                 for u in extract_href_urls(ref_body[: ref_bounds["SKILLS"][0]]):
                     if u not in cur_urls:
                         issues.append(f"Contact URL dropped/altered: '{u}'.")
-            if "ACHIEVEMENTS" in ref_bounds:
-                for u in extract_href_urls(ref_body[ref_bounds["ACHIEVEMENTS"][0] : ref_bounds["ACHIEVEMENTS"][1]]):
-                    if u not in cur_urls:
-                        issues.append(f"Achievement URL dropped/altered: '{u}'.")
             if "EDUCATION" in ref_bounds:
                 for u in extract_href_urls(ref_body[ref_bounds["EDUCATION"][0] : ref_bounds["EDUCATION"][1]]):
                     if u not in cur_urls:
@@ -449,9 +496,9 @@ def validate_latex_against_rules(
     exp_blk = body[bounds["WORK EXPERIENCE"][0] : bounds["WORK EXPERIENCE"][1]]
     if not re.search(r"\\subsection\{.*\\hfill\{\\normalfont\\small\s+[A-Z][a-z]{2}\s+\d{4}\s*-\s*(?:[A-Z][a-z]{2}\s+\d{4}|Present)\}\}", exp_blk):
         issues.append("WORK EXPERIENCE role header format must preserve \\hfill{\\normalfont\\small Mon YYYY - Mon YYYY/Present}.")
-    if not re.search(r"\\noindent\\textbf\{[^}]+\}\\hfill\{\\small\s+[^}]+\}\\par\\vspace\{2pt\}", exp_blk):
+    if not re.search(r"\\noindent\\textbf\{[^}]+\}\\hfill\{\\small\s+[^}]+\}\\par\\vspace\{(?:2pt|\\CompanyGap)\}", exp_blk):
         issues.append("WORK EXPERIENCE company/location line format was altered.")
-    exp_sum_m = re.search(r"\\noindent\{\\small\s*(.*?)\}\\par\\vspace\{1\.5pt\}", exp_blk)
+    exp_sum_m = re.search(r"\\noindent\{\\small\s*(.*?)\}\\par\\vspace\{(?:1\.5pt|\\ExpSummaryGap)\}", exp_blk)
     if not exp_sum_m:
         issues.append("WORK EXPERIENCE missing mandatory Summary line.")
     else:
@@ -491,8 +538,8 @@ def validate_latex_against_rules(
     # PROJECTS checks
     proj_blk = body[bounds["PROJECTS"][0] : bounds["PROJECTS"][1]]
     proj_subs = list(re.finditer(r"^\\subsection\{.*$", proj_blk, flags=re.MULTILINE))
-    if len(proj_subs) != 3:
-        issues.append(f"PROJECTS must have exactly 3 distinct projects, got {len(proj_subs)}.")
+    if not (2 <= len(proj_subs) <= 3):
+        issues.append(f"PROJECTS must have 2-3 distinct projects, got {len(proj_subs)}.")
     seen_titles: Set[str] = set()
     for p_idx, sm in enumerate(proj_subs):
         header_line = sm.group(0).strip()
@@ -510,15 +557,15 @@ def validate_latex_against_rules(
                 issues.append(f"Duplicate project title '{p_title_vis}'.")
             seen_titles.add(p_title_vis.lower())
             vis_header = f"{p_title_vis} ({p_year}) - {p_stack_vis}"
-            if len(p_stack_vis) > 86:
-                issues.append(f"Project '{p_title_vis}' tech stack exceeds 86 chars ({len(p_stack_vis)}).")
+            if len(p_stack_vis) > 90:
+                issues.append(f"Project '{p_title_vis}' tech stack exceeds 90 chars ({len(p_stack_vis)}).")
             if len(vis_header) > 105:
                 issues.append(f"Project '{p_title_vis}' visible header exceeds 105 chars ({len(vis_header)}).")
             issues.extend(validate_visible_text(vis_header, f"Project {p_idx + 1} header"))
 
-        psum_m = re.search(r"\\noindent\{\\small\s*(.*?)\}\\par\\vspace\{1pt\}", p_body)
+        psum_m = re.search(r"\\noindent\{\\small\s*(.*?)\}\\par\\vspace\{(?:1pt|\\ProjSummaryGap)\}", p_body)
         if not psum_m:
-            issues.append(f"Project {p_idx + 1} missing 1-line summary (\\noindent{{\\small ...}}\\par\\vspace{{1pt}}).")
+            issues.append(f"Project {p_idx + 1} missing 1-line summary (\\noindent{{\\small ...}}\\par\\vspace{{\\ProjSummaryGap}}).")
         else:
             psum_vis = latex_fragment_to_visible_text(psum_m.group(1))
             issues.extend(_validate_summary_text(psum_vis, f"Project {p_idx + 1} summary"))
@@ -588,11 +635,9 @@ def validate_pdf_against_rules(
         issues.append("Extracted PDF text contains duplicate 'Summary: Summary:' prefix.")
 
     summary_count = stripped.count("Summary:")
-    if summary_count == 0:
-        issues.append("Extracted PDF text is missing mandatory 'Summary:' prefixes in WORK EXPERIENCE and PROJECTS.")
-    elif summary_count < 4:
+    if summary_count < 3:
         issues.append(
-            f"Extracted PDF text has only {summary_count}/4 mandatory 'Summary:' prefixes (1 WORK EXPERIENCE + 3 PROJECTS)."
+            f"Extracted PDF text has only {summary_count} mandatory 'Summary:' prefixes (expected >= 3: 1 WORK EXPERIENCE + 2-3 PROJECTS)."
         )
     elif len(positions) == len(REQUIRED_SECTION_ORDER):
         pos_map = dict(positions)
@@ -601,9 +646,10 @@ def validate_pdf_against_rules(
             proj_pdf = stripped[pos_map["PROJECTS"] :]
             if exp_pdf.count("Summary:") < 1:
                 issues.append("Extracted PDF text WORK EXPERIENCE section is missing mandatory 'Summary:' prefix.")
-            if proj_pdf.count("Summary:") != 3:
+            proj_sum_cnt = proj_pdf.count("Summary:")
+            if not (2 <= proj_sum_cnt <= 3):
                 issues.append(
-                    f"Extracted PDF text PROJECTS section must contain 3 'Summary:' prefixes, found {proj_pdf.count('Summary:')}."
+                    f"Extracted PDF text PROJECTS section must contain 2-3 'Summary:' prefixes, found {proj_sum_cnt}."
                 )
 
     if reference_latex:
@@ -616,14 +662,37 @@ def validate_pdf_against_rules(
     if leaks:
         issues.append(f"Extracted PDF text contains leaked LaTeX commands: {leaks[:8]}.")
 
-    # Character / Unicode / Markdown check (allow U+2022 bullet emitted by \textbullet)
-    issues.extend(
-        validate_visible_text(
-            stripped,
-            "Extracted PDF text",
-            allow_email_at=True,
-            allow_bullet_glyph=True,
+    # Character / Unicode / Markdown check (allow '|' ONLY in header before SKILLS, and U+2022 bullet)
+    if positions and positions[0][0] == "SKILLS":
+        header_pdf = stripped[: positions[0][1]]
+        body_pdf = stripped[positions[0][1] :]
+        issues.extend(
+            validate_visible_text(
+                header_pdf,
+                "Extracted PDF header",
+                allow_email_at=True,
+                allow_bullet_glyph=True,
+                allow_pipe=True,
+            )
         )
-    )
+        issues.extend(
+            validate_visible_text(
+                body_pdf,
+                "Extracted PDF body",
+                allow_email_at=False,
+                allow_bullet_glyph=True,
+                allow_pipe=False,
+            )
+        )
+    else:
+        issues.extend(
+            validate_visible_text(
+                stripped,
+                "Extracted PDF text",
+                allow_email_at=True,
+                allow_bullet_glyph=True,
+                allow_pipe=True,
+            )
+        )
 
     return len(issues) == 0, issues, page_count, stripped

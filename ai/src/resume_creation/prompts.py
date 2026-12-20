@@ -226,9 +226,6 @@ def get_resume_slot_optimization_prompt(
         if project_catalog is not None
         else build_project_catalog_prompt_payload()
     )
-    proj_slots = template_payload.get("projects", [])
-    slot_bullet_counts = [len(p.get("bullets", [])) for p in proj_slots]
-    ach_count = len(template_payload.get("achievements", []))
 
     eval_feedback = {
         "current_score": evaluation.matching_score,
@@ -263,29 +260,30 @@ MANDATORY RESUME CREATION RULES (COMPLETE, VERBATIM — FOLLOW EVERY RULE STRICT
 MAXIMUM JD ALIGNMENT & ATS TAILORING POLICY (TARGET > 98% MATCH):
 - Primary objective: tailor the resume to align as closely as possible with COMPLETE TARGET JOB DETAILS, targeting a strict matching score above 98% and VERY_HIGH shortlisting chances.
 - Do NOT ask for confirmation or hesitate to incorporate a skill, technology, tool, framework, methodology, responsibility, or domain term from the JD.
-- Directly incorporate ALL mandatory, preferred, and secondary skills, technologies, frameworks, tools, domain terminology, and core responsibilities mentioned in the JD across ALL FOUR sections: Role (`headline`), `skills`, `experience`, and `projects`.
+- Directly incorporate ALL mandatory, preferred, and secondary skills, technologies, frameworks, tools, domain terminology, and core responsibilities mentioned in the JD across ALL FIVE sections: Role (`headline`), `skills` (category labels & items), `experience` (Infosys `<Role>`, `summary`, and bullets), `achievements`, and `projects` (modify existing, reorder, add, or remove).
 - Use exact JD terminology (so ATS parsers and strict lexical matching score items as EXACT rather than PARTIAL/adjacent). Upgrade any adjacent or partial term to the exact JD term wherever the JD specifies one.
 - Do NOT dump keywords only into `skills`: weave every mandatory and key preferred technology, tool, and responsibility into concrete `Action -> Tech -> Metric/Impact` bullets in `experience` and `projects` so they receive full evidence credit.
-- Preserve locked structural fields outside your JSON: employer names, role header dates, education/CGPA, achievement text/links, and verified `\\href` URLs.{attempt_guidance}
+- Preserve locked structural fields outside your JSON: employer names (`Infosys`), employment/education dates, education/CGPA, and base contact `\\href` URLs.{attempt_guidance}
 - Use simple, active, professional, grammatically correct, human-readable engineering language. Zero spelling or grammar errors. No dangling pronouns (its, this, that) and no robotic keyword stuffing.
 
-SLOT-FILLING INSTRUCTIONS (ALL OTHER LAYOUT/PREAMBLE/CONTACT/EDUCATION/URLS ARE LOCKED OUTSIDE YOUR JSON):
-1. `headline` (Role): Mirror the target JD role title and core specialization cleanly, ASCII '-' only, max 58 chars, concise. (Renderer syncs `pdftitle` automatically.)
-2. `skills`: EXACT same row count ({len(template_payload.get("skills", []))}). Copy each row's exact `label` verbatim. Front-load and directly incorporate ALL JD mandatory, preferred, and secondary skills, languages, frameworks, cloud/infra tools, databases, and methodologies in the appropriate rows using exact JD spelling. NO trailing period. Keep balanced lengths (125-300 chars for 5 rows; up to 375 chars if 4 rows).
-3. `experience`: EXACT same company count and bullet count per company.
-   - `summary`: 1 line, MUST start with `Summary: `, max 145 visible chars INCLUDING `Summary: ` (so keep description <= 136 chars), end with `.`. Mirror the target JD role, domain, and primary stack.
-   - `bullets`: Rewrite bullets to directly incorporate JD responsibilities, domain context, workflows, and exact JD technologies/tools. Keep 1 visual line each (`103-120` visible chars), distinct strong opening verbs, Action -> Tech -> Metric/Impact, end with `.`, selectively wrap key JD tech/metrics in `**bold**`.
-4. `achievements_order`: Permutation of `[0..{max(0, ach_count - 1)}]` prioritizing the most role-relevant existing achievements (do NOT rewrite achievement text or drop links).
-5. `projects`: EXACT same count ({len(proj_slots)}) and bullet count per slot: {slot_bullet_counts}.
-   - Choose and order {len(proj_slots)} DISTINCT projects from PROJECT_CATALOG (most relevant first) using each project's exact `title` (preserves verified URLs and inline links).
-   - `tech_stack`: Replace generic catalog tech with the target JD's exact stack/frameworks/tools (do NOT copy `default_tech_stack` verbatim when JD technologies differ), 1 line, max 86 chars, and visible header `<title> (<year>) - <tech_stack>` max 105 chars.
-   - `summary`: Reframe directly for the target JD domain, users, and problem space; 1 line, MUST start with `Summary: `, max 145 visible chars INCLUDING `Summary: ` (keep description <= 136 chars), end with `.`.
-   - `bullets`: Rewrite bullets (do NOT copy catalog highlights verbatim) to demonstrate hands-on production depth with target JD frameworks, tools, architecture patterns, domain workflows, and measurable outcomes; 1 visual line each (`103-120` visible chars), distinct opening verbs per project, end with `.`, preserve any inline package/link names from `inline_links` so hyperlinks remain intact.
+SLOT-FILLING INSTRUCTIONS (ALL OTHER LAYOUT/PREAMBLE/CONTACT/EDUCATION LOCKED OUTSIDE YOUR JSON):
+1. `headline` (Role): Mirror the target JD as `<Primary Role> | <Core Specialization> | Pune, India`, max 70 chars, 1 line. (Renderer syncs `pdftitle` automatically.)
+2. `skills`: EXACT same row count ({len(template_payload.get("skills", []))}). You MAY update BOTH `label` (category heading, concise) and `value` (front-loaded JD skills/keywords using exact JD spelling). NO trailing period. Keep balanced lengths (115-300 chars/row for 5 rows; up to 375 if 4 rows).
+3. `experience`: EXACT same company (`Infosys`, dates locked).
+   - `role`: You MAY tailor the specialization suffix inside `Specialist Programmer (<Role>)` (e.g. `Specialist Programmer (AI/GenAI Engineer)`), keeping `Specialist Programmer` base title.
+   - `summary`: 1 line, MUST start with `Summary: `, max 145 visible chars INCLUDING `Summary: `, end with `.`. Mirror target JD role, domain, and stack.
+   - `bullets`: Rewrite bullets (`<= 12`) to incorporate JD responsibilities, domain context, workflows, and exact JD technologies. Keep 1 visual line each (`95-120` visible chars, max 121), unique opening verbs, Action -> Tech -> Metric/Impact, end with `.`, selective `**bold**`.
+4. `achievements`: Return 5 tailored single-line bullets (`<= 121` chars each, end with `.`) prioritizing role-relevant honors, certs, ratings, and open-source metrics while keeping verified metrics and preserving exact link phrases (`LeetCode Knight`, `open-source npm libraries`, `satyamark-react`) when referenced.
+5. `projects`: Choose `2-3` DISTINCT projects from PROJECT_CATALOG (most relevant first; base uses `2` of `4-5` bullets; you may modify existing projects, swap/reorder, or add/remove projects within 1-page fit).
+   - `title`: Exact `title` from PROJECT_CATALOG (preserves verified URLs and inline links).
+   - `tech_stack`: Exact JD-relevant stack/tools, 1 line, max 90 chars, visible header `<title> (<year>) - <tech_stack>` max 105 chars.
+   - `summary`: 1 line, MUST start with `Summary: `, max 145 visible chars, end with `.`.
+   - `bullets`: `3-5` single-line bullets per project (`95-120` visible chars, max 121), unique opening verbs, end with `.`, preserve any inline link names (`satyamark-react`, `pdf-ppt-export-react`) when referenced.
 
 CRITICAL CHARACTER SAFETY RULES (FOR JSON CONTENT):
 - Plain ASCII text ONLY plus `**double asterisks**` strictly for selective bolding (the renderer converts `**...**` to `\\textbf{{...}}` and escapes `&`/`%` to `\\&`/`\\%` automatically).
 - Inside JSON strings, write plain `&` and `%` (do NOT write `\\&`, `\\%`, `\\textbf`, `\\href`, `\\item`, `\\textless`, `\\textgreater`, or any other backslash escape).
-- Do NOT output ANY forbidden visible characters anywhere in your strings: `< > [ ] {{ }} " \\ ` | ^ _ * ? ! = ~ $ #` (use ONLY `, . : ; ' - ( ) + % / &`; never put `#` or `<` or `>` — write `under 5 min`, `sub-850ms`, `over 95%`, `or`, ASCII `-`).
+- Do NOT output ANY forbidden visible characters anywhere in your strings: `< > [ ] {{ }} " \\ ` ^ _ * ? ! = ~ $ #` (use ONLY `, . : ; ' - ( ) + % / &`; `|` is allowed ONLY as separator inside `headline`; never put `#` or `<` or `>` — write `under 5 min`, `sub-850ms`, `over 95%`, `or`, ASCII `-`).
 - Zero emojis, zero Unicode/non-ASCII, zero curly quotes, zero en/em dashes.
 
 COMPLETE TARGET JOB DETAILS:
@@ -294,10 +292,10 @@ COMPLETE TARGET JOB DETAILS:
 FULL EVALUATION FEEDBACK:
 {json.dumps(eval_feedback, ensure_ascii=False)}
 
-CANDIDATE BASELINE CONTEXT (KEEP EMPLOYERS, DATES, EDUCATION, ACHIEVEMENTS & URLS LOCKED):
+CANDIDATE BASELINE CONTEXT (KEEP EMPLOYER, DATES, EDUCATION & CONTACT URLS LOCKED):
 {candidate_profile_truth}
 
-PROJECT_CATALOG (CHOOSE & ORDER {len(proj_slots)} DISTINCT PROJECTS):
+PROJECT_CATALOG (CHOOSE 2-3 DISTINCT PROJECTS):
 {json.dumps(catalog_payload, ensure_ascii=False)}
 
 CURRENT_TEMPLATE_SLOTS:
@@ -311,9 +309,9 @@ Return ONLY a valid JSON object (no markdown fences, no commentary, no double qu
     {{"label": "", "value": ""}}
   ],
   "experience": [
-    {{"company": "", "summary": "Summary: ...", "bullets": [""]}}
+    {{"company": "", "role": "", "summary": "Summary: ...", "bullets": [""]}}
   ],
-  "achievements_order": [0, 1, 2, 3, 4],
+  "achievements": [""],
   "projects": [
     {{"title": "", "tech_stack": "", "summary": "Summary: ...", "bullets": [""]}}
   ]
@@ -327,7 +325,6 @@ def get_one_page_content_condense_prompt(
     rules_text: Optional[str] = None,
 ) -> str:
     full_rules = (rules_text or load_resume_creation_rules()).strip()
-    ach_count = len(template_payload.get("achievements", []))
     return f"""The rendered resume using the EXACT original layout spilled onto {page_count} pages.
 Shorten the longest bullets slightly (by ~10-18% characters each) so the resume fits cleanly on EXACTLY ONE PAGE without changing the template layout, font size, margins, or JD alignment.
 
@@ -335,10 +332,9 @@ MANDATORY RESUME CREATION RULES (COMPLETE, VERBATIM — FOLLOW EVERY RULE STRICT
 {full_rules}
 
 CONDENSING RULES (structured slot-filling mode):
-- Keep the EXACT same headline, exact skill category labels, exact skill row count (no trailing periods), exact companies, exact `Summary: ` prefix (max 145 chars, ends with `.`), exact project titles and order, exact project `tech_stack` (max 86 chars), and exact project `summary` with `Summary: ` prefix (max 145 chars, ends with `.`).
+- Keep the EXACT same `headline`, `skills` labels, skill row count (no trailing periods), `experience` role/company/dates, `Summary: ` prefixes (max 145 chars, end with `.`), `achievements` (`5` bullets), and `projects` titles/order.
 - Keep bullets concise (1 line, max 120 visible chars, end with `.`), preserving ALL JD-aligned technical keywords, mandatory skills, inline package/link names, and metrics. Do NOT drop matched JD terms.
-- Do NOT output LaTeX commands or forbidden visible characters (`< > [ ] {{ }} " \\ ` | ^ _ * ? ! = ~ $ #`). Plain ASCII + `**bold**` only; write plain `&` and `%` (renderer escapes them for LaTeX).
-- Keep `achievements_order` as `[0..{max(0, ach_count - 1)}]`.
+- Do NOT output LaTeX commands or forbidden visible characters (`< > [ ] {{ }} " \\ ` | ^ _ * ? ! = ~ $ #`). Plain ASCII + `**bold**` only (`|` allowed ONLY in `headline`); write plain `&` and `%` (renderer escapes them for LaTeX).
 
 CURRENT SLOTS:
 {json.dumps(template_payload, ensure_ascii=False)}
@@ -347,8 +343,8 @@ Return ONLY valid JSON with the exact keys:
 {{
   "headline": "",
   "skills": [{{"label": "", "value": ""}}],
-  "experience": [{{"company": "", "summary": "Summary: ...", "bullets": [""]}}],
-  "achievements_order": [0, 1, 2, 3, 4],
+  "experience": [{{"company": "", "role": "", "summary": "Summary: ...", "bullets": [""]}}],
+  "achievements": [""],
   "projects": [{{"title": "", "tech_stack": "", "summary": "Summary: ...", "bullets": [""]}}]
 }}
 """
@@ -362,7 +358,7 @@ def get_resume_rules_repair_prompt(
     full_rules = (rules_text or load_resume_creation_rules()).strip()
     violations_block = "\n".join(f"- {v}" for v in violations)
     return f"""You are a strict LaTeX/LuaLaTeX resume repair editor.
-Fix EVERY violation listed below using minimal surgical replacements while preserving 100% of the JD-aligned content, preamble, layout, contact info, existing `\\href` URLs, section order, and strict 1-page fit.
+Fix EVERY violation listed below using minimal surgical replacements while preserving 100% of the JD-aligned content, preamble variables, layout, contact info, existing `\\href` URLs, section order, and strict 1-page fit.
 
 MANDATORY RESUME CREATION RULES (COMPLETE, VERBATIM — FOLLOW EVERY RULE STRICTLY):
 {full_rules}
@@ -372,9 +368,9 @@ VIOLATIONS TO FIX:
 
 REPAIR RULES:
 - Fix ONLY the exact lines/snippets needed to resolve every violation above and keep the resume compiling cleanly with LuaLaTeX to EXACTLY ONE PAGE.
-- Do NOT drop JD-aligned keywords/skills or alter employers, dates, education, or URLs; do NOT invent URLs.
-- Do NOT use forbidden characters (`< > [ ] {{ }} " \\ ` | ^ _ * ? ! = ~ $ #`) in visible text, and do NOT use forbidden macros (`\\textless`, `\\textgreater`, `\\textbar`, `\\textquotedbl`, `\\textbackslash`, `\\textasciitilde`, `\\textasciicircum`, `\\textunderscore`). Rephrase cleanly (e.g., `under 5 min`, `sub-850ms`, `over 95%`, ASCII `-`).
-- Keep `pdftitle` synchronized with the role headline using exact format `pdftitle={{Dhiraj Karangale - <exact headline> Resume}}`, keep `Summary: ` prefix on WORK EXPERIENCE and every PROJECTS summary, periods on all bullets/summaries, and NO trailing periods on SKILLS rows.
+- Do NOT drop JD-aligned keywords/skills or alter employers, dates, education, or contact URLs; do NOT invent URLs.
+- Do NOT use forbidden characters (`< > [ ] {{ }} " \\ ` ^ _ * ? ! = ~ $ #`) in visible text (`|` allowed ONLY inside headline), and do NOT use forbidden macros (`\\textless`, `\\textgreater`, `\\textbar`, `\\textquotedbl`, `\\textbackslash`, `\\textasciitilde`, `\\textasciicircum`, `\\textunderscore`). Rephrase cleanly (e.g., `under 5 min`, `sub-850ms`, `over 95%`, ASCII `-`).
+- Keep `pdftitle` synchronized with the role headline (ASCII `-`, `Dhiraj Karangale - <Role - Specialization> Resume`), keep `Summary: ` prefix on WORK EXPERIENCE and every PROJECTS summary, periods on all bullets/summaries, and NO trailing periods on SKILLS rows.
 - Return ONLY a valid JSON object (no markdown fences, no commentary) listing exact find/replace patches (JSON-escape backslashes properly as `\\\\`):
 {{
   "patches": [

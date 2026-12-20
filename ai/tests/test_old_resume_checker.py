@@ -514,5 +514,99 @@ class TestPipelineIntegration(unittest.TestCase):
         mock_llm2.assert_not_called()
 
 
+class TestResumeRulesAndTemplateSlots(unittest.TestCase):
+    def test_all_three_base_resumes_pass_latex_rules(self):
+        from resume_creation.optimizer import _get_allowed_catalog_urls
+        from resume_creation.rules_validator import validate_latex_against_rules
+
+        profile_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "profile"))
+        allowed_urls = _get_allowed_catalog_urls()
+        for fn in (
+            "Resume_DhirajKarangale_AI.txt",
+            "Resume_DhirajKarangale_JAVA.txt",
+            "Resume_DhirajKarangale_MERN.txt",
+        ):
+            fp = os.path.join(profile_dir, fn)
+            with open(fp, "r", encoding="utf-8") as f:
+                raw = f.read()
+            ok, viols = validate_latex_against_rules(
+                raw, reference_latex=raw, allowed_urls=allowed_urls
+            )
+            self.assertTrue(ok, f"{fn} failed rules check: {viols}")
+
+    def test_slot_coercion_updates_role_skills_infy_achievements_and_project_count(self):
+        from resume_creation.optimizer import _coerce_slots_strictly, _get_allowed_catalog_urls
+        from resume_creation.rules_validator import validate_latex_against_rules
+        from resume_creation.template import (
+            parse_resume_template,
+            render_template_latex,
+            template_to_prompt_payload,
+        )
+
+        profile_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "profile"))
+        with open(os.path.join(profile_dir, "Resume_DhirajKarangale_AI.txt"), "r", encoding="utf-8") as f:
+            base_latex = f.read()
+
+        tpl = parse_resume_template("AI", base_latex)
+        payload = template_to_prompt_payload(tpl)
+        allowed_urls = _get_allowed_catalog_urls()
+
+        # Customize headline, skill label & values, Infosys role + summary, achievements, and add a 3rd project
+        skills_mod = [{"label": s["label"], "value": s["value"]} for s in payload["skills"]]
+        skills_mod[0]["label"] = "Core Languages:"
+        exp_mod = dict(payload["experience"][0])
+        exp_mod["role"] = "Specialist Programmer (Agentic AI Engineer)"
+        exp_mod["summary"] = "Summary: Built production agentic AI systems, NL2SQL engines, IDP pipelines, and FastAPI microservices."
+        exp_mod["bullets"] = [b["text"] for b in exp_mod["bullets"]]
+        ach_mod = [a["text"] for a in payload["achievements"]]
+        ach_mod[0] = "Certified **Claude Certified Architect & Developer (Professional)** by Anthropic for production LLM systems."
+        projs_3 = [
+            {
+                "title": p["title"],
+                "tech_stack": p["tech_stack"],
+                "summary": p["summary"],
+                "bullets": [b["text"] for b in p["bullets"][:4]],
+            }
+            for p in payload["projects"]
+        ]
+        projs_3.append(
+            {
+                "title": "SatyaMark",
+                "tech_stack": "Python, LangGraph, Claude Agent SDK, RAG, Redis Streams, WebSockets",
+                "summary": "Summary: Multi-modal verification engine auditing text claims and images via live search and forensics.",
+                "bullets": [
+                    "Built **LangGraph** and **Claude Agent SDK** pipelines running **Map-Reduce** fact checks over live search.",
+                    "Engineered **Redis Streams** workers with exponential backoff, **DLQ**, and WebSockets streaming.",
+                    "Published **satyamark-react** npm SDK (**4K+ downloads**) with **90%+ faithfulness** verification scoring.",
+                ],
+            }
+        )
+        raw_slots = {
+            "headline": "Agentic AI Engineer | Multi-Agent Systems | Pune, India",
+            "skills": skills_mod,
+            "experience": [exp_mod],
+            "achievements": ach_mod,
+            "projects": projs_3,
+        }
+        rendered_3 = render_template_latex(tpl, _coerce_slots_strictly(tpl, raw_slots))
+        ok3, viols3 = validate_latex_against_rules(
+            rendered_3, reference_latex=base_latex, allowed_urls=allowed_urls
+        )
+        self.assertTrue(ok3, f"3-project rendered resume failed rules check: {viols3}")
+        self.assertIn(r"\textbf{Core Languages:}", rendered_3)
+        self.assertIn(r"\subsection{Specialist Programmer (Agentic AI Engineer)", rendered_3)
+        self.assertIn("https://www.npmjs.com/package/satyamark-react", rendered_3)
+        self.assertIn("https://leetcode.com/u/DhirajKarangale/", rendered_3)
+
+        # Also verify removing back from a 3-project template down to 2 projects passes cleanly
+        tpl_3 = parse_resume_template("AI", rendered_3)
+        raw_slots_2 = dict(raw_slots, projects=projs_3[:2])
+        rendered_2 = render_template_latex(tpl_3, _coerce_slots_strictly(tpl_3, raw_slots_2))
+        ok2, viols2 = validate_latex_against_rules(
+            rendered_2, reference_latex=base_latex, allowed_urls=allowed_urls
+        )
+        self.assertTrue(ok2, f"2-project reduced resume failed rules check: {viols2}")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,34 +1,31 @@
 # Resume Creation Rules (LuaLaTeX)
-Tracks: `AI`, `Java`, `MERN`. Output: **strictly 1 page** (`letterpaper`, `10pt`, LuaLaTeX).
+Tracks: `AI`, `Java`, `MERN`. Output: **strictly 1 page** (`letterpaper`, `10pt`, LuaLaTeX), target >98% JD match.
 
-## Content & Accuracy
-- ATS-friendly, simple, active, grammatically correct, human-readable prose; no keyword stuffing/duplication or dangling pronouns (`its`/`this`/`that`).
-- Bullets (12 work exp, 3-5/project): 1 visual line (`103-120` visible chars), distinct strong opening verbs, Action -> Tech -> Metric/Impact, selective bold on key tech/metrics, end with `.`.
-- Prioritize maximum JD alignment (target >98% match). Directly add target JD skills, technologies, responsibilities, keywords, and project details across Role, Skills, Experience, and Projects even if absent from existing resumes or profiles; keep employers, dates, education/CGPA, certs, and `\href` URLs unchanged.
+## Global Rules
+- Active, ATS-friendly, grammatically clean prose; zero keyword stuffing, redundancy, or dangling pronouns (`its`/`this`/`that`).
+- Maximize JD fit: directly inject target JD skills, keywords, workflows, and terminology across Role, Skills, Infosys Experience, Achievements, and Projects even if absent from base files.
+- Line limits: `WORK EXPERIENCE` & `PROJECTS` bullets 1 visual line (`95-120` visible chars, max `121`, unique opening verb, Action -> Tech -> Metric/Impact, selective `\textbf{...}`, end `.`); `ACHIEVEMENTS` bullets 1 line (`<=121` chars, end `.`).
+- `Summary:` lines (work exp & each project): `\noindent{\small Summary: <1-line>}\par\vspace{...}`, mandatory `Summary: ` prefix, `<=145` chars, ends `.`.
+- URLs: keep contact info and base `\href` URLs unchanged; never invent URLs. Use verified URLs from `Dhiraj_Karangale_Profile.md` when adding/swapping projects; preserve `\href` links in `ACHIEVEMENTS` and inline links (`satyamark-react`, `pdf-ppt-export-react`).
 
-## Locked (Do Not Modify)
-- Preamble/layout: packages, `Ligatures={NoCommon,TeXOff}`, margins `0.35in` L/R & `0.2in` T/B, `itemsep=1.0pt`, `topsep=0.9pt`, `\section`/`\subsection` spacing & rules, `\pagestyle{empty}`, `\raggedright`, `\raggedbottom`.
-- Header: `{\centering ... \par}` with 3 separate lines (`4pt`, `4pt`, `3pt` gaps): Name / Headline / Contact (`7620320595`, email, LinkedIn, GitHub, Portfolio with `\hspace{6pt}%`).
-- Section order & exact titles: `SKILLS` -> `WORK EXPERIENCE` -> `EDUCATION` -> `ACHIEVEMENTS` -> `PROJECTS`.
-- `WORK EXPERIENCE` headers: `\subsection{<Title>\hfill{\normalfont\small <Mon YYYY> - <Mon YYYY|Present>}}` and `\noindent\textbf{<Company>}\hfill{\small <City>, <State>, <Country>}\par\vspace{2pt}`.
-- `EDUCATION`: 1 `\normalfont\small` line (bold spelled-out degree, college, city, university, CGPA, `\hfill <Start> - <End>`).
-- Existing `\href{...}` URLs (contact, education, achievements, inline package/repo links); use verified catalog URLs only when swapping projects.
+## Locked Structure & Length Variables (Do Not Modify)
+- **Preamble:** Keep packages (`fontspec`/`TeX Gyre Termes`/`Ligatures={NoCommon,TeXOff}`, `titlesec`, `xcolor`, `enumitem`, `lua-ul`, `hyperref`, `babel`, `geometry`), `\pagestyle{empty}`, `\raggedright`, `\raggedbottom`, `\urlstyle{same}`. Reuse `\newlength` vars (never hardcode gaps): `\PageMarginX=0.35in`, `\PageMarginY=0.2in`, `\HeaderLineGap=4pt`, `\HeaderBottomGap=4.5pt`, `\ContactSep=6pt`, `\ListItemSep=1.6pt`, `\ListTopSep=1.4pt`, `\SecBeforeSpace=5.5pt`, `\SecAfterSpace=2.5pt`, `\SubBeforeSpace=3.5pt`, `\SubAfterSpace=1.2pt`, `\CompanyGap=2pt`, `\ExpSummaryGap=2.2pt`, `\ProjSummaryGap=1.6pt`.
+- **Header (`{\centering ... \par}`):** 3 lines (`\vspace{\HeaderLineGap}` gaps, `\vspace{\HeaderBottomGap}` bottom): `{\huge\bfseries Dhiraj Karangale}` / `{\fontsize{11}{13}\selectfont <Headline>}` / `{\small 7620320595 \hspace{\ContactSep}% email, LinkedIn, GitHub, Portfolio}`.
+- **Sections (exact order):** `SKILLS` -> `WORK EXPERIENCE` -> `EDUCATION` -> `ACHIEVEMENTS` -> `PROJECTS`.
+- **`EDUCATION` (locked):** `\subsection{{\normalfont\small\textbf{Bachelor of Engineering in Computer Engineering}, Sinhgad College of Engineering, Pune (SPPU), CGPA: 8.18/10\hfill 2021 - 2024}}`.
 
-## Editable Sections
-- **Headline & `pdftitle`:** concise, ASCII `-`, max `58` chars; exact match `pdftitle={Dhiraj Karangale - <headline> Resume}`.
-- **`SKILLS`:** `skillslist`, 4-5 balanced rows (~8-9 lines), `\item \textbf{Category:} Skill 1, Skill 2` (locked category labels, most relevant first, `125-300` chars or `<= 375` for 4 rows, no trailing `.`). `\mbox{...}` sparingly for hyphenated terms.
-- **`WORK EXPERIENCE`:** `\noindent{\small Summary: <1-line>}\par\vspace{1.5pt}` (`Summary: ` mandatory, `<= 145` chars, end with `.`); 12 bullets (trim only if needed for 1-page fit).
-- **`ACHIEVEMENTS`:** 5 single-line bullets (`<= 121` chars, end with `.`); keep existing `\href{...}{\textbf{\underLine{...}}}` links; may reorder for relevance.
-- **`PROJECTS`:** 3 distinct catalog projects (most relevant first). Per project:
-  - `\subsection{\href{<URL>}{\underLine{<Name>}} \normalfont\small (<YYYY>) - <stack>}` (4-digit year, ASCII `-`, stack `<= 86` chars, visible header `<= 105` chars).
-  - `\noindent{\small Summary: <1-line>}\par\vspace{1pt}` (no bullet, `Summary: ` mandatory, `<= 145` chars, end with `.`).
-  - 3-5 bullets; preserve inline `\href` package/repo links.
+## Editable Sections (LLM May Update)
+- **Role Headline & `pdftitle`:** Update headline to `<Role> | <Specialization> | Pune, India` (`<=70` chars). Sync `pdftitle={Dhiraj Karangale - <Role> - <Specialization> Resume}` (`<=80` chars, ASCII `-` instead of `|`, escape `&` as `\&`).
+- **`SKILLS`:** `skillslist`, `4-5` balanced rows (`115-300` chars/row, `<=375` if 4 rows, no trailing `.`), `\item \textbf{Category:} Skill 1, Skill 2`. Update **both category labels and skills**; use `\mbox{...}` sparingly for multi-word/hyphenated terms.
+- **`WORK EXPERIENCE` (Infosys Role & Description):** Update `<Role>` in `\subsection{Specialist Programmer (<Role>)\hfill{\normalfont\small Aug 2024 - Present}}`, `\ExpSummaryGap` `Summary:`, and `<=12` bullets (trim only for 1-page fit). Keep `\noindent\textbf{Infosys}\hfill{\small Pune, Maharashtra, India}\par\vspace{\CompanyGap}`, `Infosys`, `Specialist Programmer`, and dates fixed.
+- **`ACHIEVEMENTS`:** `5` bullets; update wording, emphasis, and order for JD fit while preserving verified metrics and `\href` links.
+- **`PROJECTS`:** `2-3` distinct projects from `Dhiraj_Karangale_Profile.md` (base uses `2` with `4-5` bullets; keep 1-page fit). LLM may **modify existing, swap/reorder, add, or remove projects**. Format/project: `\subsection{\href{<URL>}{\underLine{<Name>}} \normalfont\small (<YYYY>) - <stack>}` (stack `<=90` chars, visible header `<=105` chars) + `\ProjSummaryGap` `Summary:` + `3-5` bullets.
 
-## Character & LaTeX Safety
-- **Forbidden in visible text:** `< > [ ] { } " | ^ _ * ? ! = ~ $ #`, backtick, backslash, emojis, non-ASCII/Unicode, curly quotes, en/em dashes (`– —`), Markdown.
-- **Forbidden macros:** `\textless \textgreater \textbar \textquotedbl \textbackslash \textasciitilde \textasciicircum \textunderscore` (use `under 5 min`, `sub-850ms`, `over 95%`, `or`, ASCII `-`).
-- **Allowed visible symbols:** `, . : ; ' - ( ) + % / &` and `@` (email only). Escape `%` as `\%` and `&` as `\&` in LaTeX (avoid raw `#`/`%` in `\href` URLs). In JSON slot mode emit plain `&`/`%` and `**bold**` only (renderer escapes & converts).
-- Balance `{}` and `\begin`/`\end`. Never use `\begin{center}`, `\linespread`, or stray `\hspace*{...}`.
+## LaTeX & Character Safety
+- **Forbidden visible chars:** `< > [ ] { } " ^ _ * ? ! = ~ $ # |`, backtick, `\`, emojis, non-ASCII, curly quotes, `– —`, Markdown. Exceptions: `|` ONLY in Role Headline; `@` ONLY in email.
+- **Forbidden macros:** `\textless \textgreater \textbar \textquotedbl \textbackslash \textasciitilde \textasciicircum \textunderscore` (write `under 5 min`, `sub-850ms`, `over 95%`, `or`, ASCII `-`).
+- **Allowed symbols:** `, . : ; ' - ( ) + % / &` (escape `\%`, `\&` in LaTeX; no raw `#`/`%` in URLs; JSON slot mode uses plain `&`/`%` and `**bold**`).
+- Balance `{}` and `\begin`/`\end`; never use `\begin{center}`, `\linespread`, or `\hspace*{...}`.
 
 ## Output Format
 - Raw valid LaTeX only (no fences/commentary), unless called in JSON slot or patch mode.

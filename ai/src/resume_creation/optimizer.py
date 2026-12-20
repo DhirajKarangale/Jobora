@@ -231,6 +231,22 @@ def _build_factual_profile_truth() -> str:
     return compact or evidence or str(parsed.get("profile_text") or "")
 
 
+def _normalize_infy_role(raw_role: Any, orig_role: str) -> str:
+    clean = re.sub(r"\*\*", "", str(raw_role or "")).strip()
+    clean = re.sub(r"\s+", " ", clean)
+    if not clean or not orig_role:
+        return orig_role
+    if len(clean) > 65:
+        return orig_role
+    if orig_role.lower().startswith("specialist programmer"):
+        if clean.lower().startswith("specialist programmer"):
+            return clean
+        clean_spec = clean.strip("() ")
+        combined = f"Specialist Programmer ({clean_spec})"
+        return combined if len(combined) <= 65 else orig_role
+    return clean
+
+
 def _coerce_slots_strictly(
     template: ResumeTemplate,
     raw_slots: Dict[str, Any],
@@ -239,13 +255,12 @@ def _coerce_slots_strictly(
 ) -> ResumeContentSlots:
     """
     Map LLM JSON strictly into the template's editable sections obeying Resume_Creation_Rules.md:
-    - Exact template structure, section counts, locked skill category labels, contact/education/URL locks.
-    - Headline <= 58 chars, ASCII '-' (pdftitle synced in renderer).
-    - SKILLS rows balanced (no trailing period).
-    - WORK EXPERIENCE Summary: prefix (<= 145 chars, ends with '.') & bullets (<= 120 chars, end with '.').
-    - ACHIEVEMENTS optional permutation-only reordering (preserves verbatim text & URLs).
-    - PROJECTS: 3 distinct catalog projects, stack <= 86 chars, visible header <= 105 chars,
-      1-line summary (Summary: prefix, <= 145 chars, ends with '.'), bullets (<= 120 chars, end with '.').
+    - Editable Role Headline (<= 70 chars, '|' separator supported, synced pdftitle).
+    - Editable SKILLS (both category labels and items, balanced row lengths, no trailing period).
+    - Editable WORK EXPERIENCE (Infosys role suffix, Summary: <= 145 chars, <= 12 bullets <= 120 chars).
+    - Editable ACHIEVEMENTS (5 single-line bullets <= 121 chars, preserving verified links + order).
+    - Editable PROJECTS (2-3 distinct catalog projects: edit, swap/reorder, add, or remove;
+      stack <= 90 chars, visible header <= 105 chars, Summary: <= 145 chars, 3-5 bullets <= 120 chars).
     """
     catalog = get_project_catalog()
 
@@ -254,8 +269,8 @@ def _coerce_slots_strictly(
     clean_hl = re.sub(r"\*\*", "", raw_headline).strip()
     if not clean_hl:
         headline = template.headline
-    elif len(clean_hl) > 58:
-        trimmed_hl = _trim_headline_to_limit(clean_hl, 58)
+    elif len(clean_hl) > 70:
+        trimmed_hl = _trim_headline_to_limit(clean_hl, 70)
         logger.warning(
             "Trimmed over-length headline (%d chars -> %d chars): '%s' -> '%s'.",
             len(clean_hl), len(trimmed_hl), clean_hl, trimmed_hl,
@@ -264,14 +279,20 @@ def _coerce_slots_strictly(
     else:
         headline = clean_hl
 
-    # 2. SKILLS (exact row count, locked labels, no trailing period)
+    # 2. SKILLS (category labels and skill items both editable, no trailing period)
     llm_skills = raw_slots.get("skills") if isinstance(raw_slots.get("skills"), list) else []
     skills_out: List[Tuple[str, str]] = []
-    max_total_skill_len = 375 if len(template.skills) == 4 else 300
+    max_total_skill_len = 375 if len(template.skills) == 4 else 305
     for idx, orig in enumerate(template.skills):
         cand = llm_skills[idx] if idx < len(llm_skills) and isinstance(llm_skills[idx], dict) else {}
+        cand_label = re.sub(r"\*\*", "", str(cand.get("label") or "")).strip().rstrip(":.")
+        if not shrink_mode and cand_label and 2 <= len(cand_label) <= 36 and orig.label:
+            chosen_label = f"{cand_label}:"
+        else:
+            chosen_label = orig.label
+
         val_clean = str(cand.get("value") or "").strip().rstrip(".")
-        label_prefix_len = len(orig.label) + (1 if orig.label and not orig.label.endswith(":") else 0) + 1
+        label_prefix_len = len(chosen_label) + (1 if chosen_label and not chosen_label.endswith(":") else 0) + 1
         rule_max_val = max(60, max_total_skill_len - label_prefix_len)
         max_len = (
             min(len(orig.value), rule_max_val)
@@ -283,17 +304,26 @@ def _coerce_slots_strictly(
             if val_clean:
                 logger.warning(
                     "Reverted out-of-range SKILLS row %d '%s' (len=%d, bounds=%d..%d).",
-                    idx + 1, orig.label, len(val_clean), min_len, max_len,
+                    idx + 1, chosen_label, len(val_clean), min_len, max_len,
                 )
             val_clean = orig.value.rstrip(".")
-        skills_out.append((orig.label, val_clean))
+            chosen_label = orig.label
+        skills_out.append((chosen_label, val_clean))
 
-    # 3. WORK EXPERIENCE (exact company & bullet counts, mandatory Summary: prefix, <= 120-char bullets)
+    # 3. WORK EXPERIENCE (editable role specialization, Summary: prefix, 1-12 bullets <= 120 chars)
     llm_exps = raw_slots.get("experience") if isinstance(raw_slots.get("experience"), list) else []
     exps_out: List[List[str]] = []
     exp_summaries_out: List[str] = []
+    exp_roles_out: List[str] = []
     for e_idx, orig_exp in enumerate(template.experiences):
         cand_exp = llm_exps[e_idx] if e_idx < len(llm_exps) and isinstance(llm_exps[e_idx], dict) else {}
+
+        chosen_role = (
+            orig_exp.role_title
+            if shrink_mode
+            else _normalize_infy_role(cand_exp.get("role"), orig_exp.role_title)
+        )
+        exp_roles_out.append(chosen_role)
 
         default_exp_summary = _format_summary_with_prefix(orig_exp.summary, 145)
         sum_clean = _coerce_prefixed_summary(
@@ -306,8 +336,14 @@ def _coerce_slots_strictly(
 
         cand_bullets = cand_exp.get("bullets") if isinstance(cand_exp.get("bullets"), list) else []
         bullets_out: List[str] = []
-        for b_idx, orig_b in enumerate(orig_exp.bullets):
-            target_len = orig_exp.target_lengths[b_idx]
+        target_count = len(orig_exp.bullets)
+        if shrink_mode and 8 <= len(cand_bullets) < target_count:
+            iter_count = len(cand_bullets)
+        else:
+            iter_count = target_count
+        for b_idx in range(iter_count):
+            orig_b = orig_exp.bullets[b_idx] if b_idx < len(orig_exp.bullets) else orig_exp.bullets[-1]
+            target_len = orig_exp.target_lengths[b_idx] if b_idx < len(orig_exp.target_lengths) else 112
             cand_b = str(cand_bullets[b_idx] or "").strip() if b_idx < len(cand_bullets) else ""
             if not cand_b:
                 bullets_out.append(_ensure_trailing_period(orig_b))
@@ -326,29 +362,90 @@ def _coerce_slots_strictly(
                 bullets_out.append(cand_b)
         exps_out.append(bullets_out)
 
-    # 3b. ACHIEVEMENTS order (strict permutation only — text & links stay verbatim)
+    # 3b. ACHIEVEMENTS (editable wording + order across 5 bullets, or permutation fallback)
+    achievements_out: Optional[List[str]] = None
     achievements_order: Optional[List[int]] = None
-    raw_order = raw_slots.get("achievements_order")
+    raw_ach_list = raw_slots.get("achievements")
+    base_plain_achs = (
+        template.achievement_plain_items
+        if len(template.achievement_plain_items) == len(template.achievement_items)
+        else []
+    )
     if (
         not shrink_mode
-        and isinstance(raw_order, list)
+        and isinstance(raw_ach_list, list)
         and template.achievement_items
-        and len(raw_order) == len(template.achievement_items)
+        and len(raw_ach_list) == len(template.achievement_items)
     ):
-        try:
-            int_order = [int(x) for x in raw_order]
-            if set(int_order) == set(range(len(template.achievement_items))):
-                achievements_order = int_order
-        except (ValueError, TypeError):
-            achievements_order = None
+        cand_ach_texts: List[str] = []
+        valid_any = False
+        for a_idx, raw_a in enumerate(raw_ach_list):
+            if isinstance(raw_a, dict):
+                txt = str(raw_a.get("text") or "").strip()
+            else:
+                txt = str(raw_a or "").strip()
+            fallback_a = (
+                _ensure_trailing_period(base_plain_achs[a_idx])
+                if a_idx < len(base_plain_achs)
+                else ""
+            )
+            if txt:
+                txt = _ensure_trailing_period(txt)
+                plain_len = len(re.sub(r"\*\*", "", txt))
+                if 25 <= plain_len <= 121:
+                    cand_ach_texts.append(txt)
+                    valid_any = True
+                    continue
+                logger.warning(
+                    "Reverted out-of-range achievement bullet %d (len=%d).",
+                    a_idx + 1, plain_len,
+                )
+            if fallback_a:
+                cand_ach_texts.append(fallback_a)
+        if valid_any and len(cand_ach_texts) == len(template.achievement_items):
+            achievements_out = cand_ach_texts
 
-    # 4. PROJECTS (3 distinct catalog projects, stack <= 86, header <= 105, summary <= 145, bullets <= 120)
+    if achievements_out is None:
+        raw_order = raw_slots.get("achievements_order")
+        if (
+            not shrink_mode
+            and isinstance(raw_order, list)
+            and template.achievement_items
+            and len(raw_order) == len(template.achievement_items)
+        ):
+            try:
+                int_order = [int(x) for x in raw_order]
+                if set(int_order) == set(range(len(template.achievement_items))):
+                    achievements_order = int_order
+            except (ValueError, TypeError):
+                achievements_order = None
+
+    # 4. PROJECTS (2-3 distinct projects: edit, swap/reorder, add, or remove)
     llm_projs = raw_slots.get("projects") if isinstance(raw_slots.get("projects"), list) else []
     projs_out: List[Dict[str, object]] = []
     used_titles: Set[str] = set()
+    default_sum_prefix = template.projects[0].summary_prefix if template.projects else r"\noindent{\small "
+    default_sum_suffix = template.projects[0].summary_suffix if template.projects else r"}\par\vspace{\ProjSummaryGap}"
 
-    for p_idx, orig_proj in enumerate(template.projects):
-        cand_proj = llm_projs[p_idx] if p_idx < len(llm_projs) and isinstance(llm_projs[p_idx], dict) else {}
+    if shrink_mode:
+        target_slots = [{"title": p.title} for p in template.projects]
+        for p_idx, cand in enumerate(llm_projs[: len(template.projects)]):
+            if isinstance(cand, dict):
+                merged = dict(cand)
+                merged["title"] = template.projects[p_idx].title
+                target_slots[p_idx] = merged
+    else:
+        filtered = [c for c in llm_projs if isinstance(c, dict)][:3]
+        if len(filtered) >= 2:
+            target_slots = filtered
+        else:
+            target_slots = list(filtered)
+            while len(target_slots) < len(template.projects):
+                p_fallback = template.projects[len(target_slots)]
+                target_slots.append({"title": p_fallback.title})
+
+    for p_idx, cand_proj in enumerate(target_slots):
+        orig_proj = template.projects[p_idx] if p_idx < len(template.projects) else template.projects[-1]
         requested_title = str(cand_proj.get("title") or orig_proj.title).strip()
         use_cand_content = True
 
@@ -367,29 +464,46 @@ def _coerce_slots_strictly(
             used_titles.add(selected_title.lower())
         else:
             catalog_proj = lookup_catalog_project(requested_title)
+            matching_orig = next(
+                (tp for tp in template.projects if tp.title.lower() == requested_title.lower()),
+                None,
+            )
             if catalog_proj and catalog_proj.title.lower() not in used_titles:
-                is_swapped = catalog_proj.title.lower() != orig_proj.title.lower()
+                is_swapped = matching_orig is None
+                base_orig = matching_orig or orig_proj
                 selected_title = catalog_proj.title
-                selected_year = orig_proj.year if not is_swapped else catalog_proj.year
-                target_header_prefix = orig_proj.header_prefix if not is_swapped else catalog_proj.header_prefix
+                selected_year = base_orig.year if not is_swapped else catalog_proj.year
+                target_header_prefix = base_orig.header_prefix if not is_swapped else catalog_proj.header_prefix
                 if catalog_proj.inline_links:
                     target_inline_links = dict(catalog_proj.inline_links)
                 elif not is_swapped:
-                    target_inline_links = dict(orig_proj.inline_links)
+                    target_inline_links = dict(base_orig.inline_links)
                 else:
                     target_inline_links = {}
-                default_tech = orig_proj.tech_stack if not is_swapped else catalog_proj.default_tech_stack
+                default_tech = base_orig.tech_stack if not is_swapped else catalog_proj.default_tech_stack
                 default_summary = _format_summary_with_prefix(
-                    orig_proj.summary if not is_swapped else catalog_proj.summary,
+                    base_orig.summary if not is_swapped else catalog_proj.summary,
                     145,
                 )
-                fallback_bullets = (
-                    list(orig_proj.bullets)
-                    if not is_swapped
-                    else _fit_catalog_highlights(catalog_proj.highlights, len(orig_proj.bullets))
-                )
+                fallback_bullets = list(base_orig.bullets)
+                if is_swapped:
+                    fallback_bullets = list(catalog_proj.highlights)
+                elif len(fallback_bullets) < 5:
+                    seen_fb = {re.sub(r"\*\*", "", x).strip().lower() for x in fallback_bullets}
+                    for h in catalog_proj.highlights:
+                        if re.sub(r"\*\*", "", h).strip().lower() not in seen_fb:
+                            fallback_bullets.append(h)
+                            seen_fb.add(re.sub(r"\*\*", "", h).strip().lower())
+            elif matching_orig and matching_orig.title.lower() not in used_titles:
+                selected_title = matching_orig.title
+                selected_year = matching_orig.year
+                target_header_prefix = matching_orig.header_prefix
+                target_inline_links = dict(matching_orig.inline_links)
+                default_tech = matching_orig.tech_stack
+                default_summary = _format_summary_with_prefix(matching_orig.summary, 145)
+                fallback_bullets = list(matching_orig.bullets)
             else:
-                reason = "duplicate" if catalog_proj else "unknown"
+                reason = "duplicate" if (catalog_proj or matching_orig) else "unknown"
                 logger.warning(
                     "Rejected %s project '%s' in slot %d; selecting fallback from template/profile catalog.",
                     reason, requested_title, p_idx + 1,
@@ -410,27 +524,26 @@ def _coerce_slots_strictly(
                             target_inline_links.setdefault(lk, lv)
                     default_tech = fallback_orig.tech_stack
                     default_summary = _format_summary_with_prefix(fallback_orig.summary, 145)
-                    raw_fb_bullets = list(fallback_orig.bullets)
-                    fallback_bullets = _fit_catalog_highlights(raw_fb_bullets, len(orig_proj.bullets))
+                    fallback_bullets = list(fallback_orig.bullets)
                 else:
                     cat_fb = next(
-                        (cp for cp in catalog.values() if cp.title.lower() not in used_titles),
+                        (cp for cp in catalog.values() if cp.title.lower() not in used_titles and len(cp.highlights) >= 3),
                         None,
                     )
                     if cat_fb is None:
-                        raise ValueError("No unused project available in profile project catalog.")
+                        raise ValueError("No unused project with >= 3 highlights available in catalog.")
                     selected_title = cat_fb.title
                     selected_year = cat_fb.year
                     target_header_prefix = cat_fb.header_prefix
                     target_inline_links = dict(cat_fb.inline_links)
                     default_tech = cat_fb.default_tech_stack
                     default_summary = _format_summary_with_prefix(cat_fb.summary, 145)
-                    fallback_bullets = _fit_catalog_highlights(cat_fb.highlights, len(orig_proj.bullets))
+                    fallback_bullets = list(cat_fb.highlights)
 
             used_titles.add(selected_title.lower())
 
         header_fixed_len = len(f"{selected_title} ({selected_year}) - ") if selected_year else len(f"{selected_title} - ")
-        tech_max_len = min(86, max(20, 105 - header_fixed_len))
+        tech_max_len = min(90, max(20, 105 - header_fixed_len))
         if use_cand_content:
             tech_clean = str(cand_proj.get("tech_stack") or "").strip().rstrip(".")
             if not tech_clean:
@@ -460,13 +573,29 @@ def _coerce_slots_strictly(
             if use_cand_content and isinstance(cand_proj.get("bullets"), list)
             else []
         )
+        if shrink_mode:
+            desired_bullet_count = (
+                len(cand_bullets)
+                if 3 <= len(cand_bullets) <= len(orig_proj.bullets)
+                else len(orig_proj.bullets)
+            )
+        else:
+            desired_bullet_count = (
+                min(5, max(3, len(cand_bullets)))
+                if cand_bullets
+                else max(3, min(5, len(orig_proj.bullets)))
+            )
+        effective_count = min(desired_bullet_count, max(len(cand_bullets), len(fallback_bullets)))
+        fitted_fallbacks = _fit_catalog_highlights(fallback_bullets, effective_count)
         bullets_out = []
-        for b_idx in range(len(orig_proj.bullets)):
-            target_len = orig_proj.target_lengths[b_idx]
-            fallback_b = _ensure_trailing_period(fallback_bullets[b_idx])
+        for b_idx in range(effective_count):
+            target_len = orig_proj.target_lengths[b_idx] if b_idx < len(orig_proj.target_lengths) else 112
+            has_unique_fb = b_idx < len(fallback_bullets)
+            fallback_b = _ensure_trailing_period(fitted_fallbacks[b_idx])
             cand_b = str(cand_bullets[b_idx] or "").strip() if b_idx < len(cand_bullets) else ""
             if not cand_b:
-                bullets_out.append(fallback_b)
+                if has_unique_fb or len(bullets_out) < 3:
+                    bullets_out.append(fallback_b)
                 continue
             cand_b = _ensure_trailing_period(cand_b)
             plain_len = len(re.sub(r"\*\*", "", cand_b))
@@ -477,7 +606,8 @@ def _coerce_slots_strictly(
                     "Reverted out-of-range %s project bullet %d (len=%d, target=%d, bounds=%d..%d).",
                     selected_title, b_idx + 1, plain_len, target_len, min_b_len, max_b_len,
                 )
-                bullets_out.append(fallback_b)
+                if has_unique_fb or len(bullets_out) < 3:
+                    bullets_out.append(fallback_b)
             else:
                 bullets_out.append(cand_b)
 
@@ -486,6 +616,8 @@ def _coerce_slots_strictly(
                 "header_prefix": target_header_prefix,
                 "tech_stack": tech_clean,
                 "summary": psum_clean,
+                "summary_prefix": default_sum_prefix,
+                "summary_suffix": default_sum_suffix,
                 "bullets": bullets_out,
                 "inline_links": target_inline_links,
             }
@@ -497,18 +629,21 @@ def _coerce_slots_strictly(
         experiences=exps_out,
         projects=projs_out,
         experience_summaries=exp_summaries_out,
+        experience_roles=exp_roles_out,
+        achievements=achievements_out,
         achievements_order=achievements_order,
     )
 
 
-def _trim_headline_to_limit(headline: str, max_len: int = 58) -> str:
+def _trim_headline_to_limit(headline: str, max_len: int = 70) -> str:
     cleaned = re.sub(r"\s+", " ", str(headline or "")).strip(" -,:;|&")
     if len(cleaned) <= max_len:
         return cleaned
-    parts = [p.strip() for p in re.split(r"\s+-\s+|,\s*", cleaned) if p.strip()]
+    sep = " | " if " | " in cleaned else " - "
+    parts = [p.strip() for p in re.split(r"\s*\|\s*|\s+-\s+|,\s*", cleaned) if p.strip()]
     kept: List[str] = []
     for p in parts:
-        candidate = " - ".join(kept + [p])
+        candidate = sep.join(kept + [p])
         if kept and len(candidate) > max_len:
             break
         if len(candidate) <= max_len:
@@ -516,7 +651,7 @@ def _trim_headline_to_limit(headline: str, max_len: int = 58) -> str:
         else:
             break
     if kept:
-        return " - ".join(kept).strip(" -,:;|&")
+        return sep.join(kept).strip(" -,:;|&")
     trimmed = cleaned[:max_len].rsplit(" ", 1)[0].strip(" -,:;|&")
     return trimmed or cleaned[:max_len].strip(" -,:;|&")
 

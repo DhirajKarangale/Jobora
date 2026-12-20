@@ -75,7 +75,7 @@ def _split_outside_parens(text: str, sep: str = ",") -> List[str]:
     return parts
 
 
-def _build_compact_tech_stack(raw_tech: str, max_len: int = 88) -> str:
+def _build_compact_tech_stack(raw_tech: str, max_len: int = 90) -> str:
     cleaned = raw_tech.strip().rstrip(".")
     if len(cleaned) <= max_len:
         return cleaned
