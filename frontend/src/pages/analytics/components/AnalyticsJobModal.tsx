@@ -3,6 +3,7 @@ import { parseJobDescription, getStructuredJobSections } from "@/api/queries";
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { DownloadResumeButton } from "@/components/DownloadResumeButton";
+import { MatchingDiagnosticsPanel } from "@/components/MatchingDiagnosticsPanel";
 import {
   Building2,
   Globe,
@@ -35,6 +36,7 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
   const jobTitle = job.role || parsed.title || "Software Engineer Generic";
   const matchedRole = job.matchedRole || sections.matchedRole;
   const resumeMatchScore = typeof job.resumeMatchScore === "number" ? job.resumeMatchScore : sections.resumeMatchScore;
+  const selectionProbability = typeof job.selectionProbability === "number" ? job.selectionProbability : sections.selectionProbability;
   const shortlistingChances = job.shortlistingChances || sections.shortlistingChances;
 
   return (
@@ -90,7 +92,12 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
               )}
               {resumeMatchScore !== null && (
                 <Badge variant="outline" className="bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25 font-semibold px-2 py-0.5 text-xs">
-                  Match: {Math.round(resumeMatchScore)}%{shortlistingChances ? ` · ${shortlistingChances.replace(/_/g, " ")}` : ""}
+                  JD Match: {Math.round(resumeMatchScore)}%
+                </Badge>
+              )}
+              {selectionProbability !== null && (
+                <Badge variant="outline" className="bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25 font-semibold px-2 py-0.5 text-xs">
+                  Select: {Math.round(selectionProbability)}%{shortlistingChances ? ` · ${shortlistingChances.replace(/_/g, " ")}` : ""}
                 </Badge>
               )}
               {matchedRole && (
@@ -232,6 +239,13 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
                   {sections.eligibilityReason}
                 </div>
               )}
+
+              <MatchingDiagnosticsPanel
+                sections={sections}
+                matchScore={resumeMatchScore}
+                selectionProbability={selectionProbability}
+                shortlistingChances={shortlistingChances}
+              />
 
               {sections.coreSkills.length > 0 && (
                 <div className="space-y-4 pt-2">

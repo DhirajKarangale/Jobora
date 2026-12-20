@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { ApplyStatusButton } from "./ApplyStatusButton";
 import { ExpiredStatusButton } from "./ExpiredStatusButton";
 import { DownloadResumeButton } from "@/components/DownloadResumeButton";
+import { MatchingDiagnosticsPanel } from "@/components/MatchingDiagnosticsPanel";
 import {
   ExternalLink,
   Building2,
@@ -49,6 +50,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
   const jobTitle = job.role || parsed.title || job.companyName || "Job Details";
   const matchedRole = job.matchedRole || sections.matchedRole;
   const resumeMatchScore = typeof job.resumeMatchScore === "number" ? job.resumeMatchScore : sections.resumeMatchScore;
+  const selectionProbability = typeof job.selectionProbability === "number" ? job.selectionProbability : sections.selectionProbability;
   const shortlistingChances = job.shortlistingChances || sections.shortlistingChances;
 
   const isPending = isToggling && toggleVariables?.jobId === job.id;
@@ -114,7 +116,12 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
             )}
             {resumeMatchScore !== null && (
               <Badge variant="outline" className="bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25 font-semibold px-2 py-0.5 text-[10px] uppercase">
-                Match: {Math.round(resumeMatchScore)}%{shortlistingChances ? ` · ${shortlistingChances.replace(/_/g, " ")}` : ""}
+                JD Match: {Math.round(resumeMatchScore)}%
+              </Badge>
+            )}
+            {selectionProbability !== null && (
+              <Badge variant="outline" className="bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25 font-semibold px-2 py-0.5 text-[10px] uppercase">
+                Select: {Math.round(selectionProbability)}%{shortlistingChances ? ` · ${shortlistingChances.replace(/_/g, " ")}` : ""}
               </Badge>
             )}
             {matchedRole && (
@@ -201,6 +208,13 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
                 {sections.eligibilityReason}
               </div>
             )}
+
+            <MatchingDiagnosticsPanel
+              sections={sections}
+              matchScore={resumeMatchScore}
+              selectionProbability={selectionProbability}
+              shortlistingChances={shortlistingChances}
+            />
 
             {sections.coreSkills.length > 0 && (
               <div className="space-y-3">

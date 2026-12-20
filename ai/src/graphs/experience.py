@@ -155,9 +155,15 @@ def _extract_exp_years_range(
     # Fallback: scan cleaned/raw text conservatively, skipping preferred/company-age lines
     if raw_text:
         sentences = re.split(r"[\n.;!?]+", raw_text[:8000])
+        range_patterns = [
+            re.compile(
+                r"\b(\d+(?:\.\d+)?)\s*\+?\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\b",
+                re.IGNORECASE,
+            ),
+        ]
         req_patterns = [
             re.compile(
-                r"(?:requires?|minimum|at\s+least)\s+(?:of\s+)?(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)(?:\s+(?:of\s+)?(?:relevant|work|professional|software|hands-on|industry|production)\s+experience)?",
+                r"(?:requires?|minimum|at\s+least|experience\s*[:\-]?)\s+(?:of\s+)?(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)(?:\s+(?:of\s+)?(?:relevant|work|professional|software|hands-on|industry|production)\s+experience)?",
                 re.IGNORECASE,
             ),
             re.compile(
@@ -169,6 +175,12 @@ def _extract_exp_years_range(
             sent_c = sent.strip()
             if not sent_c or _RAW_EXP_SKIP_SENTENCE_RE.search(sent_c):
                 continue
+            for rpat in range_patterns:
+                rm = rpat.search(sent_c)
+                if rm:
+                    lo, hi = float(rm.group(1)), float(rm.group(2))
+                    if _is_valid_exp_years(lo) and _is_valid_exp_years(hi) and lo <= hi:
+                        return lo, hi, rm.group(0)
             for pat in req_patterns:
                 m = pat.search(sent_c)
                 if m:

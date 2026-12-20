@@ -5,12 +5,61 @@ from graphs.constants import VALID_RESUMES
 from resume_creation.filters import check_direct_company_apply_link
 from resume_creation.manager import persist_resume_metadata, save_generated_resume
 from resume_creation.matching import select_and_match_resume
-from resume_creation.models import MAX_OPTIMIZATION_ATTEMPTS, TARGET_MATCH_SCORE, ResumeCandidate, ResumeCreationResult
+from resume_creation.models import MAX_OPTIMIZATION_ATTEMPTS, TARGET_MATCH_SCORE, ResumeCandidate, ResumeCreationResult, ResumeMatchEvaluation
 from resume_creation.old_resume_checker import find_matching_existing_resume
+from resume_creation.optimizer import detect_unverified_claims
 from resume_creation.reevaluation import build_baseline_candidate, optimize_and_reevaluate
 from utils.generic_llm import AllTokensExhaustedException
 
 logger = logging.getLogger(__name__)
+
+
+def _evaluation_result_kwargs(
+    ev: ResumeMatchEvaluation,
+    *,
+    baseline_eval: Optional[ResumeMatchEvaluation] = None,
+    plain_text: str = "",
+    reference_latex: str = "",
+) -> Dict[str, Any]:
+    unverified = list(ev.unverified_claims or [])
+    if plain_text and not unverified:
+        try:
+            unverified = detect_unverified_claims(plain_text, reference_latex=reference_latex)
+        except Exception:
+            unverified = []
+    # Always report diagnostics from the ACTUAL final returned resume's evaluation (`ev`)
+    # so score, selection probability, gaps, and improvement suggestions stay strictly consistent.
+    gap_analysis = dict(ev.gap_analysis or {})
+    rejection_reasons = list(ev.rejection_reasons or [])
+    resume_improvements = list(ev.resume_improvements or [])
+    summary_text = ev.summary
+    if ev.matching_score < TARGET_MATCH_SCORE:
+        gap_note = (
+            f" Honest verified ceiling reached at {ev.matching_score:.1f}% (< {TARGET_MATCH_SCORE:.0f}% target without fabricating unverified skills)."
+        )
+        if "without fabricating" not in (summary_text or "").lower():
+            summary_text = f"{summary_text}{gap_note}".strip()
+    return {
+        "matched_role": ev.matched_role,
+        "matching_score": ev.matching_score,
+        "shortlisting_chances": ev.shortlisting_chances,
+        "summary": summary_text,
+        "matched_keywords": ev.matched_keywords,
+        "missing_keywords": ev.missing_keywords,
+        "selection_probability": float(ev.selection_probability or 0.0),
+        "baseline_match_score": baseline_eval.matching_score if baseline_eval else ev.matching_score,
+        "baseline_selection_probability": baseline_eval.selection_probability if baseline_eval else ev.selection_probability,
+        "dimension_scores": dict(ev.dimension_scores or {}),
+        "experience_fit": dict(ev.experience_fit or {}),
+        "partial_matches": list(ev.partial_matches or []),
+        "missing_mandatory": list(ev.missing_mandatory or []),
+        "critical_blockers": list(ev.critical_blockers or []),
+        "applied_caps": list(ev.applied_caps or []),
+        "gap_analysis": gap_analysis,
+        "rejection_reasons": rejection_reasons,
+        "resume_improvements": resume_improvements,
+        "unverified_claims": unverified,
+    }
 
 
 def _finalize_candidate_result(
@@ -25,7 +74,14 @@ def _finalize_candidate_result(
     output_dir: Optional[str],
     conn,
     persist_path: bool,
+    baseline_evaluation: Optional[ResumeMatchEvaluation] = None,
 ) -> ResumeCreationResult:
+    diag_kwargs = _evaluation_result_kwargs(
+        candidate.evaluation,
+        baseline_eval=baseline_evaluation,
+        plain_text=candidate.plain_text,
+        reference_latex=candidate.latex_source,
+    )
     if not candidate.is_valid_one_page_pdf:
         err_msg = (
             candidate.pdf_result.error
@@ -43,16 +99,11 @@ def _finalize_candidate_result(
             success=False,
             profile_name=profile_name,
             resume_path=None,
-            matched_role=candidate.evaluation.matched_role,
             best_attempt=candidate.attempt,
             optimization_attempts=attempts_run,
-            matching_score=candidate.evaluation.matching_score,
-            shortlisting_chances=candidate.evaluation.shortlisting_chances,
             page_count=candidate.pdf_result.page_count if candidate.pdf_result else 0,
-            summary=candidate.evaluation.summary,
-            matched_keywords=candidate.evaluation.matched_keywords,
-            missing_keywords=candidate.evaluation.missing_keywords,
             error=err_msg,
+            **diag_kwargs,
         )
 
     saved_path = save_generated_resume(
@@ -70,21 +121,17 @@ def _finalize_candidate_result(
             matched_role=candidate.evaluation.matched_role,
             resume_match_score=candidate.evaluation.matching_score,
             shortlisting_chances=candidate.evaluation.shortlisting_chances,
+            selection_probability=candidate.evaluation.selection_probability,
         )
 
     return ResumeCreationResult(
         success=True,
         profile_name=profile_name,
         resume_path=saved_path,
-        matched_role=candidate.evaluation.matched_role,
         best_attempt=candidate.attempt,
         optimization_attempts=attempts_run,
-        matching_score=candidate.evaluation.matching_score,
-        shortlisting_chances=candidate.evaluation.shortlisting_chances,
         page_count=candidate.pdf_result.page_count,
-        summary=candidate.evaluation.summary,
-        matched_keywords=candidate.evaluation.matched_keywords,
-        missing_keywords=candidate.evaluation.missing_keywords,
+        **diag_kwargs,
     )
 
 
@@ -100,7 +147,7 @@ def run_resume_creation_pipeline(
 ) -> ResumeCreationResult:
     """
     Execute the optimized Resume Creation workflow for a shortlisted job:
-    1. Resume Score Check: evaluate selected base resume; if >= threshold (>98% & VERY_HIGH), use it directly.
+    1. Resume Score Check: evaluate selected base resume; if >= threshold (>=97% & VERY_HIGH), use it directly.
     2. Old Resume Check: scan existing generated PDFs (>=95% reuse directly; 90-95% LLM verify; <=90% reject).
     3. New Resume Creation: if no existing resume qualifies, optimize -> compile 1-page PDF -> re-evaluate -> save.
     """
@@ -143,7 +190,7 @@ def run_resume_creation_pipeline(
         precompiled_baseline: Optional[ResumeCandidate] = None
         if baseline_eval.meets_target():
             logger.info(
-                "[ResumeCreation] Selected '%s' resume meets threshold (>%.0f%% & VERY_HIGH, score=%.1f%%) for job %s; using directly.",
+                "[ResumeCreation] Selected '%s' resume meets threshold (>=%.0f%% & VERY_HIGH, score=%.1f%%) for job %s; using directly.",
                 profile_name,
                 TARGET_MATCH_SCORE,
                 baseline_eval.matching_score,
@@ -168,6 +215,7 @@ def run_resume_creation_pipeline(
                     output_dir=output_dir,
                     conn=conn,
                     persist_path=persist_path,
+                    baseline_evaluation=baseline_eval,
                 )
 
         # Step 2: Old Resume Check Module (find and reuse previously generated resumes)
@@ -187,22 +235,19 @@ def run_resume_creation_pipeline(
                     matched_role=eval_obj.matched_role,
                     resume_match_score=eval_obj.matching_score,
                     shortlisting_chances=eval_obj.shortlisting_chances,
+                    selection_probability=eval_obj.selection_probability,
                 )
+            diag_kwargs = _evaluation_result_kwargs(eval_obj, baseline_eval=baseline_eval)
             return ResumeCreationResult(
                 success=True,
                 profile_name=profile_name,
                 resume_path=reused_path,
-                matched_role=eval_obj.matched_role,
                 best_attempt=0,
                 optimization_attempts=0,
-                matching_score=eval_obj.matching_score,
-                shortlisting_chances=eval_obj.shortlisting_chances,
                 page_count=1,
-                summary=eval_obj.summary,
-                matched_keywords=eval_obj.matched_keywords,
-                missing_keywords=eval_obj.missing_keywords,
                 reused_existing=True,
                 reuse_mode=old_resume_result.selection_mode,
+                **diag_kwargs,
             )
 
         # Step 3: New Resume Creation (Optimize -> Compile 1-page PDF -> Re-evaluate)
@@ -226,6 +271,7 @@ def run_resume_creation_pipeline(
             output_dir=output_dir,
             conn=conn,
             persist_path=persist_path,
+            baseline_evaluation=baseline_eval,
         )
 
     except AllTokensExhaustedException:

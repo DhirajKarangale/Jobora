@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from graphs.constants import _contains_token
+from graphs.constants import _ATOMIC_SLASH_COMPOUNDS, _contains_token
 from graphs.experience import _extract_exp_years_range
 from graphs.role_classifier import classify_job_role
 from resume_creation.manager import get_generated_resumes_dir
@@ -14,8 +14,10 @@ from resume_creation.matching import (
     _DATE_RANGE_RE,
     _STOPWORDS,
     _STRICT_SYNONYMS,
+    _build_structured_diagnostics,
     _classify_skill_expression,
     _clean_str_list,
+    _compute_selection_probability,
     _derive_default_matched_role,
     _evaluate_experience_fit,
     _extract_meaningful_terms,
@@ -203,7 +205,12 @@ def _is_contact_line(line: str) -> bool:
         "@" in low
         or "linkedin.com" in low
         or "github.com" in low
-        or bool(re.search(r"(?:\+\d{1,3}\s*)?\b\d{10}\b", low))
+        or "vercel.app" in low
+        or "netlify.app" in low
+        or "github.io" in low
+        or "http://" in low
+        or "https://" in low
+        or bool(re.search(r"(?:\+\d{1,3}[\s-]*)?(?:\(?\d{3,5}\)?[\s.-]*)\d{3,4}[\s.-]*\d{3,4}", low))
     )
 
 
@@ -227,10 +234,19 @@ def normalize_pdf_resume_text(raw_text: str) -> str:
         if not pending_header_lines:
             return
         headline_parts: List[str] = []
-        for h_line in pending_header_lines:
+        for idx, h_line in enumerate(pending_header_lines):
             if _is_contact_line(h_line):
                 continue
             stripped_name = re.sub(r"^Dhiraj\s+Karangale\b", "", h_line, flags=re.IGNORECASE).strip(" -|:,")
+            # Also drop an isolated top-most candidate name line (2-3 plain capitalized words)
+            if (
+                idx == 0
+                and stripped_name == h_line.strip(" -|:,")
+                and len(stripped_name.split()) <= 3
+                and not any(ch in stripped_name for ch in ("|", "-", "/", "+", "&"))
+                and all(w[0].isupper() for w in stripped_name.split() if w)
+            ):
+                continue
             if stripped_name:
                 headline_parts.append(stripped_name)
         if headline_parts:
@@ -274,6 +290,14 @@ def normalize_pdf_resume_text(raw_text: str) -> str:
         if current_section == "WORK EXPERIENCE":
             if line.lower().startswith("summary:"):
                 out_lines.append(line)
+            elif (
+                out_lines
+                and out_lines[-1].startswith("### ")
+                and not _DATE_RANGE_RE.search(out_lines[-1])
+                and _DATE_RANGE_RE.search(line)
+            ):
+                # Merge wrapped company/date sub-line into its role header
+                out_lines[-1] = f"{out_lines[-1]} | {line}".strip()
             elif _DATE_RANGE_RE.search(line) or (
                 out_lines and out_lines[-1].startswith("## ")
             ):
@@ -369,6 +393,11 @@ def scan_generated_resumes(resumes_dir: Optional[str] = None) -> List[Dict[str, 
                 page_count,
                 len(normalized_text.strip()),
             )
+            continue
+
+        norm_low = normalized_text.lower()
+        if "'text':" in norm_low or '"text":' in norm_low or "{'text'" in norm_low:
+            logger.warning("[OldResumeCheck] Skipping corrupted resume with serialized dict artifact: '%s'.", entry)
             continue
 
         records.append(
@@ -489,6 +518,26 @@ def _extract_resp_engineering_terms(text: str) -> List[str]:
     return sorted(set(filtered))
 
 
+def _line_has_non_atomic_or(line_lower: str) -> bool:
+    """Detect real A/B alternatives without being tricked by 'CI/CD', 'AI/ML', 'HTML/CSS', etc."""
+    scrubbed = line_lower
+    for comp in _ATOMIC_SLASH_COMPOUNDS:
+        scrubbed = scrubbed.replace(comp, " ")
+    return bool(re.search(r"/|\bor\b", scrubbed))
+
+
+def _token_in_or_choice(line_lower: str, tok_cands: Set[str]) -> bool:
+    """Return True only when a token appears specifically as one side of an 'A or B' / 'A / B' pair."""
+    scrubbed = line_lower
+    for comp in _ATOMIC_SLASH_COMPOUNDS:
+        scrubbed = scrubbed.replace(comp, " ")
+    for m in re.finditer(r"([a-z0-9+#.-]+)\s*(?:/|\bor\b)\s*([a-z0-9+#.-]+)", scrubbed):
+        left, right = m.group(1), m.group(2)
+        if left in tok_cands or right in tok_cands:
+            return True
+    return False
+
+
 def extract_jd_keywords(job_info: Dict[str, Any]) -> ExtractedJDKeywords:
     """Extract importance-tiered keywords and requirements from the target job description."""
     role = str(job_info.get("role") or "").strip()
@@ -541,42 +590,53 @@ def extract_jd_keywords(job_info: Dict[str, Any]) -> ExtractedJDKeywords:
             covered_mand.update(_strict_candidates_for_term(tok))
             covered_all.update(_strict_candidates_for_term(tok))
 
-    # Extract supplemental keywords from JD requirement prose & responsibilities
+    # Extract supplemental keywords with multi-line section header tracking
+    active_section: Optional[str] = None
+    had_initial_mand = bool(mandatory)
     prose_lines = [ln.strip() for ln in re.split(r"[\n;]+", desc_text[:10000]) if ln.strip()]
     for line in prose_lines:
         if _BOILERPLATE_LINE_RE.search(line):
             continue
+        line_low = line.lower()
         is_pref_line = bool(_PREFERRED_LINE_CUE_RE.search(line))
         is_mand_line = bool(_MANDATORY_LINE_CUE_RE.search(line)) and not is_pref_line
-        is_or_line = bool(re.search(r"/|\bor\b", line.lower()))
+        is_resp_heading = bool(re.match(r"^(?:responsibilities|what\s+you(?:'ll|\s+will)\s+do|your\s+role)\s*:?$", line_low))
+
+        # Track section headings spanning subsequent bullet lines
+        is_heading_only = line.endswith(":") and len(line.split()) <= 6
+        if is_pref_line and (is_heading_only or ":" in line[:35]):
+            active_section = "PREFERRED"
+        elif is_mand_line and (is_heading_only or ":" in line[:35]):
+            active_section = "MANDATORY"
+        elif is_resp_heading:
+            active_section = "RESPONSIBILITIES"
+
+        effective_pref = is_pref_line or (active_section == "PREFERRED" and not is_mand_line)
+        effective_mand = is_mand_line or (active_section == "MANDATORY" and not effective_pref)
+        line_allows_unscoped_mand = effective_mand or (not had_initial_mand and not effective_pref and active_section != "RESPONSIBILITIES")
+        line_has_or = _line_has_non_atomic_or(line_low)
 
         for tok in _extract_tech_tokens_from_text(line):
             cands = _strict_candidates_for_term(tok)
             if cands & covered_all:
                 continue
-            # Avoid turning negated terms ("no Java required") into requirements
-            pos = line.lower().find(tok)
+            pos = line_low.find(tok)
             if pos != -1 and re.search(
                 r"(?:\bno\s+|\bnot\s+|\bnon[-\s]+|\bexcluding\s+|\bwithout\s+)$",
-                line[:pos].lower(),
+                line_low[:pos],
             ):
                 continue
-            if (is_mand_line or not mandatory) and not is_or_line:
+            in_or_choice = line_has_or and _token_in_or_choice(line_low, cands)
+            if line_allows_unscoped_mand and not in_or_choice:
                 mandatory.append(tok)
                 covered_mand.update(cands)
                 covered_all.update(cands)
-            elif is_pref_line:
+            elif effective_pref or in_or_choice:
                 preferred.append(tok)
                 covered_all.update(cands)
 
-    for resp in responsibilities:
-        if _PREFERRED_LINE_CUE_RE.search(resp):
-            continue
-        for tok in _extract_tech_tokens_from_text(resp):
-            cands = _strict_candidates_for_term(tok)
-            if not (cands & covered_all):
-                preferred.append(tok)
-                covered_all.update(cands)
+        if effective_mand:
+            had_initial_mand = True
 
     if not responsibilities and desc_text:
         for sent in re.split(r"[\n.;]+", desc_text[:6000]):
@@ -595,7 +655,14 @@ def extract_jd_keywords(job_info: Dict[str, Any]) -> ExtractedJDKeywords:
     resp_blob = " ".join([role] + responsibilities) if responsibilities else desc_text[:3000]
     resp_terms = _extract_resp_engineering_terms(resp_blob)
     domain_keywords = _extract_domain_keywords(role, domain, responsibilities, desc_text)
-    edu_reqs = _extract_education_requirements(str(job_info.get("education") or ""))
+    # Extract education requirements from structured field AND mandatory JD prose (excluding 'preferred' sentences)
+    non_pref_desc_lines = [
+        ln for ln in desc_text[:6000].splitlines()
+        if not _PREFERRED_LINE_CUE_RE.search(ln)
+    ]
+    edu_reqs = _extract_education_requirements(
+        f"{job_info.get('education') or ''}\n" + "\n".join(non_pref_desc_lines)
+    )
 
     sd_exp = {
         "experience": job_info.get("experience"),
@@ -624,7 +691,7 @@ def extract_jd_keywords(job_info: Dict[str, Any]) -> ExtractedJDKeywords:
 def _status_credit(status: str) -> float:
     return {
         "EXACT_EXP": 1.00,
-        "EXACT_SKILLS": 0.78,
+        "EXACT_SKILLS": 0.60,
         "PARTIAL": 0.45,
         "ADJACENT": 0.25,
         "MISSING": 0.00,
@@ -786,6 +853,7 @@ def _score_domain_and_role_alignment(
     extracted_jd: ExtractedJDKeywords,
     sections: Dict[str, str],
     full_raw: str,
+    domain_fit: Optional[Dict[str, Any]] = None,
 ) -> float:
     track_score = _score_resume_track_alignment(sections, full_raw, extracted_jd.role_category)
 
@@ -809,19 +877,26 @@ def _score_domain_and_role_alignment(
             dom_items.append(rt)
 
     if not dom_items:
-        return track_score
+        base_dom = track_score
+    else:
+        dom_credits: List[float] = []
+        for item in dom_items:
+            if _term_present_in(hl_ep_low, item, hl_ep_raw):
+                dom_credits.append(1.0)
+            elif _term_present_in(skills_low, item, skills_raw):
+                dom_credits.append(0.65)
+            else:
+                dom_credits.append(0.0)
 
-    dom_credits: List[float] = []
-    for item in dom_items:
-        if _term_present_in(hl_ep_low, item, hl_ep_raw):
-            dom_credits.append(1.0)
-        elif _term_present_in(skills_low, item, skills_raw):
-            dom_credits.append(0.75)
-        else:
-            dom_credits.append(0.0)
+        dom_kw_score = sum(dom_credits) / len(dom_credits)
+        base_dom = 0.55 * track_score + 0.45 * dom_kw_score
 
-    dom_kw_score = sum(dom_credits) / len(dom_credits)
-    return 0.55 * track_score + 0.45 * dom_kw_score
+    # Prevent track overlap from masking missing specialized industry domains (e.g. FinTech, Healthcare, Web3)
+    if domain_fit and domain_fit.get("missing_domains"):
+        df_ratio = float(domain_fit.get("domain_fit_ratio", 0.0))
+        specialized_cap = min(0.85, 0.35 + 0.50 * df_ratio)
+        return min(base_dom, specialized_cap)
+    return base_dom
 
 
 def _score_education_fit(education_reqs: List[str], education_text: str) -> Optional[float]:
@@ -911,7 +986,9 @@ def score_resume_against_jd(
     resp_score = _score_responsibilities_alignment(
         jd_kw, exp_proj_lower, exp_proj_raw, skills_lower, skills_raw
     )
-    domain_score = _score_domain_and_role_alignment(jd_kw, sections, full_raw)
+    domain_score = _score_domain_and_role_alignment(
+        jd_kw, sections, full_raw, domain_fit=telemetry.get("domain_fit")
+    )
 
     exp_fit = telemetry["experience_fit"]
     exp_ratio = exp_fit.get("exp_ratio")
@@ -985,6 +1062,11 @@ def score_resume_against_jd(
             score = min(score, 94.0)
             applied_caps.append(f"slight_exp_gap({exp_ratio:.2f})")
 
+    edu_fit = telemetry.get("education_fit") or {}
+    if not edu_fit.get("meets_education", True):
+        score = min(score, 64.0)
+        applied_caps.append(f"missing_degree({edu_fit.get('missing_requirement', 'required')})")
+
     if domain_score < 0.55:
         score = min(score, 86.0)
         applied_caps.append(f"domain_mismatch({domain_score:.0%})")
@@ -995,6 +1077,15 @@ def score_resume_against_jd(
     if resp_score < 0.50:
         score = min(score, 88.0)
         applied_caps.append(f"low_responsibility_evidence({resp_score:.0%})")
+
+    if (
+        not jd_kw.mandatory_keywords
+        and not jd_kw.preferred_keywords
+        and not jd_kw.responsibility_phrases
+        and len(jd_kw.responsibility_terms) < 2
+    ):
+        score = min(score, 65.0)
+        applied_caps.append("incomplete_jd")
 
     final_score = max(0.0, min(100.0, round(score, 2)))
     headline = _extract_headline_from_normalized(resume_text)
@@ -1041,37 +1132,71 @@ def _build_direct_reuse_evaluation(
     job_info: Dict[str, Any],
 ) -> ResumeMatchEvaluation:
     score_rounded = round(best.keyword_match_score, 1)
-    chances = "VERY_HIGH" if (score_rounded > 95.0 and not best.missing_mandatory_concrete) else "HIGH"
+    telemetry = best.telemetry or {}
+    exp_fit = dict(telemetry.get("experience_fit") or {})
+    domain_fit = dict(telemetry.get("domain_fit") or {})
+    edu_fit = dict(telemetry.get("education_fit") or {})
+    partial_list = list(best.partial_keywords)
+    missing_mand = list(best.missing_mandatory_concrete)
+    caps = list(best.applied_caps)
+
+    sel_prob = _compute_selection_probability(
+        score_rounded,
+        exp_fit,
+        domain_fit,
+        edu_fit,
+        missing_mand,
+        [],
+        None,
+        llm_selection_prob=None,
+        is_eligible=True,
+    )
+    chances = "VERY_HIGH" if (score_rounded > 95.0 and sel_prob >= 85.0 and not missing_mand) else "HIGH"
     matched_role = best.headline[:80] if best.headline else _derive_default_matched_role(profile_name, job_info)
+    gap_dict, gap_bullets, rejection_reasons, resume_improvements = _build_structured_diagnostics(
+        telemetry,
+        score_rounded,
+        sel_prob,
+        missing_mand,
+        partial_list,
+        [],
+        caps,
+    )
     return ResumeMatchEvaluation(
         matching_score=score_rounded,
+        selection_probability=sel_prob,
         shortlisting_chances=chances,
         matched_role=matched_role,
         keyword_coverage_ratio=round(best.keyword_match_score / 100.0, 3),
         matched_keywords=best.matched_keywords,
         missing_keywords=best.missing_keywords,
         strengths=[
-            f"Reused existing resume '{best.filename}' with {best.keyword_match_score:.1f}% keyword & context match."
+            f"Reused existing resume '{best.filename}' with {best.keyword_match_score:.1f}% JD match (Est. Selection Probability {sel_prob}%)."
         ],
-        gaps=[],
-        improvement_suggestions=[],
+        gaps=gap_bullets,
+        improvement_suggestions=resume_improvements,
+        gap_analysis=gap_dict,
+        rejection_reasons=rejection_reasons,
+        resume_improvements=resume_improvements,
         summary=(
             f"Reused existing resume '{best.filename}' directly "
-            f"(importance-weighted match {best.keyword_match_score:.1f}% >= {DIRECT_REUSE_THRESHOLD:.0f}%)."
+            f"(JD match {best.keyword_match_score:.1f}%, Est. Selection Probability {sel_prob}%)."
         ),
-        partial_matches=best.partial_keywords,
-        missing_mandatory=best.missing_mandatory_concrete,
+        partial_matches=partial_list,
+        missing_mandatory=missing_mand,
         critical_blockers=[],
         dimension_scores={
             "mandatory_skills": best.mandatory_score,
             "experience_years": best.experience_score,
             "responsibilities_alignment": best.responsibilities_score,
+            "projects_practical_depth": best.mandatory_score,
             "domain_knowledge": best.domain_score,
             "preferred_qualifications": best.preferred_score,
+            "required_qualifications": 90.0 if edu_fit.get("meets_education", True) else 25.0,
         },
-        experience_fit=dict(best.telemetry.get("experience_fit") or {}),
+        experience_fit=exp_fit,
         raw_llm_score=None,
-        applied_caps=list(best.applied_caps),
+        applied_caps=caps,
     )
 
 
@@ -1097,10 +1222,13 @@ def find_matching_existing_resume(
 
         job_info = fetch_job_information(job, structured_data=structured_data, cleaned_text=cleaned_text)
 
-    effective_profile = profile_name or str(job_info.get("fit_resume") or "AI")
     extracted_jd = extract_jd_keywords(job_info)
-    if not profile_name and extracted_jd.role_category in CANONICAL_RESUME_TRACKS:
+    if profile_name in CANONICAL_RESUME_TRACKS:
+        effective_profile = profile_name
+    elif extracted_jd.role_category in CANONICAL_RESUME_TRACKS:
         effective_profile = extracted_jd.role_category
+    else:
+        effective_profile = str(job_info.get("fit_resume") or "MERN")
 
     resume_records = scan_generated_resumes(resumes_dir=resumes_dir)
     if not resume_records:
@@ -1133,9 +1261,17 @@ def find_matching_existing_resume(
     )
 
     best_overall = scored[0]
+    best_exp_ratio = (best_overall.telemetry.get("experience_fit") or {}).get("exp_ratio")
+    clean_for_direct_reuse = (
+        best_overall.keyword_match_score >= DIRECT_REUSE_THRESHOLD
+        and best_overall.domain_score >= 65.0
+        and (best_exp_ratio is None or best_exp_ratio >= 0.90)
+        and not any(c.startswith("missing_degree") for c in best_overall.applied_caps)
+        and not best_overall.missing_mandatory_concrete
+    )
 
-    # Rule 1: 95% or above -> directly select and reuse
-    if best_overall.keyword_match_score >= DIRECT_REUSE_THRESHOLD:
+    # Rule 1: 95% or above AND clean domain/exp/degree fit -> directly select and reuse
+    if clean_for_direct_reuse:
         direct_eval = _build_direct_reuse_evaluation(best_overall, effective_profile, job_info)
         logger.info(
             "[OldResumeCheck] Direct match >= %.0f%% for '%s - %s': reusing '%s' (score=%.2f%%).",

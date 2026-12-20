@@ -76,12 +76,13 @@ def resume_file_exists(resume_path: Optional[str]) -> bool:
 
 
 def ensure_resume_path_column(conn) -> None:
-    """Idempotently ensure resume columns exist on `jobs`."""
+    """Idempotently ensure resume & matching diagnostic columns exist on `jobs`."""
     try:
         with conn.cursor() as cur:
             cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS resume_path TEXT;")
             cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS matched_role TEXT;")
             cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS resume_match_score NUMERIC(5,2);")
+            cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS selection_probability NUMERIC(5,2);")
             cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS shortlisting_chances TEXT;")
         conn.commit()
     except Exception:
@@ -96,17 +97,17 @@ def persist_resume_metadata(
     matched_role: Optional[str] = None,
     resume_match_score: Optional[float] = None,
     shortlisting_chances: Optional[str] = None,
+    selection_probability: Optional[float] = None,
 ):
-    return update_job(
-        conn,
-        job_id,
-        {
-            "resume_path": resume_path,
-            "matched_role": matched_role,
-            "resume_match_score": resume_match_score,
-            "shortlisting_chances": shortlisting_chances,
-        },
-    )
+    fields: Dict[str, Any] = {
+        "resume_path": resume_path,
+        "matched_role": matched_role,
+        "resume_match_score": resume_match_score,
+        "shortlisting_chances": shortlisting_chances,
+    }
+    if selection_probability is not None:
+        fields["selection_probability"] = selection_probability
+    return update_job(conn, job_id, fields)
 
 
 def persist_resume_path(conn, job_id: str, resume_path: Optional[str]):

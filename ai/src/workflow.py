@@ -11,7 +11,9 @@ from graphs.graph import (
     select_resume_deterministically,
 )
 from resume_creation import (
+    ResumeCreationResult,
     check_direct_company_apply_link,
+    compute_deterministic_match_report,
     ensure_resume_path_column,
     run_resume_creation_pipeline,
 )
@@ -99,11 +101,53 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
         resume_path = None
         matched_role = None
         resume_match_score = None
+        selection_probability = None
         shortlisting_chances = None
+
+        def _attach_deterministic_diagnostics(target_profile: str, eligible_flag: bool) -> None:
+            nonlocal matched_role, resume_match_score, selection_probability, shortlisting_chances
+            report = compute_deterministic_match_report(
+                profile_name=target_profile,
+                job=job,
+                structured_data=structured_data,
+                cleaned_text=str(result.get("cleaned_description") or ""),
+                extra_rejection_reasons=[reasoning] if (not eligible_flag and reasoning) else None,
+                is_eligible=eligible_flag,
+            )
+            diag_res = ResumeCreationResult(
+                success=False,
+                profile_name=target_profile,
+                matched_role=report.matched_role,
+                matching_score=report.matching_score,
+                selection_probability=float(report.selection_probability or 0.0),
+                baseline_match_score=report.matching_score,
+                baseline_selection_probability=report.selection_probability,
+                shortlisting_chances=report.shortlisting_chances,
+                summary=report.summary,
+                matched_keywords=report.matched_keywords,
+                missing_keywords=report.missing_keywords,
+                dimension_scores=report.dimension_scores,
+                experience_fit=report.experience_fit,
+                partial_matches=report.partial_matches,
+                missing_mandatory=report.missing_mandatory,
+                critical_blockers=report.critical_blockers,
+                applied_caps=report.applied_caps,
+                gap_analysis=report.gap_analysis,
+                rejection_reasons=report.rejection_reasons,
+                resume_improvements=report.resume_improvements,
+                skipped=True,
+            )
+            structured_data.update(diag_res.to_metadata_dict())
+            matched_role = report.matched_role or None
+            resume_match_score = round(float(report.matching_score), 2)
+            selection_probability = round(float(report.selection_probability or 0.0), 2)
+            shortlisting_chances = report.shortlisting_chances or None
+
         if is_eligible and fit_resume in VALID_RESUMES:
             enable_resume_creation = os.getenv("ENABLE_RESUME_CREATION", "true").strip().lower() not in (
                 "0", "false", "no", "off"
             )
+            ran_pipeline = False
             if enable_resume_creation:
                 is_direct_link, link_reason = check_direct_company_apply_link(job)
                 if not is_direct_link:
@@ -124,9 +168,11 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
                         persist_path=False,
                     )
                     if not resume_result.skipped:
+                        ran_pipeline = True
                         structured_data.update(resume_result.to_metadata_dict())
                         matched_role = resume_result.matched_role or None
                         resume_match_score = round(float(resume_result.matching_score), 2)
+                        selection_probability = round(float(resume_result.selection_probability), 2)
                         shortlisting_chances = resume_result.shortlisting_chances or None
                         if resume_result.success and resume_result.resume_path:
                             resume_path = resume_result.resume_path
@@ -136,12 +182,13 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
                                 else "Generated resume"
                             )
                             logger.info(
-                                "%s for job %s: %s (matched_role=%s, score=%.1f%%, chances=%s, pages=%d, attempts=%d)",
+                                "%s for job %s: %s (matched_role=%s, score=%.1f%%, sel=%.1f%%, chances=%s, pages=%d, attempts=%d)",
                                 action_label,
                                 job_id,
                                 resume_path,
                                 matched_role,
                                 resume_result.matching_score,
+                                resume_result.selection_probability,
                                 resume_result.shortlisting_chances,
                                 resume_result.page_count,
                                 resume_result.optimization_attempts,
@@ -152,6 +199,17 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
                                 job_id,
                                 resume_result.error,
                             )
+            if not ran_pipeline:
+                _attach_deterministic_diagnostics(fit_resume, eligible_flag=True)
+        else:
+            # Provide full 5-output diagnostic evaluation for ineligible jobs as well (0 extra LLM calls)
+            fb_profile, _ = select_resume_deterministically(
+                structured_data,
+                job_role=str(job.get("role") or ""),
+                raw_text=str(job.get("description") or ""),
+                role_category=role_category if role_category in VALID_RESUMES else None,
+            )
+            _attach_deterministic_diagnostics(fb_profile or "MERN", eligible_flag=False)
 
         structured_json = json.dumps(structured_data, ensure_ascii=False)
         update_fields = {
@@ -160,6 +218,7 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
             "resume_path": resume_path,
             "matched_role": matched_role,
             "resume_match_score": resume_match_score,
+            "selection_probability": selection_probability,
             "shortlisting_chances": shortlisting_chances,
         }
 

@@ -21,6 +21,7 @@ from resume_creation.manager import (
 )
 from resume_creation.matching import (
     compute_deterministic_keyword_overlap,
+    compute_deterministic_match_report,
     evaluate_resume_match,
     fetch_job_information,
     fetch_job_information_from_db,
@@ -38,6 +39,7 @@ from resume_creation.models import (
     ResumeMatchEvaluation,
 )
 from resume_creation.optimizer import (
+    detect_unverified_claims,
     extract_latex_document,
     find_hallucinated_terms,
     optimize_resume_latex,
@@ -100,10 +102,12 @@ __all__ = [
     "fetch_job_information",
     "fetch_job_information_from_db",
     "compute_deterministic_keyword_overlap",
+    "compute_deterministic_match_report",
     "evaluate_resume_match",
     "select_and_match_resume",
     "extract_latex_document",
     "find_hallucinated_terms",
+    "detect_unverified_claims",
     "validate_latex_structure",
     "optimize_resume_latex",
     "repair_resume_latex_with_llm",

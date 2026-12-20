@@ -122,6 +122,11 @@ def get_resume_matching_prompt(
         "strict_preferred_missing": keyword_telemetry.get("preferred_missing", []),
         "strict_secondary_exact": keyword_telemetry.get("secondary_matched", []),
         "strict_secondary_missing": keyword_telemetry.get("secondary_missing", []),
+        "semantic_similarity": keyword_telemetry.get("semantic_similarity", 0.5),
+        "matched_concepts": keyword_telemetry.get("matched_concepts", []),
+        "missing_concepts": keyword_telemetry.get("missing_concepts", []),
+        "domain_fit": keyword_telemetry.get("domain_fit", {}),
+        "education_fit": keyword_telemetry.get("education_fit", {}),
         "experience_check": exp_fit,
         "reference_date": keyword_telemetry.get("reference_date", ""),
     }
@@ -132,33 +137,35 @@ You must be skeptical, rigorous, and realistic — do NOT inflate scores, do NOT
 
 STRICT EVIDENCE RULES:
 1. Read EVERY requirement in the complete job description (not just the skill lists). Also catch mandatory requirements embedded inside prose/responsibilities.
-2. Distinguish clearly between:
-   - EXACT: Requirement explicitly present AND backed by concrete work experience or project evidence (slightly lower credit if mentioned only in the SKILLS list with zero bullet evidence).
+2. Incomplete JD Handling: If the job description lacks explicit technical skills, responsibilities, or experience requirements (incomplete/vague JD), score conservatively (overall_recruiter_score <= 50, selection_probability <= 30, shortlisting_chances = "LOW") and state the missing JD information clearly in gaps/rejection_reasons.
+3. Distinguish clearly between:
+   - EXACT: Requirement explicitly present AND backed by concrete work experience or project evidence (lower credit ~60% if mentioned only in the SKILLS list with zero bullet evidence).
    - PARTIAL: Adjacent/related technology or partial coverage only (e.g. React is NOT Next.js; FAISS/Qdrant is NOT Pinecone; Jenkins is NOT GitHub Actions; Jest is NOT JUnit; Spring Boot is NOT Hibernate; NoSQL/Cassandra is NOT MongoDB; basic SQL is NOT database administration). Do NOT mark adjacent tools as EXACT.
    - MISSING: Not explicitly supported anywhere in the resume.
 3. Years of experience MUST be computed strictly from the WORK EXPERIENCE dates shown on the resume as of {keyword_telemetry.get("reference_date", "today")}. Do NOT count college years, hackathons, or personal project years as professional work experience.
-4. A few matching buzzwords do NOT justify a high score. Missing mandatory skills, missing core frameworks/languages, wrong role/domain, or significant years-of-experience shortfalls MUST be penalized accurately in their OWN dimension and listed in critical_blockers when genuinely blocking.
+4. A few matching buzzwords do NOT justify a high score. Missing mandatory skills, missing core frameworks/languages, wrong role/domain, or significant years-of-experience shortfalls MUST be penalized accurately in their OWN dimension and listed in critical_blockers and rejection_reasons when genuinely blocking.
 5. Score EACH dimension INDEPENDENTLY and proportionally to its own evidence — do NOT double-penalize or cascade one dimension's gap into unrelated dimensions (e.g., a 5-year YOE gap reduces experience_years, NOT mandatory_skills or preferred_qualifications; missing preferred tools reduces preferred_qualifications, NOT mandatory_skills).
-6. Do NOT reward resume formatting, bullet style, or project ordering — score actual job requirement satisfaction and hiring readiness.
+6. Explicitly separate `overall_recruiter_score` (how well the resume satisfies written JD requirements) from `selection_probability` (realistic probability 0-100 of being shortlisted after ATS cutoffs, YOE filters, missing core stack/degree blockers, specialized industry domain fit, and applicant seniority competition). For example, a 78% stack match on a 5+ YOE FinTech role may still have only ~35-45% selection_probability.
 7. Set "preferred_applicable" to false ONLY if the job description has zero preferred/nice-to-have/bonus/secondary requirements.
 
 SCORING DIMENSIONS (each an integer 0-100; Python computes the final weighted score):
-- mandatory_skills (35%): Proportional strictly to mandatory_requirements coverage (EXACT with work/project evidence ≈ 100%, EXACT skills-list-only ≈ 80%, PARTIAL/adjacent ≈ 45%, MISSING = 0%). Example: 7 of 10 EXACT and 3 MISSING ≈ 70; 0 of 7 EXACT ≈ 0-5.
-- experience_years (15%): Strictly relevant professional work experience duration & seniority vs job requirement (using resume dates only). Anchors: ratio >= 1.0 = 80-100 (adjust for relevance); ratio 0.75-0.99 = 68-82; ratio 0.50-0.74 = 42-62; ratio 0.35-0.49 = 25-38; ratio < 0.35 = 5-22.
+- mandatory_skills (35%): Proportional strictly to mandatory_requirements coverage (EXACT with work/project evidence ≈ 100%, EXACT skills-list-only ≈ 60%, PARTIAL/adjacent ≈ 45%, MISSING = 0%). Example: 7 of 10 EXACT and 3 MISSING ≈ 70; 0 of 7 EXACT ≈ 0-5.
+- experience_years (15%): Strictly relevant professional work experience duration & seniority vs job requirement (using resume dates only). Anchors: ratio >= 1.0 = 80-100 (adjust for relevance); ratio 0.75-0.99 = 64-82; ratio 0.50-0.74 = 42-64; ratio 0.35-0.49 = 25-42; ratio < 0.35 = 5-25.
 - responsibilities_alignment (15%): Overlap between actual duties/ownership in WORK EXPERIENCE bullets and the job's core responsibilities + target role/headline alignment. Score proportionally (e.g. matches 2 of 3 core duties ≈ 60-70, NOT 15).
 - projects_practical_depth (10%): Relevance and hands-on depth of projects and technical achievements toward the target stack (architecture, scale, testing, measurable outcomes). Score independently of YOE gaps.
 - domain_knowledge (10%): Explicit industry/product/technical domain overlap (e.g. fintech, healthcare, e-commerce, privacy/compliance, enterprise analytics, document AI, real-time comms). Generic software dev does NOT score high for a specialized domain (score 20-40 if adjacent, 0-15 if unrelated).
 - preferred_qualifications (10%): Proportional strictly to preferred/nice-to-have/secondary coverage (e.g. 2 of 3 EXACT ≈ 65-70; 0 of 4 ≈ 0-15).
 - required_qualifications (5%): Education/degree level, mandatory certifications, and non-skill mandatory qualifiers. If no special degree/cert is required and the candidate holds a relevant CS/engineering degree, score 85-95. If a required degree/cert is missing, score 0-40.
 
-CRITICAL BLOCKERS:
-- List ONLY genuine hiring blockers (e.g. missing mandatory primary language/framework, severe YOE shortfall, wrong domain/role family, missing mandatory degree/certification). Leave empty [] if there are no true blockers.
+CRITICAL BLOCKERS & REJECTION REASONS:
+- critical_blockers: Genuine hiring blockers (missing mandatory primary stack, severe YOE shortfall, wrong domain/role family, missing mandatory degree/cert). Empty [] if none.
+- rejection_reasons: Concrete, prioritized reasons why an ATS or recruiter would reject or downgrade this application. Empty [] only if virtually zero risks exist.
 
-SHORTLISTING CHANCES GUIDE:
-- VERY_HIGH: >95% overall AND zero missing mandatory requirements AND zero critical blockers AND experience meets requirement.
-- HIGH: 80-95% overall AND zero critical blockers (strong fit, minor/secondary gaps only).
-- MEDIUM: 60-79% overall OR 1 material mandatory/experience gap (borderline, worth manual review).
-- LOW: <60% overall OR severe mandatory stack/YOE/domain mismatch (unlikely to pass recruiter screen).
+SHORTLISTING CHANCES GUIDE (driven by BOTH match score & selection_probability):
+- VERY_HIGH: >=97% match (or >95% with zero friction) AND >=85% selection probability AND zero missing mandatory requirements AND zero critical blockers.
+- HIGH: >=80% match AND >=65% selection probability AND zero critical blockers.
+- MEDIUM: >=60% match AND >=40% selection probability (or borderline with 1 manageable gap).
+- LOW: <60% match OR <40% selection probability OR severe mandatory stack/YOE/domain blocker.
 
 DETERMINISTIC AUDIT TELEMETRY (strict lexical check; verify against full resume & JD):
 {json.dumps(compact_telemetry, ensure_ascii=False)}
@@ -173,7 +180,7 @@ STRICT JSON RULES:
 - Return ONLY a valid JSON object (no markdown fences, no commentary).
 - Evaluate requirements FIRST before assigning dimension scores.
 - Do NOT put double quotes inside string values (use single quotes if needed).
-- Keep arrays concise: max 10 items in mandatory_requirements, max 6 in preferred_requirements, max 8 in other arrays. Keep evidence notes short (<= 10 words).
+- Evaluate up to 16 items in mandatory_requirements and up to 8 in preferred_requirements so key requirements are not dropped; max 8 items in other arrays. Keep evidence notes short (<= 10 words).
 
 JSON SCHEMA:
 {{
@@ -199,11 +206,13 @@ JSON SCHEMA:
   "missing_keywords": [],
   "missing_mandatory": [],
   "critical_blockers": [],
+  "rejection_reasons": [],
   "strengths": [],
   "gaps": [],
   "improvement_suggestions": [],
   "shortlisting_chances": "LOW",
   "overall_recruiter_score": 0,
+  "selection_probability": 0,
   "summary": "2 concise, honest sentences summarizing exact strengths, major gaps, and shortlisting likelihood."
 }}
 """
@@ -246,8 +255,8 @@ def get_resume_slot_optimization_prompt(
     }
     attempt_guidance = (
         f"\nITERATIVE REFINEMENT (Attempt {attempt}): Build on CURRENT_TEMPLATE_SLOTS, keep every already-matched keyword, "
-        "and specifically eliminate every remaining item in missing_mandatory, missing_keywords, partial_matches, "
-        "critical_blockers, gaps, and any dimension_scores below 98."
+        "and specifically address every remaining item in missing_mandatory, missing_keywords, partial_matches, "
+        "gaps, and any dimension_scores below 97 using ONLY verified experience, projects, and skills from CANDIDATE BASELINE CONTEXT and PROJECT_CATALOG."
         if attempt > 1
         else ""
     )
@@ -257,12 +266,11 @@ def get_resume_slot_optimization_prompt(
 MANDATORY RESUME CREATION RULES (COMPLETE, VERBATIM — FOLLOW EVERY RULE STRICTLY):
 {full_rules}
 
-MAXIMUM JD ALIGNMENT & ATS TAILORING POLICY (TARGET > 98% MATCH):
-- Primary objective: tailor the resume to align as closely as possible with COMPLETE TARGET JOB DETAILS, targeting a strict matching score above 98% and VERY_HIGH shortlisting chances.
-- Do NOT ask for confirmation or hesitate to incorporate a skill, technology, tool, framework, methodology, responsibility, or domain term from the JD.
-- Directly incorporate ALL mandatory, preferred, and secondary skills, technologies, frameworks, tools, domain terminology, and core responsibilities mentioned in the JD across ALL FIVE sections: Role (`headline`), `skills` (category labels & items), `experience` (Infosys `<Role>`, `summary`, and bullets), `achievements`, and `projects` (modify existing, reorder, add, or remove).
-- Use exact JD terminology (so ATS parsers and strict lexical matching score items as EXACT rather than PARTIAL/adjacent). Upgrade any adjacent or partial term to the exact JD term wherever the JD specifies one.
-- Do NOT dump keywords only into `skills`: weave every mandatory and key preferred technology, tool, and responsibility into concrete `Action -> Tech -> Metric/Impact` bullets in `experience` and `projects` so they receive full evidence credit.
+MAXIMUM HONEST JD ALIGNMENT & ATS TAILORING POLICY (TARGET >= 97% MATCH WITHOUT FABRICATION):
+- Primary objective: tailor the resume to achieve >= 97% JD matching and VERY_HIGH shortlisting chances whenever honestly achievable from verified candidate data — NEVER fabricate, invent, or exaggerate any skill, framework, tool, qualification, certification, metric, or years of experience.
+- Surface ONLY verified skills, frameworks, workflows, projects, and domain evidence already present in CANDIDATE BASELINE CONTEXT, PROJECT_CATALOG, or CURRENT_TEMPLATE_SLOTS across Role (`headline`), `skills`, `experience` (Infosys `<Role>`, `summary`, bullets), `achievements`, and `projects` (modify existing, reorder, add verified catalog project, or remove).
+- STRICTLY PROHIBITED: Do NOT invent missing technologies not present in CANDIDATE BASELINE CONTEXT or PROJECT_CATALOG, and do NOT swap an actual candidate tool for an unverified competitor tool (e.g., do NOT rewrite a tool you actually used into a different unverified tool just to match a JD keyword). If an exact JD skill is genuinely absent from verified candidate data, omit it honestly rather than fabricating it.
+- Do NOT dump verified skills only into `skills`: weave matching verified JD technologies, workflows, and terminology into concrete `Action -> Tech -> Metric/Impact` bullets in `experience` and `projects` so verified work receives full evidence credit.
 - Preserve locked structural fields outside your JSON: employer names (`Infosys`), employment/education dates, education/CGPA, and base contact `\\href` URLs.{attempt_guidance}
 - Use simple, active, professional, grammatically correct, human-readable engineering language. Zero spelling or grammar errors. No dangling pronouns (its, this, that) and no robotic keyword stuffing.
 

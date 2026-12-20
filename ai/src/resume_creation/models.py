@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-TARGET_MATCH_SCORE = 98.0
+TARGET_MATCH_SCORE = 97.0
 MAX_OPTIMIZATION_ATTEMPTS = 3
 SHORTLISTING_LEVELS = ("LOW", "MEDIUM", "HIGH", "VERY_HIGH")
 SHORTLISTING_RANK: Dict[str, int] = {
@@ -45,18 +45,45 @@ class ResumeMatchEvaluation:
     raw_llm_score: Optional[float] = None
     applied_caps: List[str] = field(default_factory=list)
     llm_missing_mandatory: List[str] = field(default_factory=list)
+    selection_probability: Optional[float] = None
+    gap_analysis: Dict[str, Any] = field(default_factory=dict)
+    rejection_reasons: List[str] = field(default_factory=list)
+    resume_improvements: List[str] = field(default_factory=list)
+    unverified_claims: List[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.shortlisting_chances = normalize_shortlisting_chances(self.shortlisting_chances)
+        if self.selection_probability is None:
+            m = float(self.matching_score or 0.0)
+            if self.shortlisting_chances == "VERY_HIGH":
+                self.selection_probability = round(min(99.0, max(86.0, m * 0.96)), 1)
+            elif self.shortlisting_chances == "HIGH":
+                self.selection_probability = round(min(84.0, max(65.0, m * 0.85)), 1)
+            elif self.shortlisting_chances == "MEDIUM":
+                self.selection_probability = round(min(64.0, max(35.0, m * 0.65)), 1)
+            else:
+                self.selection_probability = round(min(34.0, max(5.0, m * 0.40)), 1)
+        else:
+            self.selection_probability = round(max(0.0, min(100.0, float(self.selection_probability))), 1)
+        if not self.resume_improvements and self.improvement_suggestions:
+            self.resume_improvements = list(self.improvement_suggestions)
+        if not self.improvement_suggestions and self.resume_improvements:
+            self.improvement_suggestions = list(self.resume_improvements)
 
     def meets_target(self) -> bool:
         return (
-            self.matching_score > TARGET_MATCH_SCORE
+            round(float(self.matching_score or 0.0), 1) >= TARGET_MATCH_SCORE
             and self.shortlisting_chances == "VERY_HIGH"
+            and not self.unverified_claims
         )
 
     def rank_key(self) -> tuple:
         return (
+            1 if not self.unverified_claims else 0,
             1 if self.meets_target() else 0,
             round(self.matching_score, 2),
             SHORTLISTING_RANK.get(self.shortlisting_chances, 0),
+            round(float(self.selection_probability or 0.0), 2),
         )
 
 
@@ -109,12 +136,26 @@ class ResumeCreationResult:
     error: Optional[str] = None
     reused_existing: bool = False
     reuse_mode: str = ""
+    selection_probability: float = 0.0
+    baseline_match_score: Optional[float] = None
+    baseline_selection_probability: Optional[float] = None
+    dimension_scores: Dict[str, float] = field(default_factory=dict)
+    experience_fit: Dict[str, Any] = field(default_factory=dict)
+    partial_matches: List[str] = field(default_factory=list)
+    missing_mandatory: List[str] = field(default_factory=list)
+    critical_blockers: List[str] = field(default_factory=list)
+    applied_caps: List[str] = field(default_factory=list)
+    gap_analysis: Dict[str, Any] = field(default_factory=dict)
+    rejection_reasons: List[str] = field(default_factory=list)
+    resume_improvements: List[str] = field(default_factory=list)
+    unverified_claims: List[str] = field(default_factory=list)
 
     def to_metadata_dict(self) -> Dict[str, Any]:
         meta: Dict[str, Any] = {
             "resume_profile": self.profile_name,
             "matched_role": self.matched_role,
             "resume_match_score": round(self.matching_score, 1),
+            "selection_probability": round(self.selection_probability, 1),
             "shortlisting_chances": self.shortlisting_chances,
             "resume_optimization_attempts": self.optimization_attempts,
             "resume_best_attempt": self.best_attempt,
@@ -124,4 +165,34 @@ class ResumeCreationResult:
         }
         if self.reuse_mode:
             meta["resume_reuse_mode"] = self.reuse_mode
+        if self.baseline_match_score is not None:
+            meta["baseline_match_score"] = round(self.baseline_match_score, 1)
+        if self.baseline_selection_probability is not None:
+            meta["baseline_selection_probability"] = round(self.baseline_selection_probability, 1)
+        if self.dimension_scores:
+            meta["dimension_scores"] = self.dimension_scores
+        if self.experience_fit:
+            meta["experience_fit"] = {
+                k: v for k, v in self.experience_fit.items() if k != "roles_parsed"
+            }
+        if self.matched_keywords:
+            meta["matched_keywords"] = self.matched_keywords[:25]
+        if self.partial_matches:
+            meta["partial_matches"] = self.partial_matches[:20]
+        if self.missing_keywords:
+            meta["missing_keywords"] = self.missing_keywords[:20]
+        if self.missing_mandatory:
+            meta["missing_mandatory"] = self.missing_mandatory[:20]
+        if self.critical_blockers:
+            meta["critical_blockers"] = self.critical_blockers[:12]
+        if self.applied_caps:
+            meta["applied_caps"] = self.applied_caps[:12]
+        if self.gap_analysis:
+            meta["gap_analysis"] = self.gap_analysis
+        if self.rejection_reasons:
+            meta["rejection_reasons"] = self.rejection_reasons[:15]
+        if self.resume_improvements:
+            meta["resume_improvements"] = self.resume_improvements[:15]
+        if self.unverified_claims:
+            meta["unverified_claims"] = self.unverified_claims[:20]
         return meta

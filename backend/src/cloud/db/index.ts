@@ -191,6 +191,32 @@ export async function saveEligibleAndAppliedJob(data: DataJob): Promise<string> 
 }
 
 
+let selectionProbColReady = false;
+
+async function ensureSelectionProbabilityColumn(): Promise<void> {
+  if (selectionProbColReady) return;
+  try {
+    await pool.query("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS selection_probability NUMERIC(5,2);");
+    selectionProbColReady = true;
+  } catch {
+    // Column migration may require write privileges in restricted DB setups; keep non-fatal.
+  }
+}
+
+function parseSelectionProbabilityFromDesc(description: string | null): number | null {
+  if (!description) return null;
+  try {
+    const parsed = JSON.parse(description);
+    if (parsed && parsed.selection_probability !== undefined && parsed.selection_probability !== null) {
+      const n = Number(parsed.selection_probability);
+      return Number.isFinite(n) ? n : null;
+    }
+  } catch {
+    // Ignore non-JSON descriptions
+  }
+  return null;
+}
+
 export interface DataJobFrontend {
   id: string;
   sourceName: string;
@@ -206,12 +232,14 @@ export interface DataJobFrontend {
   resumePath?: string | null;
   matchedRole?: string | null;
   resumeMatchScore?: number | null;
+  selectionProbability?: number | null;
   shortlistingChances?: string | null;
 }
 
 export async function getAllEligibleJobs(): Promise<DataJobFrontend[]> {
+  await ensureSelectionProbabilityColumn();
   const query = `
-    SELECT id, source, company, description, apply_link, (applied_date IS NOT NULL) AS isapplied, added_date, is_expired, portal_link, role, fit_resume, resume_path, matched_role, resume_match_score, shortlisting_chances
+    SELECT id, source, company, description, apply_link, (applied_date IS NOT NULL) AS isapplied, added_date, is_expired, portal_link, role, fit_resume, resume_path, matched_role, resume_match_score, selection_probability, shortlisting_chances
     FROM jobs
     WHERE fit_resume IS NOT NULL 
       AND fit_resume != 'NONE'
@@ -246,6 +274,9 @@ export async function getAllEligibleJobs(): Promise<DataJobFrontend[]> {
     resumePath: r.resume_path || null,
     matchedRole: r.matched_role || null,
     resumeMatchScore: r.resume_match_score !== null && r.resume_match_score !== undefined ? Number(r.resume_match_score) : null,
+    selectionProbability: r.selection_probability !== null && r.selection_probability !== undefined
+      ? Number(r.selection_probability)
+      : parseSelectionProbabilityFromDesc(r.description),
     shortlistingChances: r.shortlisting_chances || null,
   }));
 }
@@ -472,13 +503,14 @@ export async function getAnalyticsData(filters: AnalyticsFilter): Promise<Analyt
 
   const offset = (page - 1) * limit;
 
+  await ensureSelectionProbabilityColumn();
   const jobsListQuery = `
     SELECT 
       id, source, company, description, apply_link, 
       (applied_date IS NOT NULL) AS isapplied, 
       added_date, is_expired, portal_link,
       applied_date, role, is_auto_apply, fit_resume, resume_path,
-      matched_role, resume_match_score, shortlisting_chances
+      matched_role, resume_match_score, selection_probability, shortlisting_chances
     FROM jobs
     ${filterQuery}
     ORDER BY added_date DESC
@@ -532,6 +564,9 @@ export async function getAnalyticsData(filters: AnalyticsFilter): Promise<Analyt
     resumePath: r.resume_path || null,
     matchedRole: r.matched_role || null,
     resumeMatchScore: r.resume_match_score !== null && r.resume_match_score !== undefined ? Number(r.resume_match_score) : null,
+    selectionProbability: r.selection_probability !== null && r.selection_probability !== undefined
+      ? Number(r.selection_probability)
+      : parseSelectionProbabilityFromDesc(r.description),
     shortlistingChances: r.shortlisting_chances || null,
   }));
 

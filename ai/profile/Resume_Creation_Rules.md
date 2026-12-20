@@ -1,9 +1,9 @@
 # Resume Creation Rules (LuaLaTeX)
-Tracks: `AI`, `Java`, `MERN`. Output: **strictly 1 page** (`letterpaper`, `10pt`, LuaLaTeX), target >98% JD match.
+Tracks: `AI`, `Java`, `MERN`. Output: **strictly 1 page** (`letterpaper`, `10pt`, LuaLaTeX), target >=97% JD match using **verified candidate data only**.
 
 ## Global Rules
 - Active, ATS-friendly, grammatically clean prose; zero keyword stuffing, redundancy, or dangling pronouns (`its`/`this`/`that`).
-- Maximize JD fit: directly inject target JD skills, keywords, workflows, and terminology across Role, Skills, Infosys Experience, Achievements, and Projects even if absent from base files.
+- Maximize honest JD fit: surface ONLY verified skills, keywords, workflows, metrics, and projects from `Dhiraj_Karangale_Profile.md` and base templates across Role, Skills, Infosys Experience, Achievements, and Projects. NEVER fabricate or invent unverified skills, tools, experience, qualifications, or achievements. If >=97% cannot be reached honestly, maximize verified overlap and report remaining gaps transparently.
 - Line limits: `WORK EXPERIENCE` & `PROJECTS` bullets 1 visual line (`95-120` visible chars, max `121`, unique opening verb, Action -> Tech -> Metric/Impact, selective `\textbf{...}`, end `.`); `ACHIEVEMENTS` bullets 1 line (`<=121` chars, end `.`).
 - `Summary:` lines (work exp & each project): `\noindent{\small Summary: <1-line>}\par\vspace{...}`, mandatory `Summary: ` prefix, `<=145` chars, ends `.`.
 - URLs: keep contact info and base `\href` URLs unchanged; never invent URLs. Use verified URLs from `Dhiraj_Karangale_Profile.md` when adding/swapping projects; preserve `\href` links in `ACHIEVEMENTS` and inline links (`satyamark-react`, `pdf-ppt-export-react`).

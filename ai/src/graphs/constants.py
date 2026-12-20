@@ -198,10 +198,91 @@ def _is_incompatible_domain(domain_str: str, rules_config: Dict[str, Any]) -> bo
     return False
 
 
+_ATOMIC_SLASH_COMPOUNDS: tuple = (
+    "ci/cd",
+    "ai/ml",
+    "ui/ux",
+    "html/css",
+    "css/html",
+    "tcp/ip",
+    "i/o",
+    "b2b/b2c",
+    "pub/sub",
+    "hld/lld",
+    "pl/sql",
+    "c/c++",
+    "ar/vr",
+)
+
+
+def _split_outside_parens_or_slash(text: str) -> List[str]:
+    """Split on top-level '/' or 'or' ONLY when outside (...) parentheses."""
+    parts: List[str] = []
+    buf: List[str] = []
+    depth = 0
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "(":
+            depth += 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == ")":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+            i += 1
+            continue
+        if depth == 0:
+            if ch == "/":
+                seg = "".join(buf).strip()
+                if seg:
+                    parts.append(seg)
+                buf = []
+                i += 1
+                continue
+            m_or = re.match(r"^\s+\bor\b\s+", text[i:], flags=re.IGNORECASE)
+            if m_or and buf and "".join(buf).strip():
+                seg = "".join(buf).strip()
+                if seg:
+                    parts.append(seg)
+                buf = []
+                i += m_or.end()
+                continue
+        buf.append(ch)
+        i += 1
+    tail = "".join(buf).strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
 def _split_or_alternatives(cs_clean: str) -> List[str]:
+    if not cs_clean:
+        return []
     if any(prefix in cs_clean for prefix in _FALSE_SUBSTRING_PREFIXES):
         return [cs_clean]
-    parts = [p.strip() for p in re.split(r"\s*/\s*|\s+\bor\b\s+", cs_clean) if p.strip()]
+
+    protected = cs_clean
+    placeholders: Dict[str, str] = {}
+    for idx, comp in enumerate(_ATOMIC_SLASH_COMPOUNDS):
+        parts_slash = [re.escape(p) for p in comp.split("/")]
+        pat = r"(?<![a-z0-9+#.])" + r"\s*/\s*".join(parts_slash) + r"(?![a-z0-9+#.])"
+        if re.search(pat, protected, flags=re.IGNORECASE):
+            token = f"__atomic_{idx}__"
+            placeholders[token] = comp
+            protected = re.sub(pat, token, protected, flags=re.IGNORECASE)
+
+    parts = _split_outside_parens_or_slash(protected)
+    if placeholders:
+        restored: List[str] = []
+        for p in parts:
+            for token, orig in placeholders.items():
+                p = p.replace(token, orig)
+            restored.append(p)
+        parts = restored
+
     return parts if len(parts) > 1 else [cs_clean]
 
 

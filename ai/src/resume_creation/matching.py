@@ -1,15 +1,19 @@
 import datetime
 import json
 import logging
+import math
 import os
 import re
+from collections import Counter
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from graphs.constants import (
+    _ATOMIC_SLASH_COMPOUNDS,
     ELIGIBILITY_MODELS,
     _contains_token,
     _deterministic_clean_jd,
     _split_or_alternatives,
+    _split_outside_parens_or_slash,
 )
 from graphs.experience import _extract_exp_years_range
 from resume_creation.models import (
@@ -62,7 +66,11 @@ _STRICT_SYNONYMS: Dict[str, Tuple[str, ...]] = {
     "sqlite": ("sqlite", "sqlite3"),
     "kubernetes": ("kubernetes", "k8s"),
     "docker": ("docker", "containerization", "containers"),
-    "ci/cd": ("ci/cd", "cicd", "continuous integration"),
+    "ci/cd": ("ci/cd", "cicd", "continuous integration", "continuous delivery", "continuous deployment"),
+    "github actions": ("github actions", "gh actions"),
+    "jenkins": ("jenkins",),
+    "gitlab ci": ("gitlab ci", "gitlab ci/cd"),
+    "terraform": ("terraform", "iac", "infrastructure as code"),
     "fastapi": ("fastapi", "fast-api"),
     "spring boot": ("spring boot", "springboot"),
     "spring security": ("spring security",),
@@ -103,8 +111,70 @@ _STRICT_SYNONYMS: Dict[str, Tuple[str, ...]] = {
     "oop": ("oop", "object-oriented programming", "object oriented programming"),
     "dsa": ("dsa", "data structures & algorithms", "data structures and algorithms"),
     "nlp": ("nlp", "natural language processing"),
-    "ml": ("machine learning", "ml"),
+    "ml": ("machine learning", "ml", "deep learning"),
+    "pytorch": ("pytorch", "torch"),
+    "tensorflow": ("tensorflow", "tf", "keras"),
+    "huggingface": ("huggingface", "hugging face", "transformers"),
+    "pydantic": ("pydantic", "pydantic v2"),
+    "redis": ("redis", "redis cache", "redis streams"),
+    "elasticsearch": ("elasticsearch", "elastic search", "elk", "opensearch"),
+    "snowflake": ("snowflake",),
+    "databricks": ("databricks",),
+    "apache spark": ("apache spark", "spark", "pyspark"),
+    "apache airflow": ("apache airflow", "airflow"),
+    "dbt": ("dbt", "data build tool"),
+    "bigquery": ("bigquery", "google bigquery"),
+    "celery": ("celery",),
+    "linux": ("linux", "unix", "ubuntu", "bash", "shell scripting"),
+    "nginx": ("nginx",),
+    "prometheus": ("prometheus",),
+    "grafana": ("grafana",),
+    "datadog": ("datadog",),
+    "opentelemetry": ("opentelemetry", "otel"),
+    "vllm": ("vllm",),
+    "mlflow": ("mlflow",),
+    "ray": ("ray", "ray serve"),
+    "trpc": ("trpc",),
+    "azure openai": ("azure openai", "azure open ai"),
+    "pinecone": ("pinecone",),
+    "weaviate": ("weaviate",),
+    "qdrant": ("qdrant",),
+    "faiss": ("faiss",),
+    "pgvector": ("pgvector",),
+    "chromadb": ("chromadb", "chroma", "chroma db"),
+    "milvus": ("milvus",),
+    "vector database": ("vector database", "vector databases", "vector db", "vector dbs", "vector store", "vector stores"),
+    "microservices": ("microservices", "microservice architecture", "microservices architecture"),
+    "distributed systems": ("distributed systems", "distributed system", "distributed architecture"),
+    "serverless": ("serverless", "aws lambda", "cloud functions"),
+    "sql": ("sql", "t-sql", "pl/sql"),
+    "nosql": ("nosql", "no-sql"),
+    "prisma": ("prisma", "prisma orm"),
+    "drizzle": ("drizzle", "drizzle orm"),
+    "pandas": ("pandas",),
+    "numpy": ("numpy",),
+    "scikit-learn": ("scikit-learn", "sklearn"),
+    "playwright": ("playwright",),
+    "cypress": ("cypress",),
+    "postman": ("postman",),
+    "swagger": ("swagger", "openapi", "openapi spec"),
+    "rabbitmq": ("rabbitmq", "rabbit mq"),
+    "sqs": ("sqs", "aws sqs", "amazon sqs"),
+    "s3": ("s3", "aws s3", "amazon s3"),
+    "dynamodb": ("dynamodb", "dynamo db"),
+    "nextauth": ("nextauth", "nextauth.js", "auth.js"),
     "c++": ("c++", "cpp"),
+    "c#": ("c#", "csharp", "c-sharp"),
+    "ruby": ("ruby",),
+    "ruby on rails": ("ruby on rails", "rails", "ror"),
+    "php": ("php",),
+    "laravel": ("laravel",),
+    "rust": ("rust", "rustlang"),
+    "scala": ("scala",),
+    "kotlin": ("kotlin",),
+    "swift": ("swift", "swiftui"),
+    "flutter": ("flutter",),
+    "react native": ("react native",),
     ".net": (".net", "dotnet", "asp.net", ".net core", "asp.net core"),
     "go": ("go", "golang"),
     "git": ("git", "version control"),
@@ -120,14 +190,14 @@ _STRICT_SYNONYMS: Dict[str, Tuple[str, ...]] = {
 
 # Adjacent / transferable sibling technologies (NEVER counted as exact match).
 _ADJACENT_TECH_GROUPS: Tuple[Tuple[str, ...], ...] = (
-    ("qdrant", "faiss", "pgvector", "pinecone", "chroma", "chromadb", "weaviate", "milvus"),
+    ("vector database", "qdrant", "faiss", "pgvector", "pinecone", "chroma", "chromadb", "weaviate", "milvus"),
     ("postgresql", "postgres", "mysql", "mssql", "sql server", "oracle", "sqlite", "mariadb"),
     ("mongodb", "dynamodb", "cassandra", "couchdb", "firestore"),
     ("aws", "gcp", "azure", "google cloud"),
-    ("jenkins", "github actions", "gitlab ci", "circleci", "azure devops"),
+    ("ci/cd", "jenkins", "github actions", "gitlab ci", "circleci", "azure devops"),
     ("langgraph", "langchain", "llamaindex", "crewai", "autogen", "semantic kernel", "google adk", "claude agent sdk"),
     ("langsmith", "langfuse", "ragas", "deepeval", "arize", "braintrust"),
-    ("openai", "anthropic", "claude", "gemini", "llama", "bedrock", "vertex ai", "snowflake cortex"),
+    ("openai", "anthropic", "claude", "gemini", "llama", "bedrock", "vertex ai", "snowflake cortex", "azure openai"),
     ("kafka", "rabbitmq", "redis streams", "sqs", "pubsub", "pub/sub", "pulsar", "activemq"),
     ("redux", "redux toolkit", "zustand", "recoil", "mobx", "jotai"),
     ("react", "next.js", "nextjs", "remix", "gatsby"),
@@ -138,10 +208,23 @@ _ADJACENT_TECH_GROUPS: Tuple[Tuple[str, ...], ...] = (
     ("junit", "junit 5", "mockito", "testng"),
     ("hibernate", "jpa", "spring data jpa", "mybatis", "jooq"),
     ("sqlalchemy", "sqlmodel", "tortoise", "prisma", "drizzle", "typeorm"),
-    ("jwt", "oauth", "oauth 2.0", "oidc", "saml", "keycloak", "auth0", "spring security"),
+    ("jwt", "oauth", "oauth 2.0", "oidc", "saml", "keycloak", "auth0", "spring security", "nextauth"),
     ("terraform", "pulumi", "cloudformation", "cdk", "ansible"),
     ("tesseract", "rapidocr", "paddleocr", "textract", "document ai"),
     ("faster-whisper", "whisper", "deepgram", "assemblyai"),
+    ("pytorch", "tensorflow", "tf", "keras", "jax", "scikit-learn"),
+    ("pandas", "polars", "numpy", "pyspark", "apache spark", "dask"),
+    ("apache spark", "pyspark", "databricks", "snowflake", "bigquery", "redshift"),
+    ("apache airflow", "airflow", "prefect", "dagster", "luigi", "celery"),
+    ("redis", "memcached", "hazelcast", "elasticache"),
+    ("elasticsearch", "opensearch", "algolia", "typesense", "solr"),
+    ("prometheus", "grafana", "datadog", "opentelemetry", "new relic", "splunk", "cloudwatch"),
+    ("microservices", "distributed systems", "service-oriented architecture", "event-driven architecture"),
+    ("react native", "flutter", "swift", "kotlin"),
+    ("pydantic", "marshmallow", "zod", "joi", "cerberus"),
+    ("vllm", "tgi", "tensorrt-llm", "triton", "ollama", "llama.cpp"),
+    ("mlflow", "kubeflow", "sagemaker", "wandb"),
+    ("rest api", "graphql", "grpc", "trpc"),
 )
 
 _MONTH_MAP: Dict[str, int] = {
@@ -173,7 +256,9 @@ _DATE_RANGE_RE = re.compile(
 
 _STOPWORDS: Set[str] = {
     "the", "and", "for", "with", "that", "this", "from", "will", "have", "your",
-    "you", "our", "are", "using", "across", "into", "over", "work", "working",
+    "you", "our", "are", "is", "in", "on", "of", "to", "as", "an", "be", "by",
+    "or", "at", "it", "if", "so", "do", "up", "no", "we", "us", "via", "per",
+    "etc", "using", "across", "into", "over", "work", "working", "based",
     "build", "building", "develop", "developing", "design", "designing", "team",
     "teams", "software", "engineer", "engineering", "applications", "application",
     "systems", "system", "experience", "strong", "high", "scalable", "reliable",
@@ -184,6 +269,14 @@ _STOPWORDS: Set[str] = {
     "write", "writing", "ensure", "ensuring", "maintain", "maintaining", "collaborate",
     "collaborating", "product", "products", "platform", "platforms", "features",
     "feature", "tools", "tool", "best", "practices", "practice", "modern",
+    "large", "real", "time", "complex", "core", "key", "various", "multiple",
+    "several", "related", "relevant", "excellent", "solid", "deep", "proven",
+    "demonstrated", "minimum", "least", "looking", "candidate", "ideal", "join",
+    "help", "drive", "deliver", "delivery", "support", "understand", "understanding",
+    "own", "ownership", "stack", "level", "tech", "technical", "framework",
+    "frameworks", "language", "languages", "environment", "environments",
+    "architecture", "architectures", "proficiency", "proficient", "familiarity",
+    "expertise", "hands-on", "background",
 }
 
 _ALL_KNOWN_TECH_TOKENS: Set[str] = {
@@ -191,6 +284,270 @@ _ALL_KNOWN_TECH_TOKENS: Set[str] = {
     for group in list(_STRICT_SYNONYMS.values()) + list(_ADJACENT_TECH_GROUPS)
     for tok in group
 }
+
+_SEMANTIC_CONCEPT_CLUSTERS: Dict[str, Set[str]] = {
+    "llm_agents": {
+        "llm", "llms", "agent", "agents", "agentic", "langgraph", "langchain",
+        "orchestration", "tool calling", "mcp", "multi-agent", "hallucination",
+        "guardrails", "evals", "prompt", "structured outputs",
+    },
+    "rag_retrieval": {
+        "rag", "retrieval", "vector", "embeddings", "embedding", "chunking",
+        "reranking", "cross-encoder", "hybrid search", "bm25", "semantic search",
+        "qdrant", "faiss", "pgvector", "pinecone",
+    },
+    "backend_api": {
+        "api", "apis", "rest", "restful", "fastapi", "spring boot", "express",
+        "nestjs", "endpoint", "endpoints", "middleware", "pagination",
+        "idempotency", "rate limiting", "authentication", "authorization",
+    },
+    "distributed_async": {
+        "distributed", "kafka", "queue", "worker", "workers", "async", "asynchronous",
+        "celery", "outbox", "dlq", "event-driven", "concurrency", "streaming",
+        "sse", "websocket", "websockets",
+    },
+    "databases_sql": {
+        "sql", "postgresql", "postgres", "mysql", "mongodb", "database", "schema",
+        "query", "indexing", "index", "transactions", "acid", "explain analyze",
+        "hikaricp", "orm", "migration",
+    },
+    "frontend_ui": {
+        "react", "next.js", "typescript", "javascript", "frontend", "component",
+        "components", "state management", "redux", "tailwind", "responsive",
+        "accessibility", "browser", "extension", "dom", "rendering",
+    },
+    "cloud_devops": {
+        "docker", "kubernetes", "aws", "gcp", "azure", "ci/cd", "github actions",
+        "jenkins", "terraform", "deployment", "containers", "nginx", "linux",
+        "monitoring", "logging",
+    },
+    "testing_quality": {
+        "test", "tests", "testing", "unit", "integration", "pytest", "jest",
+        "junit", "playwright", "cypress", "e2e", "tdd", "qa", "verification",
+    },
+    "ml_dl_training": {
+        "pytorch", "tensorflow", "fine-tuning", "training", "inference", "vllm",
+        "gpu", "cuda", "model serving", "classification", "nlp", "computer vision", "ocr",
+    },
+    "data_engineering": {
+        "etl", "elt", "pipeline", "pipelines", "spark", "airflow", "dbt",
+        "snowflake", "databricks", "bigquery", "warehouse", "lakehouse", "ingestion",
+    },
+    "analytics_security": {
+        "analytics", "dashboard", "metrics", "latency", "throughput", "security",
+        "rbac", "oauth", "jwt", "encryption", "pii", "compliance",
+    },
+}
+
+_INDUSTRY_DOMAIN_TERMS: Dict[str, Tuple[str, ...]] = {
+    "fintech_payments": (
+        "fintech", "banking", "payment gateway", "payments infrastructure", "lending",
+        "underwriting", "kyc", "aml", "pci-dss", "pci dss", "ledger", "trading", "settlement",
+    ),
+    "healthcare_medtech": (
+        "healthcare", "healthtech", "clinical", "hipaa", "hl7", "fhir", "ehr",
+        "emr", "telehealth", "pharma", "patient care", "medical devices",
+    ),
+    "blockchain_web3": (
+        "blockchain", "web3", "solidity", "smart contract", "smart contracts",
+        "defi", "ethereum", "solana", "nft", "crypto exchange",
+    ),
+    "cybersecurity": (
+        "cybersecurity", "siem", "soc2", "zero trust", "penetration testing",
+        "vulnerability", "threat detection", "iam", "devsecops", "appsec",
+    ),
+    "ecommerce_retail": (
+        "e-commerce", "ecommerce", "checkout", "cart", "catalog", "marketplace",
+        "fulfillment", "inventory management", "order management", "retail",
+    ),
+    "embedded_iot": (
+        "embedded", "firmware", "rtos", "microcontroller", "fpga", "iot", "can bus", "ble",
+    ),
+    "gaming_graphics": (
+        "unity", "unreal engine", "opengl", "vulkan", "directx", "shader", "game engine",
+    ),
+    "adtech_martech": (
+        "adtech", "real-time bidding", "rtb", "programmatic advertising", "attribution", "martech",
+    ),
+    "privacy_compliance": (
+        "privacy", "dpdp", "gdpr", "consent management", "compliance", "audit trail", "governance",
+    ),
+    "document_ai_enterprise": (
+        "intelligent document processing", "idp", "ocr", "document extraction",
+        "enterprise knowledge", "text-to-sql", "nl2sql", "rag",
+    ),
+}
+
+_PAIR_SPLIT_COMPOUNDS: Dict[str, Tuple[str, str]] = {
+    "html/css": ("html", "css"),
+    "html / css": ("html", "css"),
+    "css/html": ("css", "html"),
+}
+
+
+def _compute_semantic_similarity(
+    jd_text: str,
+    resume_text: str,
+    resume_exp_proj_text: str,
+) -> Dict[str, Any]:
+    """Deterministic concept-cluster + bigram/unigram TF cosine similarity (stdlib only)."""
+    jd_clean = (jd_text or "").lower()
+    ev_clean = (resume_exp_proj_text or resume_text or "").lower()
+
+    matched_concepts: List[str] = []
+    missing_concepts: List[str] = []
+    required_clusters = 0
+    matched_score = 0.0
+
+    for name, terms in _SEMANTIC_CONCEPT_CLUSTERS.items():
+        jd_hits = sum(1 for t in terms if _contains_token(jd_clean, t))
+        if jd_hits == 0:
+            continue
+        required_clusters += 1
+        res_hits = sum(1 for t in terms if _contains_token(ev_clean, t))
+        if res_hits >= 2 or (jd_hits == 1 and res_hits >= 1):
+            matched_concepts.append(name)
+            matched_score += 1.0
+        elif res_hits >= 1:
+            matched_concepts.append(f"{name} (partial)")
+            matched_score += 0.5
+        else:
+            missing_concepts.append(name)
+
+    concept_cov = (matched_score / required_clusters) if required_clusters > 0 else 0.5
+
+    def _tokens_for_cos(text: str) -> Counter:
+        words = [
+            w for w in re.findall(r"[a-z][a-z0-9+#.-]{1,}", text)
+            if w.rstrip(".-") not in _STOPWORDS and len(w.rstrip(".-")) >= 2
+        ]
+        counts: Counter = Counter(words)
+        for i in range(len(words) - 1):
+            counts[f"{words[i]}_{words[i + 1]}"] += 1
+        return counts
+
+    v1 = _tokens_for_cos(jd_clean[:6000])
+    v2 = _tokens_for_cos(ev_clean[:6000])
+    if not v1 or not v2:
+        cos_sim = 0.0
+    else:
+        dot = sum(cnt * v2[tok] for tok, cnt in v1.items() if tok in v2)
+        n1 = math.sqrt(sum(c * c for c in v1.values()))
+        n2 = math.sqrt(sum(c * c for c in v2.values()))
+        cos_sim = (dot / (n1 * n2)) if (n1 > 0 and n2 > 0) else 0.0
+
+    blended = round(min(1.0, 0.55 * concept_cov + 0.45 * min(1.0, cos_sim * 1.45)), 3)
+    return {
+        "similarity": blended,
+        "concept_coverage": round(concept_cov, 3),
+        "cosine_similarity": round(cos_sim, 3),
+        "matched_concepts": matched_concepts,
+        "missing_concepts": missing_concepts,
+    }
+
+
+def _evaluate_domain_fit(
+    jd_text: str,
+    resume_text: str,
+    job_info: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Detect specialized industry/domain requirements in JD and verify explicit resume overlap."""
+    jd_combined = " ".join([
+        str(job_info.get("domain") or ""),
+        str(job_info.get("role") or ""),
+        " ".join(str(x) for x in (job_info.get("extra") or [])),
+        (jd_text or "")[:6000],
+    ]).lower()
+    res_low = (resume_text or "").lower()
+
+    required_domains: List[str] = []
+    matched_domains: List[str] = []
+    missing_domains: List[str] = []
+
+    for dom_name, cues in _INDUSTRY_DOMAIN_TERMS.items():
+        if any(_contains_token(jd_combined, c) for c in cues):
+            required_domains.append(dom_name)
+            if any(_contains_token(res_low, c) for c in cues):
+                matched_domains.append(dom_name)
+            else:
+                missing_domains.append(dom_name)
+
+    if not required_domains:
+        ratio = 0.75
+    else:
+        ratio = round(len(matched_domains) / len(required_domains), 3)
+
+    return {
+        "required_domains": required_domains,
+        "matched_domains": matched_domains,
+        "missing_domains": missing_domains,
+        "domain_fit_ratio": ratio,
+    }
+
+
+def _evaluate_education_fit(resume_text: str, job_info: Dict[str, Any]) -> Dict[str, Any]:
+    """Check whether JD mandates a graduate/CS degree vs candidate's evidenced degree."""
+    raw_edu = str(job_info.get("education") or "").strip().lower()
+    edu_field = "" if raw_edu in ("", "not provided", "none", "n/a") else raw_edu
+    jd_combined = "\n".join([
+        part for part in (
+            edu_field,
+            str(job_info.get("description_text") or ""),
+            "\n".join(str(x) for x in (job_info.get("extra") or [])),
+        )
+        if part
+    ]).lower()
+    res_low = (resume_text or "").lower()
+
+    has_bachelors = bool(re.search(r"\b(?:b\.?e\.?|b\.?tech|bachelor|b\.?s\.?)\b", res_low))
+    has_masters = bool(re.search(r"\b(?:m\.?tech|m\.?e\.?|m\.?s\.?|master'?s|mca)\b", res_low))
+    has_phd = bool(re.search(r"\b(?:ph\.?d|doctorate)\b", res_low))
+
+    jd_norm_edu = re.sub(r"\b(ph|b|m)\.?\s*(d|s|e|tech)\.?(?=\s|$|,|/|\))", r"\1\2", jd_combined)
+    requires_phd = False
+    requires_masters = False
+    for sent in re.split(r"[\n.;]+", jd_norm_edu):
+        sc = sent.strip()
+        if not sc:
+            continue
+        is_pref_or_equiv = bool(
+            re.search(
+                r"\b(?:preferred|plus|bonus|desired|nice[\s-]*to[\s-]*have|or\s+bachelor|or\s+equivalent|"
+                r"bachelor'?s\s*/\s*master'?s|be/me|btech/mtech|bs/ms|b\.?s\.?\s*(?:/|or)\s*m\.?s\.?|"
+                r"bs\s+or\s+ms|bachelor'?s\s+or\s+master'?s|undergraduate\s+or\s+graduate)\b",
+                sc,
+            )
+        )
+        has_mand_cue = bool(
+            re.search(r"\b(?:must\s+hold|requires?|required|mandatory|minimum|education|qualification)\b", sc)
+            or re.match(r"^(?:[-*]\s*)?(?:a\s+)?(?:phd|ph\.?d|doctorate|master'?s|mtech|m\.?tech|ms\s+in|m\.?s\.?\s+in)\b", sc)
+        ) or (bool(edu_field) and sc in edu_field)
+        if re.search(r"\b(?:phd|ph\.?d|doctorate)\b", sc) and has_mand_cue and not is_pref_or_equiv:
+            requires_phd = True
+        if re.search(r"\b(?:master'?s|mtech|m\.?tech|ms\s+in|m\.?s\.?\s+in)\b", sc) and has_mand_cue and not is_pref_or_equiv:
+            requires_masters = True
+
+    requires_bachelors = bool(re.search(r"\b(?:bachelor'?s|b\.?tech|b\.?e\.?|b\.?s\.?|cs\s+degree)\b", jd_combined))
+
+    missing_req: Optional[str] = None
+    meets = True
+    if requires_phd and not has_phd:
+        meets = False
+        missing_req = "PhD / Doctorate required"
+    elif requires_masters and not (has_masters or has_phd):
+        meets = False
+        missing_req = "Master's degree required (candidate holds Bachelor's)"
+    elif requires_bachelors and not (has_bachelors or has_masters or has_phd):
+        meets = False
+        missing_req = "Bachelor's degree not clearly evidenced"
+
+    return {
+        "meets_education": meets,
+        "requires_phd": requires_phd,
+        "requires_masters": requires_masters,
+        "requires_bachelors": requires_bachelors,
+        "missing_requirement": missing_req,
+    }
 
 _SOFT_PHRASE_RE = re.compile(
     r"\b(?:communication|team\s*work|teamwork|problem[\s-]*solving|analytical|ownership|"
@@ -324,14 +681,15 @@ def estimate_resume_experience_years(
 
         for m in _DATE_RANGE_RE.finditer(s):
             s_yr = int(m.group("s_yr"))
+            has_explicit_start_mon = bool(m.group("s_mon"))
             s_mon = _parse_month_token(m.group("s_mon"), default=1)
             start_idx = s_yr * 12 + s_mon
             if m.group("present"):
+                has_explicit_end_mon = True
                 end_idx = ref_month_idx
             else:
                 e_yr = int(m.group("e_yr"))
                 has_explicit_end_mon = bool(m.group("e_mon"))
-                has_explicit_start_mon = bool(m.group("s_mon"))
                 default_end_mon = 1 if not has_explicit_start_mon and not has_explicit_end_mon else 12
                 e_mon = _parse_month_token(m.group("e_mon"), default=default_end_mon)
                 end_idx = min(e_yr * 12 + e_mon, ref_month_idx)
@@ -339,9 +697,17 @@ def estimate_resume_experience_years(
             if end_idx < start_idx or (end_idx - start_idx) > 360:
                 continue
 
+            # Month-level ranges (e.g. Jan 2024 - Jun 2024 = 6 inclusive calendar months);
+            # year-only ranges (e.g. 2022 - 2024) stay exact multiple of 12.
+            inclusive_end = (
+                end_idx + 1
+                if (has_explicit_start_mon or has_explicit_end_mon or bool(m.group("present")))
+                else end_idx
+            )
+
             role_context = f"{current_header} {s}".lower()
             is_intern = bool(re.search(r"\b(?:intern|internship|trainee|co-?op)\b", role_context))
-            interval = (start_idx, end_idx)
+            interval = (start_idx, inclusive_end)
             if is_intern:
                 internship_intervals.append(interval)
             else:
@@ -351,7 +717,7 @@ def estimate_resume_experience_years(
                 {
                     "role": current_header[:80] if current_header else s[:80],
                     "range": m.group(0).strip(),
-                    "months": end_idx - start_idx,
+                    "months": max(0, inclusive_end - start_idx),
                     "is_internship": is_intern,
                 }
             )
@@ -565,17 +931,54 @@ _VERSION_PLUS_RE = re.compile(
     re.IGNORECASE,
 )
 
+_LEADING_QUALIFIER_RE = re.compile(
+    r"^(?:hands[\s-]*on\s+experience\s+(?:with|in)|experience\s+(?:with|in)|"
+    r"working\s+knowledge\s+of|strong\s+background\s+in|knowledge\s+of|"
+    r"proficiency\s+(?:in|with)|proficient\s+(?:in|with)|familiarity\s+with|"
+    r"expertise\s+in|understanding\s+of|strong|solid|deep|good)\s+",
+    re.IGNORECASE,
+)
 
-def _match_version_plus(text_lower: str, term: str) -> bool:
-    """Match 'Java 17+', 'Python 3.10+', 'Node 18+', 'React 18+' against equal-or-newer versions in resume."""
+_PROTECTED_AND_PHRASES: Tuple[str, ...] = (
+    "data structures and algorithms",
+    "data structures & algorithms",
+    "retrieval augmented generation",
+    "retrieval-augmented generation",
+    "continuous integration and deployment",
+    "natural language processing",
+    "role based access control",
+    "object oriented programming",
+)
+
+
+def _check_version_requirement(
+    text_lower: str,
+    term: str,
+    text_raw: str = "",
+) -> Optional[str]:
+    """Evaluate versioned requirement like 'Python 3.10+', 'Node 18+', 'Java 17+'.
+
+    Returns:
+      - 'EXACT' if resume shows an equal/newer explicit version, OR names the runtime with no conflicting lower version.
+      - 'LOWER' if resume ONLY explicitly specifies a strictly lower version (e.g. 'Java 8' vs 'Java 17+').
+      - None if `term` is not a versioned `X N+` pattern or base technology is absent.
+    """
     m = _VERSION_PLUS_RE.match((term or "").strip().lower())
     if not m:
-        return False
+        return None
     base = m.group(1)
     req_major = int(m.group(2))
     req_minor = int(m.group(3) or 0)
-    # Match "java 17", "java (17/21)", "java 17/21", "java 21", "node.js 20" etc.
-    base_cands = _strict_candidates_for_term(base)
+
+    raw_base_cands = _strict_candidates_for_term(base)
+    base_cands = {
+        bc for bc in raw_base_cands
+        if bc == base
+        or base in bc
+        or bc in {"node", "node.js", "nodejs", "python", "python3", "java", "core java", "react", "react.js", "reactjs", "go", "golang"}
+    } or {base}
+
+    found_versions: List[Tuple[int, int]] = []
     for bc in base_cands:
         for vm in re.finditer(
             r"(?<![a-z0-9+#.])" + re.escape(bc) + r"\s*\(?(\d+(?:\.\d+)?)(?:\s*/\s*(\d+(?:\.\d+)?))*\)?",
@@ -585,16 +988,44 @@ def _match_version_plus(text_lower: str, term: str) -> bool:
                 parts = num_str.split(".")
                 maj = int(parts[0])
                 min_v = int(parts[1]) if len(parts) > 1 else 0
-                if (maj, min_v) >= (req_major, req_minor):
-                    return True
-    return False
+                found_versions.append((maj, min_v))
+
+    if found_versions:
+        if any(ver >= (req_major, req_minor) for ver in found_versions):
+            return "EXACT"
+        return "LOWER"
+
+    # Resume names the base language/runtime cleanly without an explicit conflicting lower version
+    # (e.g. "Python (AsyncIO)" for "Python 3.10+", or "Node.js" for "Node 18+").
+    for bc in base_cands:
+        if _contains_token(text_lower, bc):
+            return "EXACT"
+    return None
+
+
+def _match_version_plus(text_lower: str, term: str) -> bool:
+    """Match 'Java 17+', 'Python 3.10+', 'Node 18+', 'React 18+' against resume evidence."""
+    return _check_version_requirement(text_lower, term) == "EXACT"
 
 
 def _term_present_in(text_lower: str, term: str, text_raw: str = "") -> bool:
     if not text_lower or not term:
         return False
-    if _match_version_plus(text_lower, term):
+    ver_status = _check_version_requirement(text_lower, term, text_raw=text_raw)
+    if ver_status == "EXACT":
         return True
+    if ver_status == "LOWER":
+        return False
+    norm_t = re.sub(r"\s*/\s*", "/", re.sub(r"\s+", " ", (term or "").strip().lower()))
+    if norm_t in _PAIR_SPLIT_COMPOUNDS:
+        a, b = _PAIR_SPLIT_COMPOUNDS[norm_t]
+        return _term_present_in(text_lower, a, text_raw) and _term_present_in(text_lower, b, text_raw)
+    if norm_t == "ai/ml":
+        has_explicit = bool(re.search(r"(?<![a-z0-9+#.])ai\s*/\s*ml(?![a-z0-9+#.])", text_lower))
+        has_ml = any(_term_present_in(text_lower, ml_t, text_raw) for ml_t in ("machine learning", "deep learning", "pytorch", "tensorflow", "scikit-learn"))
+        has_ai = any(_term_present_in(text_lower, ai_t, text_raw) for ai_t in ("genai", "llm", "agentic ai", "rag", "nlp"))
+        return bool(has_explicit or (has_ml and (has_ai or _contains_token(text_lower, "ai"))))
+
     for cand in _strict_candidates_for_term(term):
         if cand == "go":
             # Avoid matching English prose ("go live", "go-to-market", "go through")
@@ -627,6 +1058,87 @@ def _find_adjacent_hits(text_lower: str, term: str, text_raw: str = "") -> List[
     return hits[:4]
 
 
+def _strip_leading_qualifiers(clause: str) -> str:
+    cur = re.sub(r"\s+", " ", (clause or "").strip().lower())
+    for _ in range(3):
+        nxt = _LEADING_QUALIFIER_RE.sub("", cur).strip(" ,:-")
+        if nxt == cur or not nxt:
+            break
+        cur = nxt
+    return cur
+
+
+def _split_top_level_and_clauses(clause: str) -> List[str]:
+    """Split conjunctive outer clauses on top-level ',', '&', or 'and' outside parentheses."""
+    text = (clause or "").strip()
+    if not text or "(" in text and text.count("(") != text.count(")"):
+        return [text] if text else []
+
+    protected = text
+    placeholders: Dict[str, str] = {}
+    for idx, phrase in enumerate(_PROTECTED_AND_PHRASES):
+        if phrase in protected:
+            tok = f"__andphrase_{idx}__"
+            placeholders[tok] = phrase
+            protected = protected.replace(phrase, tok)
+
+    parts: List[str] = []
+    buf: List[str] = []
+    depth = 0
+    i = 0
+    n = len(protected)
+    while i < n:
+        ch = protected[i]
+        if ch == "(":
+            depth += 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == ")":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+            i += 1
+            continue
+        if depth == 0:
+            m_sep = re.match(r"^(?:\s*,\s+|\s*&\s*|\s+\band\b\s+)", protected[i:], flags=re.IGNORECASE)
+            if m_sep and buf and "".join(buf).strip():
+                parts.append("".join(buf).strip())
+                buf = []
+                i += m_sep.end()
+                continue
+        buf.append(ch)
+        i += 1
+    if buf and "".join(buf).strip():
+        parts.append("".join(buf).strip())
+
+    restored: List[str] = []
+    for p in parts:
+        rp = p
+        for tok, orig in placeholders.items():
+            rp = rp.replace(tok, orig)
+        rp = _strip_leading_qualifiers(rp)
+        if rp:
+            restored.append(rp)
+
+    # Filter pure soft-skill fragments when concrete technical parts exist alongside them
+    concrete_parts = [
+        p for p in restored
+        if not (_SOFT_PHRASE_RE.search(p) and not _is_concrete_tech_requirement(p))
+    ]
+    return concrete_parts or restored
+
+
+def _are_paren_items_same_family(items: List[str]) -> bool:
+    if len(items) < 2:
+        return False
+    item_sets = [_strict_candidates_for_term(it) for it in items]
+    for group in _ADJACENT_TECH_GROUPS:
+        gset = set(group)
+        if all(bool(iset & gset) for iset in item_sets):
+            return True
+    return False
+
+
 def _classify_single_clause(
     clause: str,
     full_lower: str,
@@ -635,6 +1147,7 @@ def _classify_single_clause(
     full_raw: str = "",
     exp_proj_raw: str = "",
     skills_raw: str = "",
+    _allow_compound_split: bool = True,
 ) -> Tuple[str, List[str]]:
     """Classify one non-OR skill clause into:
     'EXACT_EXP', 'EXACT_SKILLS', 'PARTIAL', 'ADJACENT', or 'MISSING'.
@@ -644,7 +1157,75 @@ def _classify_single_clause(
     if not raw:
         return "MISSING", []
 
+    # Check paired slash compounds ("html/css", "ai/ml") before decomposition
+    if raw in _PAIR_SPLIT_COMPOUNDS:
+        t1, t2 = _PAIR_SPLIT_COMPOUNDS[raw]
+        e1 = _term_present_in(exp_proj_lower, t1, exp_proj_raw)
+        e2 = _term_present_in(exp_proj_lower, t2, exp_proj_raw)
+        s1 = e1 or _term_present_in(skills_lower, t1, skills_raw) or _term_present_in(full_lower, t1, full_raw)
+        s2 = e2 or _term_present_in(skills_lower, t2, skills_raw) or _term_present_in(full_lower, t2, full_raw)
+        if e1 and e2:
+            return "EXACT_EXP", []
+        if s1 and s2:
+            return "EXACT_SKILLS", []
+        if s1 or s2:
+            return "PARTIAL", []
+        return "MISSING", []
+
+    if raw == "ai/ml":
+        if _term_present_in(exp_proj_lower, "ai/ml", exp_proj_raw):
+            return "EXACT_EXP", []
+        if _term_present_in(full_lower, "ai/ml", full_raw):
+            return "EXACT_SKILLS", []
+        has_any_ai = any(_term_present_in(full_lower, t, full_raw) for t in ("genai", "llm", "agentic ai", "rag", "nlp", "machine learning", "pytorch", "tensorflow"))
+        if has_any_ai:
+            return "PARTIAL", []
+        return "MISSING", []
+
+    # Handle explicit version-lower conflicts like "Java 17+" vs "Java 8" -> PARTIAL
+    ver_exp = _check_version_requirement(exp_proj_lower, raw, text_raw=exp_proj_raw)
+    ver_full = _check_version_requirement(full_lower, raw, text_raw=full_raw)
+    if ver_exp == "EXACT":
+        return "EXACT_EXP", []
+    if ver_full == "EXACT":
+        return "EXACT_SKILLS", []
+    if ver_full == "LOWER":
+        return "PARTIAL", []
+
+    # Split top-level conjunctive clauses (e.g. "RESTful APIs and microservices",
+    # "Knowledge of distributed systems & Kafka", "Strong problem solving and React")
+    if _allow_compound_split:
+        stripped_raw = _strip_leading_qualifiers(raw)
+        sub_clauses = _split_top_level_and_clauses(stripped_raw)
+        if len(sub_clauses) > 1 or (len(sub_clauses) == 1 and sub_clauses[0] != raw and stripped_raw != raw):
+            sub_results = [
+                _classify_single_clause(
+                    sc,
+                    full_lower,
+                    exp_proj_lower,
+                    skills_lower,
+                    full_raw=full_raw,
+                    exp_proj_raw=exp_proj_raw,
+                    skills_raw=skills_raw,
+                    _allow_compound_split=False,
+                )
+                for sc in sub_clauses
+            ]
+            statuses = [st for st, _ in sub_results]
+            sub_adj = sorted({a for _, adjs in sub_results for a in adjs})[:4]
+            if all(st == "EXACT_EXP" for st in statuses):
+                return "EXACT_EXP", []
+            if all(st in ("EXACT_EXP", "EXACT_SKILLS") for st in statuses):
+                return ("EXACT_SKILLS" if "EXACT_SKILLS" in statuses else "EXACT_EXP"), []
+            if any(st in ("EXACT_EXP", "EXACT_SKILLS", "PARTIAL", "ADJACENT") for st in statuses):
+                if all(st == "ADJACENT" for st in statuses):
+                    return "ADJACENT", sub_adj
+                return "PARTIAL", sub_adj
+            return "MISSING", []
+        raw = stripped_raw or raw
+
     outer = re.sub(r"\([^)]*\)", "", raw).strip()
+    outer = _strip_leading_qualifiers(outer)
     outer = re.sub(r"\s+", " ", outer)
     parens = re.findall(r"\(([^)]+)\)", raw)
 
@@ -672,22 +1253,24 @@ def _classify_single_clause(
         adj = _find_adjacent_hits(full_lower, outer or raw, full_raw)
         return ("ADJACENT", adj) if adj else ("MISSING", [])
 
-    # Evaluate parenthetical items carefully:
-    # - Disjunctive examples ("e.g. Qdrant, FAISS, Pinecone" / "A or B") -> 1 match suffices
-    # - Conjunctive lists ("AWS, Kubernetes, Terraform") -> partial if only a subset matches
+    # Evaluate parenthetical items:
+    # - Disjunctive examples ("e.g. Qdrant, FAISS, Pinecone" / "A or B" / "A / B" / same-family tools) -> 1 match suffices
+    # - Conjunctive sets ("AWS, Kubernetes, Terraform") -> partial if only a subset matches
     paren_statuses: List[str] = []
     paren_adj: List[str] = []
+    exact_matched_cands: Set[str] = set()
     any_disjunctive = False
 
     for p_text in parens:
         p_low = p_text.strip().lower()
-        is_disj = bool(
-            re.search(r"\b(?:e\.g\.?|such\s+as|like|or)\b", p_low)
-        )
         cleaned_p = re.sub(r"^(?:e\.g\.?|such\s+as|like|incl\.?|including)\s*:?\s*", "", p_low).strip()
         items = [it.strip() for it in re.split(r"[,;/]|\bor\b", cleaned_p) if len(it.strip()) >= 2]
         if not items:
             continue
+
+        is_disj = bool(
+            re.search(r"\b(?:e\.g\.?|such\s+as|like|or)\b|/", p_low)
+        ) or _are_paren_items_same_family(items)
         if is_disj:
             any_disjunctive = True
 
@@ -697,8 +1280,10 @@ def _classify_single_clause(
         for it in items:
             if _term_present_in(exp_proj_lower, it, exp_proj_raw):
                 item_hits_exp += 1
+                exact_matched_cands.update(_strict_candidates_for_term(it))
             elif _term_present_in(skills_lower, it, skills_raw) or _term_present_in(full_lower, it, full_raw):
                 item_hits_sk += 1
+                exact_matched_cands.update(_strict_candidates_for_term(it))
             else:
                 ah = _find_adjacent_hits(full_lower, it, full_raw)
                 if ah:
@@ -729,14 +1314,14 @@ def _classify_single_clause(
         adj = _find_adjacent_hits(full_lower, outer or raw, full_raw)
         return ("ADJACENT", adj) if adj else ("MISSING", [])
 
-    dedup_adj = sorted(set(paren_adj))[:4]
+    # Never report an item as merely adjacent if it was itself already exact-matched in the list
+    dedup_adj = sorted(a for a in set(paren_adj) if a not in exact_matched_cands)[:4]
     if all(st == "EXACT_EXP" for st in paren_statuses):
         return "EXACT_EXP", []
     if all(st in ("EXACT_EXP", "EXACT_SKILLS") for st in paren_statuses):
         return ("EXACT_EXP" if "EXACT_EXP" in paren_statuses else "EXACT_SKILLS"), []
     if any(st in ("EXACT_EXP", "EXACT_SKILLS", "PARTIAL") for st in paren_statuses):
         return "PARTIAL", dedup_adj
-    # Disjunctive examples without any match fall back to outer term if outer is explicitly present
     if any_disjunctive and outer_status != "MISSING":
         return "PARTIAL", dedup_adj
     if outer_status != "MISSING":
@@ -786,12 +1371,18 @@ def _classify_skill_expression(
 def _is_concrete_tech_requirement(expr: str) -> bool:
     """Return True if a skill expression names concrete technical skills/tools (not abstract soft fluff)."""
     s = str(expr or "").strip()
-    if not s or _SOFT_PHRASE_RE.search(s):
+    if not s:
         return False
-    low = s.lower()
-    if len(low.split()) <= 4:
-        return True
+    # Strip soft-skill phrases first so hybrid expressions like "Strong problem solving and React" stay True
+    scrubbed = _SOFT_PHRASE_RE.sub(" ", s)
+    low = re.sub(r"\s+", " ", scrubbed.lower()).strip(" ,&-")
+    if not low:
+        return False
     if any(_contains_token(low, tok) for tok in _ALL_KNOWN_TECH_TOKENS):
+        return True
+    if _SOFT_PHRASE_RE.search(s):
+        return bool(re.search(r"[+#.]|\d|\b[A-Z]{2,}\b", scrubbed))
+    if len(low.split()) <= 4:
         return True
     if re.search(r"[+#.]|\d|\b[A-Z]{2,}\b", s):
         return True
@@ -800,19 +1391,30 @@ def _is_concrete_tech_requirement(expr: str) -> bool:
 
 def _extract_meaningful_terms(text: str) -> List[str]:
     low = (text or "").lower()
+    protected = low
+    preserved: Set[str] = set()
+    for comp in _ATOMIC_SLASH_COMPOUNDS:
+        pat = r"(?<![a-z0-9+#.])" + re.escape(comp) + r"(?![a-z0-9+#.])"
+        if re.search(pat, protected):
+            preserved.add(comp)
+            protected = re.sub(pat, " ", protected)
+
     pattern = r"(?<![a-z0-9+#.])(?:c\+\+|c#|\.net|[a-z][a-z0-9+#.-]{1,})(?![a-z0-9+#.])"
-    terms = sorted(
-        {
-            tok.rstrip(".-")
-            for tok in re.findall(pattern, low)
-            if tok.rstrip(".-") not in _STOPWORDS and len(tok.rstrip(".-")) >= 2
-        }
-    )
-    return terms
+    terms = {
+        tok.rstrip(".-")
+        for tok in re.findall(pattern, protected)
+        if tok.rstrip(".-") not in _STOPWORDS and len(tok.rstrip(".-")) >= 2 and not tok.rstrip(".-").isdigit()
+    }
+    terms.update(preserved)
+    return sorted(terms)
 
 
 def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], reference_date: datetime.date) -> Dict[str, Any]:
     cand = estimate_resume_experience_years(resume_text, reference_date=reference_date)
+    sections = _parse_resume_sections(resume_text)
+    exp_text_lower = sections.get("experience", "").lower()
+    exp_text_raw = sections.get("experience", "")
+
     sd_for_exp = {
         "experience": job_info.get("experience"),
         "required_min_exp_years": job_info.get("required_min_exp_years"),
@@ -821,9 +1423,14 @@ def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], referen
     raw_jd = str(job_info.get("description_text") or job_info.get("cleaned_description") or "")
     req_min, req_max, exp_source = _extract_exp_years_range(sd_for_exp, raw_text=raw_jd)
 
-    # Supplementary fallback for unstructured JDs like "7+ years of native iOS development"
+    # Supplementary fallback for unstructured JDs like "3-5 years of backend development" or "7+ years of iOS"
     if req_min is None and raw_jd:
-        supp_pat = re.compile(
+        range_supp = re.compile(
+            r"\b(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)\+?\s*(?:years?|yrs?)\s+(?:of\s+)?(?:[a-z0-9+#./-]+\s+){0,3}"
+            r"(?:experience|development|engineering)\b",
+            re.IGNORECASE,
+        )
+        single_supp = re.compile(
             r"\b(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\s+(?:of\s+)?(?:[a-z0-9+#./-]+\s+){0,3}"
             r"(?:experience|development|engineering)\b",
             re.IGNORECASE,
@@ -832,7 +1439,14 @@ def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], referen
             sc = sent.strip()
             if not sc or re.search(r"\b(?:preferred|desired|bonus|plus|nice[\s-]*to[\s-]*have|founded|established|in\s+business)\b", sc, re.IGNORECASE):
                 continue
-            sm = supp_pat.search(sc)
+            rm = range_supp.search(sc)
+            if rm:
+                lo_v, hi_v = float(rm.group(1)), float(rm.group(2))
+                if 0.0 <= lo_v <= hi_v <= 25.0:
+                    req_min, req_max = lo_v, hi_v
+                    exp_source = rm.group(0).strip()
+                    break
+            sm = single_supp.search(sc)
             if sm:
                 val = float(sm.group(1))
                 if 0.0 < val <= 25.0:
@@ -841,12 +1455,37 @@ def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], referen
                     break
 
     effective_years = cand["effective_years"]
+
+    # Estimate relevant domain/stack YOE directly evidenced in WORK EXPERIENCE bullets
+    concrete_req = [s for s in (job_info.get("required_core_skills") or []) if _is_concrete_tech_requirement(s)]
+    if concrete_req and exp_text_lower:
+        exp_hits = sum(
+            1 for req in concrete_req
+            if _classify_skill_expression(req, exp_text_lower, exp_text_lower, "", exp_text_raw, exp_text_raw, "")[0] != "MISSING"
+        )
+        exp_stack_ratio = round(exp_hits / len(concrete_req), 3)
+        relevant_years = round(effective_years * min(1.0, max(0.20, exp_stack_ratio * 1.15)), 2)
+    else:
+        exp_stack_ratio = None
+        relevant_years = effective_years
+
+    overqualified = False
+    if req_max is not None and effective_years > max(req_max * 1.5, req_max + 2.0):
+        overqualified = True
+
     if req_min is not None and req_min > 0:
         ratio = round(min(2.0, effective_years / req_min), 3)
+        relevant_ratio = round(min(2.0, relevant_years / req_min), 3)
         gap_years = round(max(0.0, req_min - effective_years), 2)
         meets = effective_years >= req_min
+    elif req_min == 0:
+        ratio = 1.0
+        relevant_ratio = 1.0
+        gap_years = 0.0
+        meets = True
     else:
         ratio = None
+        relevant_ratio = None
         gap_years = 0.0
         meets = None
 
@@ -855,11 +1494,15 @@ def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], referen
         "candidate_internship_years": cand["internship_years"],
         "candidate_total_years": cand["total_years"],
         "candidate_effective_years": effective_years,
+        "relevant_years_estimate": relevant_years,
+        "work_exp_skill_ratio": exp_stack_ratio,
         "required_min_years": req_min,
         "required_max_years": req_max,
         "experience_source": exp_source or job_info.get("experience") or "",
         "meets_experience": meets,
+        "overqualified": overqualified,
         "exp_ratio": ratio,
+        "relevant_exp_ratio": relevant_ratio,
         "exp_gap_years": gap_years,
         "roles_parsed": cand["roles_parsed"],
     }
@@ -915,7 +1558,7 @@ def compute_deterministic_keyword_overlap(
             elif status == "EXACT_SKILLS":
                 skills_only.append(s)
                 if is_concrete:
-                    concrete_score += 0.80
+                    concrete_score += 0.60
             elif status == "PARTIAL":
                 partial.append(s)
                 if is_concrete:
@@ -930,7 +1573,7 @@ def compute_deterministic_keyword_overlap(
         exact_all = in_exp + skills_only
         total = len(exact_all) + len(partial) + len(adjacent) + len(missing)
         ratio = (
-            (len(in_exp) * 1.0 + len(skills_only) * 0.80 + len(partial) * 0.45 + len(adjacent) * 0.30) / total
+            (len(in_exp) * 1.0 + len(skills_only) * 0.60 + len(partial) * 0.45 + len(adjacent) * 0.30) / total
             if total > 0
             else None
         )
@@ -965,12 +1608,19 @@ def compute_deterministic_keyword_overlap(
         else 0.5
     )
 
+    semantic = _compute_semantic_similarity(resp_text, full_raw, exp_proj_raw)
+    domain_fit = _evaluate_domain_fit(
+        str(job_info.get("description_text") or resp_text),
+        full_raw,
+        job_info,
+    )
+    education_fit = _evaluate_education_fit(full_raw, job_info)
     exp_fit = _evaluate_experience_fit(resume_text, job_info, reference_date=ref)
 
     weights: List[float] = []
     scores: List[float] = []
     if core["ratio"] is not None:
-        weights.append(0.55)
+        weights.append(0.50)
         scores.append(core["ratio"])
     if pref["ratio"] is not None:
         weights.append(0.10)
@@ -981,15 +1631,35 @@ def compute_deterministic_keyword_overlap(
     if exp_fit["exp_ratio"] is not None:
         weights.append(0.15)
         scores.append(min(1.0, exp_fit["exp_ratio"]))
-    weights.append(0.15)
-    scores.append(resp_ratio)
+    blended_resp = 0.60 * resp_ratio + 0.40 * semantic["similarity"]
+    weights.append(0.12)
+    scores.append(blended_resp)
+    weights.append(0.08)
+    scores.append(domain_fit["domain_fit_ratio"])
 
     weighted_ratio = sum(w * s for w, s in zip(weights, scores)) / sum(weights)
+
+    desc_str = str(job_info.get("description_text") or "").strip()
+    has_any_skills = bool(
+        job_info.get("required_core_skills")
+        or job_info.get("preferred_skills")
+        or job_info.get("secondary_skills")
+        or resp_list
+    )
+    is_incomplete_jd = (not has_any_skills and len(desc_str) < 80) or (
+        core["ratio"] is None and pref["ratio"] is None and len(resp_terms) < 2 and len(desc_str) < 120
+    )
 
     return {
         "reference_date": ref.isoformat(),
         "weighted_keyword_ratio": round(weighted_ratio, 3),
         "responsibility_term_ratio": round(resp_ratio, 3),
+        "semantic_similarity": semantic["similarity"],
+        "is_incomplete_jd": is_incomplete_jd,
+        "matched_concepts": semantic["matched_concepts"],
+        "missing_concepts": semantic["missing_concepts"],
+        "domain_fit": domain_fit,
+        "education_fit": education_fit,
         "required_matched": core["exact"],
         "required_matched_in_experience": core["in_exp"],
         "required_matched_skills_only": core["skills_only"],
@@ -1030,6 +1700,8 @@ def _clamp_score(value: Any, default: float) -> float:
     try:
         num = float(str(value).replace("%", "").strip())
     except (ValueError, TypeError):
+        return default
+    if not math.isfinite(num):
         return default
     return max(0.0, min(100.0, round(num, 1)))
 
@@ -1096,12 +1768,11 @@ def _apply_experience_caps(
     exp_fit: Dict[str, Any],
     applied_caps: List[str],
 ) -> Tuple[Optional[float], str]:
-    """Clamp experience_years cleanly around deterministic YOE ratio and return (overall_cap, max_tier)."""
+    """Smoothly calibrate experience_years dimension and overall score cap around deterministic YOE ratio."""
     exp_ratio = exp_fit.get("exp_ratio")
     req_min = exp_fit.get("required_min_years")
     cand_eff = exp_fit.get("candidate_effective_years")
-    if exp_ratio is None or not req_min:
-        return None, "VERY_HIGH"
+    rel_ratio = exp_fit.get("relevant_exp_ratio")
 
     def _clamp_exp_dim(lo: float, hi: float) -> None:
         cur = dim_scores.get("experience_years", (lo + hi) / 2.0)
@@ -1110,27 +1781,37 @@ def _apply_experience_caps(
         elif cur < lo:
             dim_scores["experience_years"] = lo
 
-    if exp_ratio < 0.35:
-        _clamp_exp_dim(5.0, 22.0)
+    if exp_ratio is None or not req_min:
+        if rel_ratio is not None and rel_ratio < 0.45:
+            rel_cap = round(max(18.0, rel_ratio * 95.0), 1)
+            if dim_scores.get("experience_years", 70.0) > rel_cap:
+                dim_scores["experience_years"] = rel_cap
+                applied_caps.append(f"low_relevant_exp({exp_fit.get('relevant_years_estimate')}y)")
+        return None, "VERY_HIGH"
+
+    if exp_ratio >= 1.0:
+        if rel_ratio is not None and rel_ratio < 0.45:
+            rel_cap = round(max(22.0, rel_ratio * 90.0), 1)
+            if dim_scores.get("experience_years", 80.0) > rel_cap:
+                dim_scores["experience_years"] = rel_cap
+                applied_caps.append(f"low_relevant_exp({exp_fit.get('relevant_years_estimate')}y/{req_min}y)")
+        return None, "VERY_HIGH"
+
+    target_exp = round(min(85.0, max(8.0, exp_ratio * 85.0)), 1)
+    _clamp_exp_dim(max(5.0, round(target_exp - 8.0, 1)), min(88.0, round(target_exp + 8.0, 1)))
+    smooth_cap = round(min(94.0, max(35.0, 26.0 + 68.0 * exp_ratio)), 1)
+
+    if exp_ratio < 0.40:
         applied_caps.append(f"severe_exp_gap({cand_eff}y<{req_min}y)")
-        return 52.0, "LOW"
-    if exp_ratio < 0.50:
-        _clamp_exp_dim(25.0, 38.0)
+        return smooth_cap, "LOW"
+    if exp_ratio < 0.65:
         applied_caps.append(f"major_exp_gap({cand_eff}y<{req_min}y)")
-        return 68.0, "MEDIUM"
-    if exp_ratio < 0.60:
-        _clamp_exp_dim(42.0, 52.0)
-        applied_caps.append(f"significant_exp_gap({cand_eff}y<{req_min}y)")
-        return 78.0, "MEDIUM"
-    if exp_ratio < 0.75:
-        _clamp_exp_dim(50.0, 62.0)
+        return smooth_cap, "MEDIUM"
+    if exp_ratio < 0.85:
         applied_caps.append(f"moderate_exp_gap({cand_eff}y<{req_min}y)")
-        return 82.0, "HIGH"
-    if exp_ratio < 1.0:
-        _clamp_exp_dim(68.0, 82.0)
-        applied_caps.append(f"slight_exp_gap({cand_eff}y<{req_min}y)")
-        return 94.0, "HIGH"
-    return None, "VERY_HIGH"
+        return smooth_cap, "HIGH"
+    applied_caps.append(f"slight_exp_gap({cand_eff}y<{req_min}y)")
+    return smooth_cap, "HIGH"
 
 
 def _compute_weighted_score(
@@ -1150,12 +1831,95 @@ def _compute_weighted_score(
     return max(0.0, min(100.0, round(weighted, 1)))
 
 
-def _reconcile_tier_with_score(score: float, max_tier: str, llm_tier: str) -> str:
-    if score > 95.0:
+def _compute_selection_probability(
+    matching_score: float,
+    exp_fit: Dict[str, Any],
+    domain_fit: Dict[str, Any],
+    education_fit: Dict[str, Any],
+    missing_mandatory: List[str],
+    critical_blockers: List[str],
+    effective_mand_ratio: Optional[float],
+    llm_selection_prob: Optional[float] = None,
+    is_eligible: bool = True,
+) -> float:
+    """Compute realistic candidate shortlisting probability (0-100), distinct from JD requirement score."""
+    if llm_selection_prob is not None:
+        sel = 0.72 * matching_score + 0.28 * min(matching_score + 5.0, llm_selection_prob)
+    else:
+        sel = matching_score
+
+    exp_ratio = exp_fit.get("exp_ratio")
+    if exp_ratio is not None and exp_ratio < 1.0:
+        if exp_ratio < 0.40:
+            sel *= 0.48
+        elif exp_ratio < 0.65:
+            sel *= 0.50 + 0.60 * (exp_ratio - 0.40)
+        elif exp_ratio < 0.90:
+            sel *= 0.72 + 0.92 * (exp_ratio - 0.65)
+        else:
+            sel *= 0.95
+
+    rel_ratio = exp_fit.get("relevant_exp_ratio")
+    work_stack_ratio = exp_fit.get("work_exp_skill_ratio")
+    if rel_ratio is not None and rel_ratio < 0.45 and work_stack_ratio is not None and work_stack_ratio < 0.35:
+        sel *= 0.78
+
+    if exp_fit.get("overqualified"):
+        sel *= 0.85
+
+    if missing_mandatory:
+        sel -= min(28.0, len(missing_mandatory) * 6.5)
+    if effective_mand_ratio is not None and effective_mand_ratio < 0.70:
+        sel *= 0.55 + 0.50 * effective_mand_ratio
+
+    if not education_fit.get("meets_education", True):
+        sel *= 0.60
+
+    if domain_fit.get("missing_domains") and domain_fit.get("domain_fit_ratio", 1.0) < 0.45:
+        sel *= 0.78
+
+    if len(critical_blockers) >= 2:
+        sel *= 0.55
+    elif len(critical_blockers) == 1:
+        sel *= 0.78
+
+    if not is_eligible:
+        sel = min(sel * 0.45, 22.0)
+
+    has_friction = bool(
+        missing_mandatory
+        or critical_blockers
+        or (exp_ratio is not None and exp_ratio < 0.95)
+        or not education_fit.get("meets_education", True)
+        or bool(domain_fit.get("missing_domains"))
+        or not is_eligible
+    )
+    if (
+        not has_friction
+        and matching_score >= 95.0
+        and (exp_ratio is None or exp_ratio >= 1.0)
+    ):
+        sel = min(96.0, max(88.0, round(matching_score * 0.95, 1)))
+    elif has_friction:
+        sel = min(sel, max(3.0, round(matching_score - 4.0, 1)))
+    else:
+        sel = min(94.0, round(sel * 0.96, 1))
+
+    return max(2.0, min(96.0, round(sel, 1)))
+
+
+def _reconcile_tier_with_score(
+    score: float,
+    max_tier: str,
+    llm_tier: str,
+    selection_probability: Optional[float] = None,
+) -> str:
+    sel = selection_probability if selection_probability is not None else score
+    if score > 95.0 and sel >= 85.0:
         base_tier = "VERY_HIGH" if llm_tier == "VERY_HIGH" else "HIGH"
-    elif score >= 80.0:
+    elif score >= 80.0 and sel >= 65.0:
         base_tier = "HIGH"
-    elif score >= 60.0:
+    elif score >= 60.0 and sel >= 40.0:
         base_tier = "MEDIUM"
     else:
         base_tier = "LOW"
@@ -1166,79 +1930,359 @@ def _reconcile_tier_with_score(score: float, max_tier: str, llm_tier: str) -> st
     return _downgrade_tier(base_tier, max_tier)
 
 
+def _humanize_cap(cap: str) -> str:
+    if cap.startswith("severe_exp_gap"):
+        return f"Major experience deficit triggered strict seniority score cap ({cap})"
+    if cap.startswith("major_exp_gap"):
+        return f"Experience shortfall capped overall fit and shortlisting odds ({cap})"
+    if cap.startswith("moderate_exp_gap") or cap.startswith("slight_exp_gap"):
+        return f"Below minimum years-of-experience requirement ({cap})"
+    if cap.startswith("low_relevant_exp"):
+        return f"Target stack lacks production work-experience tenure ({cap})"
+    if cap.startswith("severe_mand_shortfall") or cap.startswith("major_mand_shortfall") or cap.startswith("moderate_mand_shortfall"):
+        return f"Low coverage of mandatory technical requirements capped overall match ({cap})"
+    if cap.startswith("low_concrete") or cap.startswith("partial_concrete") or cap.startswith("missing_concrete"):
+        return f"Missing concrete mandatory stack items reduced technical score ({cap})"
+    if cap.startswith("edu_cap"):
+        return "Missing mandatory academic degree requirement reduced match & shortlisting"
+    if cap == "missing_mandatory_no_very_high":
+        return "Missing mandatory core skill prevents VERY_HIGH classification"
+    if cap.startswith("multiple_blockers") or cap == "single_blocker":
+        return "Unresolved hiring blocker(s) capped maximum recruiter tier"
+    return ""
+
+
+def _build_structured_diagnostics(
+    telemetry: Dict[str, Any],
+    score: float,
+    selection_probability: float,
+    missing_mandatory: List[str],
+    partial_matches: List[str],
+    critical_blockers: List[str],
+    applied_caps: List[str],
+    llm_gaps: Optional[List[str]] = None,
+    llm_rejection_reasons: Optional[List[str]] = None,
+    llm_suggestions: Optional[List[str]] = None,
+    extra_rejection_reasons: Optional[List[str]] = None,
+) -> Tuple[Dict[str, Any], List[str], List[str], List[str]]:
+    """Build categorized (gap_analysis_dict, gap_bullets, rejection_reasons, resume_improvements)."""
+    exp_fit = telemetry.get("experience_fit") or {}
+    domain_fit = telemetry.get("domain_fit") or {}
+    edu_fit = telemetry.get("education_fit") or {}
+    skills_only = telemetry.get("required_matched_skills_only") or []
+    missing_concepts = telemetry.get("missing_concepts") or []
+    pref_missing = telemetry.get("preferred_missing") or []
+
+    gap_bullets: List[str] = []
+    if missing_mandatory:
+        gap_bullets.append(f"[Mandatory Skills] Missing required skills: {', '.join(missing_mandatory[:8])}")
+    if partial_matches:
+        gap_bullets.append(f"[Partial / Adjacent Skills] Only partial/adjacent evidence for: {', '.join(partial_matches[:6])}")
+    if exp_fit.get("meets_experience") is False:
+        gap_bullets.append(
+            f"[Experience] {exp_fit.get('candidate_effective_years', 0)}y evidenced vs "
+            f"{exp_fit.get('required_min_years')}y required (gap: {exp_fit.get('exp_gap_years', 0)}y)"
+        )
+    elif (
+        exp_fit.get("work_exp_skill_ratio") is not None
+        and exp_fit.get("work_exp_skill_ratio", 1.0) < 0.45
+    ):
+        gap_bullets.append(
+            f"[Relevant Experience] Core stack has limited production work-experience proof "
+            f"(~{exp_fit.get('relevant_years_estimate', 0)}y relevant)"
+        )
+    if edu_fit.get("missing_requirement"):
+        gap_bullets.append(f"[Qualification] {edu_fit['missing_requirement']}")
+    if domain_fit.get("missing_domains"):
+        gap_bullets.append(
+            f"[Domain] No explicit resume evidence in required domain(s): {', '.join(domain_fit['missing_domains'])}"
+        )
+    if missing_concepts:
+        gap_bullets.append(
+            f"[Responsibilities / Architecture] Unaddressed themes in bullets: {', '.join(c.replace('_', ' ') for c in missing_concepts[:5])}"
+        )
+    if pref_missing:
+        gap_bullets.append(f"[Preferred Skills] Missing nice-to-have skills: {', '.join(pref_missing[:5])}")
+    for g in (llm_gaps or []):
+        gs = str(g).strip()
+        if gs and gs.lower() not in " | ".join(gap_bullets).lower():
+            gap_bullets.append(gs)
+    gap_bullets = _clean_str_list(gap_bullets)[:10]
+
+    gap_analysis_dict: Dict[str, Any] = {
+        "missing_mandatory_skills": list(missing_mandatory[:15]),
+        "partial_or_adjacent_skills": list(partial_matches[:15]),
+        "missing_preferred_skills": list(pref_missing[:10]),
+        "skills_without_bullet_proof": list(skills_only[:10]),
+        "experience_gap": {
+            "candidate_effective_years": exp_fit.get("candidate_effective_years"),
+            "relevant_years_estimate": exp_fit.get("relevant_years_estimate"),
+            "required_min_years": exp_fit.get("required_min_years"),
+            "gap_years": exp_fit.get("exp_gap_years", 0.0),
+            "meets_experience": exp_fit.get("meets_experience"),
+        },
+        "qualification_gap": edu_fit.get("missing_requirement"),
+        "domain_gaps": list(domain_fit.get("missing_domains") or []),
+        "missing_concepts": [c.replace("_", " ") for c in missing_concepts[:8]],
+        "summary_items": gap_bullets,
+    }
+
+    rejection_reasons: List[str] = []
+    for er in (extra_rejection_reasons or []):
+        ers = str(er).strip()
+        if ers:
+            rejection_reasons.append(f"[Eligibility Gate] {ers}")
+    for lr in (llm_rejection_reasons or []):
+        lrs = str(lr).strip()
+        if lrs:
+            rejection_reasons.append(lrs)
+    for b in critical_blockers:
+        if not any(b.lower() in existing.lower() for existing in rejection_reasons):
+            rejection_reasons.append(f"[Blocker] {b}")
+    if edu_fit.get("missing_requirement") and not any("degree" in r.lower() or "master" in r.lower() or "phd" in r.lower() for r in rejection_reasons):
+        rejection_reasons.append(f"[Qualification Blocker] {edu_fit['missing_requirement']}")
+    if domain_fit.get("missing_domains") and not any("domain" in r.lower() for r in rejection_reasons):
+        rejection_reasons.append(
+            f"[Domain Risk] Specialized domain experience missing ({', '.join(domain_fit['missing_domains'])})"
+        )
+    for cap in applied_caps:
+        msg = _humanize_cap(cap)
+        if msg and not any(msg.lower() in existing.lower() for existing in rejection_reasons):
+            rejection_reasons.append(msg)
+    if not rejection_reasons and selection_probability < score - 8.0:
+        rejection_reasons.append(
+            f"Selection probability ({selection_probability}%) trails raw JD match ({score}%) due to skills-only evidence or seniority competition"
+        )
+
+    resume_improvements: List[str] = []
+    for s in (llm_suggestions or []):
+        ss = str(s).strip()
+        if ss:
+            resume_improvements.append(ss)
+    if skills_only:
+        resume_improvements.append(
+            f"Add concrete WORK EXPERIENCE or PROJECT bullet evidence with measurable outcomes for verified skills currently listed only in SKILLS: {', '.join(skills_only[:6])}."
+        )
+    if missing_mandatory:
+        resume_improvements.append(
+            f"Genuine gap — do not fabricate: build verifiable project/production proof or upskill in missing mandatory stack: {', '.join(missing_mandatory[:6])}."
+        )
+    if partial_matches:
+        resume_improvements.append(
+            f"Highlight transferable architectural depth & integration comparisons for partial/adjacent tools: {', '.join(partial_matches[:5])}."
+        )
+    if missing_concepts:
+        resume_improvements.append(
+            f"If genuinely practiced, emphasize bullet impact & role headline around: {', '.join(c.replace('_', ' ') for c in missing_concepts[:4])}."
+        )
+    if not resume_improvements and score < 95.0:
+        resume_improvements.append(
+            "Align Role Headline and top work-experience bullets more closely with the JD's primary responsibilities while keeping claims strictly factual."
+        )
+
+    return (
+        gap_analysis_dict,
+        gap_bullets,
+        _clean_str_list(rejection_reasons)[:10],
+        _clean_str_list(resume_improvements)[:10],
+    )
+
+
+def compute_deterministic_match_report(
+    profile_name: str,
+    job: Dict[str, Any],
+    structured_data: Optional[Dict[str, Any]] = None,
+    cleaned_text: str = "",
+    *,
+    extra_rejection_reasons: Optional[List[str]] = None,
+    is_eligible: bool = True,
+    reference_date: Optional[datetime.date] = None,
+) -> ResumeMatchEvaluation:
+    """Compute full 5-output diagnostic evaluation deterministically (0 LLM calls).
+
+    Used for ineligible jobs, baseline/offline evaluation, or when LLM tokens are unavailable.
+    """
+    valid_profile = profile_name if profile_name in list_available_resumes() else "MERN"
+    try:
+        latex_source = load_resume_latex(valid_profile)
+        resume_text = extract_resume_text_for_matching(latex_source)
+    except Exception:
+        resume_text = ""
+    job_info = fetch_job_information(job, structured_data=structured_data, cleaned_text=cleaned_text)
+    telemetry = compute_deterministic_keyword_overlap(resume_text, job_info, reference_date=reference_date)
+    return _build_deterministic_evaluation_from_telemetry(
+        valid_profile,
+        job_info,
+        telemetry,
+        reason="deterministic_audit" if is_eligible else "eligibility_gate_deterministic",
+        extra_rejection_reasons=extra_rejection_reasons,
+        is_eligible=is_eligible,
+    )
+
+
+def _build_deterministic_evaluation_from_telemetry(
+    profile_name: str,
+    job_info: Dict[str, Any],
+    telemetry: Dict[str, Any],
+    reason: str,
+    extra_rejection_reasons: Optional[List[str]] = None,
+    is_eligible: bool = True,
+) -> ResumeMatchEvaluation:
+    default_role = _derive_default_matched_role(profile_name, job_info)
+    exp_fit = telemetry["experience_fit"]
+    domain_fit = telemetry.get("domain_fit") or {}
+    edu_fit = telemetry.get("education_fit") or {}
+    applied_caps: List[str] = [reason]
+
+    raw_mand = round((telemetry["required_strict_ratio"] if telemetry["required_strict_ratio"] is not None else telemetry["weighted_keyword_ratio"]) * 100.0, 1)
+    raw_exp = round(min(1.0, exp_fit["exp_ratio"]) * 100.0, 1) if exp_fit["exp_ratio"] is not None else 75.0
+    raw_resp = round((0.55 * telemetry["responsibility_term_ratio"] + 0.45 * telemetry.get("semantic_similarity", 0.5)) * 100.0, 1)
+    raw_proj = round(max(raw_mand * 0.85, raw_resp * 0.90), 1)
+    raw_dom = round((domain_fit.get("domain_fit_ratio", 0.75)) * 100.0, 1)
+    pref_ratio = telemetry.get("preferred_strict_ratio")
+    preferred_applicable = pref_ratio is not None or bool(job_info.get("preferred_skills") or job_info.get("secondary_skills"))
+    raw_pref = round((pref_ratio if pref_ratio is not None else 0.5) * 100.0, 1)
+    raw_qual = 90.0 if edu_fit.get("meets_education", True) else 25.0
+
+    dim_scores = {
+        "mandatory_skills": raw_mand,
+        "experience_years": raw_exp,
+        "responsibilities_alignment": raw_resp,
+        "projects_practical_depth": raw_proj,
+        "domain_knowledge": raw_dom,
+        "preferred_qualifications": raw_pref,
+        "required_qualifications": raw_qual,
+    }
+
+    exp_cap, max_tier = _apply_experience_caps(dim_scores, exp_fit, applied_caps)
+    score = _compute_weighted_score(dim_scores, preferred_applicable=preferred_applicable)
+    if exp_cap is not None:
+        score = min(score, exp_cap)
+
+    if not edu_fit.get("meets_education", True):
+        score = min(score, 62.0)
+        max_tier = _downgrade_tier(max_tier, "MEDIUM")
+        applied_caps.append("edu_cap(missing_degree)")
+
+    conc_total = telemetry["required_concrete_total"]
+    conc_ratio = telemetry["required_concrete_ratio"]
+    eff_mand_ratio = conc_ratio if (conc_total >= 3 and conc_ratio is not None) else telemetry.get("required_strict_ratio")
+    if eff_mand_ratio is not None and eff_mand_ratio < 0.90:
+        mand_cap = round(min(92.0, max(25.0, 22.0 + 75.0 * eff_mand_ratio)), 1)
+        if score > mand_cap:
+            score = mand_cap
+        if eff_mand_ratio < 0.40:
+            max_tier = _downgrade_tier(max_tier, "LOW")
+            applied_caps.append(f"severe_mand_shortfall({eff_mand_ratio:.0%})")
+        elif eff_mand_ratio < 0.65:
+            max_tier = _downgrade_tier(max_tier, "MEDIUM")
+            applied_caps.append(f"moderate_mand_shortfall({eff_mand_ratio:.0%})")
+
+    if conc_total >= 3 and conc_ratio is not None and conc_ratio == 0.0:
+        score = min(score, 35.0)
+        max_tier = _downgrade_tier(max_tier, "LOW")
+        applied_caps.append("zero_mandatory_overlap")
+
+    is_incomplete_jd = bool(telemetry.get("is_incomplete_jd"))
+    if is_incomplete_jd:
+        score = min(score, 50.0)
+        max_tier = _downgrade_tier(max_tier, "LOW")
+        applied_caps.append("incomplete_jd")
+
+    missing_mand = list(telemetry["required_missing"])
+    partial_list = list(telemetry["required_partial"]) + [
+        f"{a['required']} (adjacent: {', '.join(a['adjacent_found'])})"
+        for a in telemetry["required_adjacent"]
+    ]
+    critical_blockers: List[str] = []
+    if is_incomplete_jd:
+        critical_blockers.append("Incomplete JD: missing core skills, responsibilities, and experience requirements")
+    if conc_total >= 3 and conc_ratio == 0.0:
+        critical_blockers.append("Zero concrete mandatory technical skill overlap with target JD")
+    if exp_fit.get("exp_ratio") is not None and exp_fit["exp_ratio"] < 0.55:
+        critical_blockers.append(
+            f"Experience shortfall: {exp_fit['candidate_effective_years']}y evidenced vs {exp_fit['required_min_years']}y required"
+        )
+    if edu_fit.get("missing_requirement"):
+        critical_blockers.append(edu_fit["missing_requirement"])
+    if conc_total >= 3 and conc_ratio is not None and 0.0 < conc_ratio < 0.40:
+        critical_blockers.append(f"Severe mandatory stack gap ({conc_ratio:.0%} concrete coverage)")
+    for er in (extra_rejection_reasons or []):
+        critical_blockers.append(er)
+
+    if not is_eligible:
+        max_tier = "LOW"
+        score = min(score, 68.0)
+
+    sel_prob = _compute_selection_probability(
+        score,
+        exp_fit,
+        domain_fit,
+        edu_fit,
+        missing_mand,
+        critical_blockers,
+        eff_mand_ratio,
+        llm_selection_prob=None,
+        is_eligible=is_eligible,
+    )
+    if is_incomplete_jd:
+        sel_prob = min(sel_prob, 28.0)
+    chances = _reconcile_tier_with_score(score, max_tier, max_tier, selection_probability=sel_prob)
+    gap_analysis_dict, gap_bullets, rejection_reasons, resume_improvements = _build_structured_diagnostics(
+        telemetry,
+        score,
+        sel_prob,
+        missing_mand,
+        partial_list,
+        critical_blockers,
+        applied_caps,
+        extra_rejection_reasons=extra_rejection_reasons,
+    )
+    if is_incomplete_jd:
+        gap_bullets.insert(0, "[Incomplete JD] Missing clear technical skills, responsibilities, and experience criteria.")
+        gap_analysis_dict["summary_items"] = gap_bullets[:10]
+        resume_improvements.insert(0, "Obtain complete JD details (mandatory stack, responsibilities, YOE) before tailoring.")
+
+    return ResumeMatchEvaluation(
+        matching_score=round(score, 1),
+        selection_probability=sel_prob,
+        shortlisting_chances=chances,
+        matched_role=default_role,
+        keyword_coverage_ratio=telemetry["weighted_keyword_ratio"],
+        matched_keywords=telemetry["required_matched"] + telemetry["preferred_matched"],
+        missing_keywords=missing_mand,
+        strengths=[f"Evidenced skills: {', '.join(telemetry['required_matched_in_experience'][:6])}"] if telemetry["required_matched_in_experience"] else [],
+        gaps=gap_bullets,
+        improvement_suggestions=resume_improvements,
+        gap_analysis=gap_analysis_dict,
+        rejection_reasons=rejection_reasons,
+        resume_improvements=resume_improvements,
+        summary=(
+            f"JD Match {round(score, 1)}% | Est. Selection Probability {sel_prob}% ({chances}). "
+            + (rejection_reasons[0] if rejection_reasons else "Reasonable alignment with minor adjustments needed.")
+        ),
+        partial_matches=partial_list,
+        missing_mandatory=missing_mand,
+        critical_blockers=_clean_str_list(critical_blockers),
+        dimension_scores=dim_scores,
+        experience_fit=exp_fit,
+        raw_llm_score=None,
+        applied_caps=applied_caps,
+    )
+
+
 def _compute_fallback_evaluation(
     profile_name: str,
     job_info: Dict[str, Any],
     telemetry: Dict[str, Any],
     reason: str,
 ) -> ResumeMatchEvaluation:
-    default_role = _derive_default_matched_role(profile_name, job_info)
-    exp_fit = telemetry["experience_fit"]
-    applied_caps: List[str] = ["deterministic_fallback"]
-
-    # Conservative deterministic fallback (never claims VERY_HIGH and applies real caps).
-    score = min(80.0, round(telemetry["weighted_keyword_ratio"] * 100.0, 1))
-    max_tier = "HIGH"
-
-    dim_scores = {
-        "mandatory_skills": round((telemetry["required_strict_ratio"] or telemetry["weighted_keyword_ratio"]) * 100.0, 1),
-        "experience_years": round(min(1.0, exp_fit["exp_ratio"]) * 100.0, 1) if exp_fit["exp_ratio"] is not None else 70.0,
-        "responsibilities_alignment": round(telemetry["responsibility_term_ratio"] * 100.0, 1),
-    }
-
-    exp_cap, exp_max_tier = _apply_experience_caps(dim_scores, exp_fit, applied_caps)
-    if exp_cap is not None:
-        score = min(score, exp_cap)
-    max_tier = _downgrade_tier(max_tier, exp_max_tier)
-
-    conc_total = telemetry["required_concrete_total"]
-    conc_ratio = telemetry["required_concrete_ratio"]
-    if conc_total >= 3 and conc_ratio is not None:
-        if conc_ratio < 0.35:
-            score = min(score, 48.0)
-            max_tier = _downgrade_tier(max_tier, "LOW")
-            applied_caps.append(f"low_concrete_mandatory({conc_ratio:.0%})")
-        elif conc_ratio < 0.50:
-            score = min(score, 60.0)
-            max_tier = _downgrade_tier(max_tier, "LOW" if conc_ratio < 0.45 else "MEDIUM")
-            applied_caps.append(f"partial_concrete_mandatory({conc_ratio:.0%})")
-        elif conc_ratio < 0.70:
-            score = min(score, 74.0)
-            max_tier = _downgrade_tier(max_tier, "MEDIUM")
-            applied_caps.append(f"missing_concrete_mandatory({conc_ratio:.0%})")
-
-    chances = _reconcile_tier_with_score(score, max_tier, max_tier)
-    missing_mand = list(telemetry["required_missing"])
-    partial_list = list(telemetry["required_partial"]) + [
-        f"{a['required']} (adjacent: {', '.join(a['adjacent_found'])})"
-        for a in telemetry["required_adjacent"]
-    ]
-    gaps = []
-    if missing_mand:
-        gaps.append(f"Missing required skills: {', '.join(missing_mand[:8])}")
-    if exp_fit.get("meets_experience") is False:
-        gaps.append(
-            f"Experience shortfall: {exp_fit['candidate_effective_years']}y evidenced vs {exp_fit['required_min_years']}y required"
-        )
-
-    return ResumeMatchEvaluation(
-        matching_score=round(score, 1),
-        shortlisting_chances=chances,
-        matched_role=default_role,
-        keyword_coverage_ratio=telemetry["weighted_keyword_ratio"],
-        matched_keywords=telemetry["required_matched"] + telemetry["preferred_matched"],
-        missing_keywords=missing_mand,
-        strengths=[],
-        gaps=gaps,
-        improvement_suggestions=[f"Provide explicit evidence for: {', '.join(missing_mand[:8])}"] if missing_mand else [],
-        summary=f"Deterministic fallback evaluation ({reason}). Score capped conservatively at {round(score, 1)}%.",
-        partial_matches=partial_list,
-        missing_mandatory=missing_mand,
-        critical_blockers=gaps if chances == "LOW" else [],
-        dimension_scores=dim_scores,
-        experience_fit=exp_fit,
-        raw_llm_score=None,
-        applied_caps=applied_caps,
+    return _build_deterministic_evaluation_from_telemetry(
+        profile_name,
+        job_info,
+        telemetry,
+        reason="deterministic_fallback",
+        is_eligible=True,
     )
 
 
@@ -1251,6 +2295,8 @@ def evaluate_resume_match(
     telemetry = compute_deterministic_keyword_overlap(resume_text, job_info, reference_date=reference_date)
     default_role = _derive_default_matched_role(profile_name, job_info)
     exp_fit = telemetry["experience_fit"]
+    domain_fit = telemetry.get("domain_fit") or {}
+    edu_fit = telemetry.get("education_fit") or {}
 
     try:
         prompt = get_resume_matching_prompt(profile_name, resume_text, job_info, telemetry)
@@ -1258,6 +2304,8 @@ def evaluate_resume_match(
 
         raw_llm_score_val = llm_result.get("overall_recruiter_score", llm_result.get("matching_score"))
         raw_llm_score = _clamp_score(raw_llm_score_val, 0.0) if raw_llm_score_val is not None else None
+        raw_sel_val = llm_result.get("selection_probability")
+        llm_sel_prob = _clamp_score(raw_sel_val, 0.0) if raw_sel_val is not None else None
         llm_tier = normalize_shortlisting_chances(llm_result.get("shortlisting_chances"))
         matched_role = str(llm_result.get("matched_role") or "").strip()[:80] or default_role
 
@@ -1275,17 +2323,15 @@ def evaluate_resume_match(
             default_dim_map = {
                 "mandatory_skills": round((telemetry["required_strict_ratio"] or telemetry["weighted_keyword_ratio"]) * 100.0, 1),
                 "experience_years": round(min(1.0, exp_fit["exp_ratio"]) * 100.0, 1) if exp_fit["exp_ratio"] is not None else 70.0,
-                "responsibilities_alignment": round(telemetry["responsibility_term_ratio"] * 100.0, 1),
+                "responsibilities_alignment": round((0.60 * telemetry["responsibility_term_ratio"] + 0.40 * telemetry.get("semantic_similarity", 0.5)) * 100.0, 1),
                 "projects_practical_depth": 50.0,
-                "domain_knowledge": 50.0,
+                "domain_knowledge": round(domain_fit.get("domain_fit_ratio", 0.5) * 100.0, 1),
                 "preferred_qualifications": 50.0,
-                "required_qualifications": 70.0,
+                "required_qualifications": 90.0 if edu_fit.get("meets_education", True) else 25.0,
             }
             for dim_name in DIMENSION_WEIGHTS:
                 dim_scores[dim_name] = _clamp_score(raw_dims.get(dim_name), default_dim_map[dim_name])
 
-        # Reconcile mandatory_skills to stay tightly calibrated around the LLM's own requirement table
-        # (prevents both upward inflation and panic under-scoring across repeated runs).
         if has_structured_dims and mand_assess["total"] >= 2 and mand_assess["ratio"] is not None:
             mand_ref = mand_assess["ratio"] * 100.0
             mand_hi = round(min(100.0, mand_ref + 8.0), 1)
@@ -1297,7 +2343,6 @@ def evaluate_resume_match(
                 dim_scores["mandatory_skills"] = mand_lo
                 applied_caps.append(f"mand_table_floor({mand_lo})")
 
-        # Reconcile mandatory_skills against strict concrete tech coverage.
         conc_total = telemetry["required_concrete_total"]
         conc_ratio = telemetry["required_concrete_ratio"]
         if has_structured_dims and conc_total >= 3 and conc_ratio is not None:
@@ -1306,7 +2351,25 @@ def evaluate_resume_match(
                 dim_scores["mandatory_skills"] = conc_dim_cap
                 applied_caps.append(f"concrete_tech_dim_cap({conc_dim_cap})")
 
-        # Reconcile preferred_qualifications when concrete preferred skills are listed.
+        if has_structured_dims and not edu_fit.get("meets_education", True):
+            if dim_scores["required_qualifications"] > 35.0:
+                dim_scores["required_qualifications"] = 35.0
+                applied_caps.append("edu_cap(missing_degree)")
+
+        if has_structured_dims and domain_fit.get("missing_domains") and domain_fit.get("domain_fit_ratio", 1.0) < 0.45:
+            dom_cap = round(min(45.0, domain_fit.get("domain_fit_ratio", 0.0) * 100.0 + 15.0), 1)
+            if dim_scores["domain_knowledge"] > dom_cap:
+                dim_scores["domain_knowledge"] = dom_cap
+                applied_caps.append(f"domain_cap({dom_cap})")
+
+        # Blend deterministic semantic similarity lightly into responsibilities_alignment to dampen single-run LLM noise
+        if has_structured_dims:
+            sem_pct = round(telemetry.get("semantic_similarity", 0.5) * 100.0, 1)
+            dim_scores["responsibilities_alignment"] = round(
+                0.80 * dim_scores["responsibilities_alignment"] + 0.20 * sem_pct,
+                1,
+            )
+
         pref_conc_total = telemetry.get("preferred_concrete_total", 0)
         pref_conc_ratio = telemetry.get("preferred_concrete_ratio")
         if has_structured_dims and preferred_applicable and pref_conc_total >= 2 and pref_conc_ratio is not None:
@@ -1320,10 +2383,8 @@ def evaluate_resume_match(
                 dim_scores["preferred_qualifications"] = pref_lo
                 applied_caps.append(f"pref_tech_floor({pref_lo})")
 
-        # Apply deterministic experience-years caps.
         exp_cap, exp_max_tier = _apply_experience_caps(dim_scores, exp_fit, applied_caps)
 
-        # Compute authoritative weighted score from the reconciled dimensions.
         if has_structured_dims:
             score = _compute_weighted_score(dim_scores, preferred_applicable=preferred_applicable)
         else:
@@ -1334,7 +2395,6 @@ def evaluate_resume_match(
         if exp_cap is not None:
             score = min(score, exp_cap)
 
-        # Compute effective mandatory requirement ratio combining LLM table + strict concrete tech check.
         ratios: List[float] = []
         if mand_assess["total"] >= 2 and mand_assess["ratio"] is not None:
             ratios.append(mand_assess["ratio"])
@@ -1342,38 +2402,45 @@ def evaluate_resume_match(
             ratios.append(min(1.0, conc_ratio + 0.10))
         effective_mand_ratio = min(ratios) if ratios else None
 
-        if effective_mand_ratio is not None:
-            if effective_mand_ratio < 0.35:
-                score = min(score, 48.0)
+        if effective_mand_ratio is not None and effective_mand_ratio < 0.95:
+            mand_cap = round(min(94.0, max(25.0, 22.0 + 75.0 * effective_mand_ratio)), 1)
+            if score > mand_cap:
+                score = mand_cap
+            if effective_mand_ratio < 0.38:
                 max_tier = _downgrade_tier(max_tier, "LOW")
                 applied_caps.append(f"severe_mand_shortfall({effective_mand_ratio:.0%})")
-            elif effective_mand_ratio < 0.50:
-                score = min(score, 60.0)
+            elif effective_mand_ratio < 0.65:
                 max_tier = _downgrade_tier(max_tier, "LOW" if effective_mand_ratio < 0.45 else "MEDIUM")
-                applied_caps.append(f"major_mand_shortfall({effective_mand_ratio:.0%})")
-            elif effective_mand_ratio < 0.70:
-                score = min(score, 74.0)
-                max_tier = _downgrade_tier(max_tier, "MEDIUM")
                 applied_caps.append(f"moderate_mand_shortfall({effective_mand_ratio:.0%})")
             elif effective_mand_ratio < 0.85:
-                score = min(score, 86.0)
                 max_tier = _downgrade_tier(max_tier, "HIGH")
                 applied_caps.append(f"minor_mand_gap({effective_mand_ratio:.0%})")
-            elif effective_mand_ratio < 0.95:
-                score = min(score, 94.0)
-                max_tier = _downgrade_tier(max_tier, "HIGH")
 
-        # Merge missing mandatory requirements & critical blockers.
         critical_blockers = _clean_str_list(llm_result.get("critical_blockers"))
+        if is_incomplete_jd := bool(telemetry.get("is_incomplete_jd")):
+            score = min(score, 50.0)
+            max_tier = _downgrade_tier(max_tier, "LOW")
+            applied_caps.append("incomplete_jd")
+            if not any("incomplete" in b.lower() or "insufficient" in b.lower() for b in critical_blockers):
+                critical_blockers.append("Incomplete JD: insufficient technical skills or responsibilities specified")
+        if conc_total >= 3 and conc_ratio == 0.0:
+            score = min(score, 35.0)
+            max_tier = _downgrade_tier(max_tier, "LOW")
+            applied_caps.append("zero_mandatory_overlap")
+            if not any("zero" in b.lower() or "stack" in b.lower() for b in critical_blockers):
+                critical_blockers.append("Zero concrete mandatory technical skill overlap with target JD")
         if exp_fit.get("exp_ratio") is not None and exp_fit["exp_ratio"] < 0.50:
             blocker_msg = (
                 f"Experience gap: {exp_fit['candidate_effective_years']}y evidenced vs {exp_fit['required_min_years']}y required"
             )
             if not any("experience" in b.lower() for b in critical_blockers):
                 critical_blockers.append(blocker_msg)
+        if edu_fit.get("missing_requirement"):
+            if not any("degree" in b.lower() or "master" in b.lower() or "phd" in b.lower() for b in critical_blockers):
+                critical_blockers.append(edu_fit["missing_requirement"])
 
         if len(critical_blockers) >= 2:
-            score = min(score, 60.0)
+            score = min(score, 62.0)
             max_tier = _downgrade_tier(max_tier, "LOW" if score < 55.0 else "MEDIUM")
             applied_caps.append(f"multiple_blockers({len(critical_blockers)})")
         elif len(critical_blockers) == 1:
@@ -1394,9 +2461,23 @@ def evaluate_resume_match(
                 score = 94.0
                 applied_caps.append("missing_mandatory_no_very_high")
 
-        # Final shortlisting tier strictly reconciled with calibrated score & blockers.
         score = max(0.0, min(100.0, round(score, 1)))
-        chances = _reconcile_tier_with_score(score, max_tier, llm_tier)
+        selection_probability = _compute_selection_probability(
+            score,
+            exp_fit,
+            domain_fit,
+            edu_fit,
+            missing_mandatory,
+            critical_blockers,
+            effective_mand_ratio,
+            llm_selection_prob=llm_sel_prob,
+            is_eligible=True,
+        )
+        if is_incomplete_jd:
+            selection_probability = min(selection_probability, 28.0)
+        chances = _reconcile_tier_with_score(
+            score, max_tier, llm_tier, selection_probability=selection_probability
+        )
 
         matched = _clean_str_list(llm_result.get("matched_keywords")) or (
             telemetry["required_matched"] + telemetry["preferred_matched"]
@@ -1411,20 +2492,38 @@ def evaluate_resume_match(
             list(llm_result.get("missing_keywords") or []) + missing_mandatory
         ) or telemetry["required_missing"]
         strengths = _clean_str_list(llm_result.get("strengths"))
-        gaps = _clean_str_list(llm_result.get("gaps"))
-        suggestions = _clean_str_list(llm_result.get("improvement_suggestions"))
+        llm_gaps = _clean_str_list(llm_result.get("gaps"))
+        llm_rej = _clean_str_list(llm_result.get("rejection_reasons"))
+        llm_sugg = _clean_str_list(llm_result.get("improvement_suggestions"))
+
+        gap_analysis_dict, gap_bullets, rejection_reasons, resume_improvements = _build_structured_diagnostics(
+            telemetry,
+            score,
+            selection_probability,
+            missing_mandatory,
+            partial_matches,
+            critical_blockers,
+            applied_caps,
+            llm_gaps=llm_gaps,
+            llm_rejection_reasons=llm_rej,
+            llm_suggestions=llm_sugg,
+        )
         summary = str(llm_result.get("summary") or "").strip()
 
         return ResumeMatchEvaluation(
             matching_score=score,
+            selection_probability=selection_probability,
             shortlisting_chances=chances,
             matched_role=matched_role,
             keyword_coverage_ratio=telemetry["weighted_keyword_ratio"],
             matched_keywords=matched,
             missing_keywords=missing,
             strengths=strengths,
-            gaps=gaps,
-            improvement_suggestions=suggestions,
+            gaps=gap_bullets,
+            improvement_suggestions=resume_improvements,
+            gap_analysis=gap_analysis_dict,
+            rejection_reasons=rejection_reasons,
+            resume_improvements=resume_improvements,
             summary=summary,
             partial_matches=partial_matches,
             missing_mandatory=missing_mandatory,

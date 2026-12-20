@@ -676,11 +676,9 @@ def _extract_profile_skills(profile_text: str) -> Set[str]:
 
     for line in lines:
         line_s = line.strip()
-        if line_s.startswith("## ") and "skill" in line_s.lower():
-            in_skills_section = True
+        if line_s.startswith("## "):
+            in_skills_section = "skill" in line_s.lower()
             continue
-        elif line_s.startswith("## ") and in_skills_section:
-            break
 
         if in_skills_section:
             if line_s.startswith("###") or not line_s or line_s == "---":
@@ -688,6 +686,10 @@ def _extract_profile_skills(profile_text: str) -> Set[str]:
             cleaned = re.sub(r"^[-*]\s*", "", line_s)
             cleaned = re.sub(r"^\*\*[^*]+:\*\*\s*", "", cleaned)
             for part in _split_outside_parens(cleaned, r","):
+                _add_skill_phrases(skills, part)
+        elif re.match(r"^\*\*tech(?:\s+stack)?:\*\*", line_s, re.IGNORECASE):
+            cleaned_tech = re.sub(r"^\*\*tech(?:\s+stack)?:\*\*\s*", "", line_s, flags=re.IGNORECASE).strip()
+            for part in _split_outside_parens(cleaned_tech, r","):
                 _add_skill_phrases(skills, part)
 
     return skills
@@ -747,6 +749,16 @@ def build_compact_profile_summary(profile_text: str) -> str:
 
     if resume_skills_block:
         sections.append("## Core Skills Across All 3 Resume Tracks\n" + "\n".join(resume_skills_block))
+
+    # Dynamically surface extra verified skills from Dhiraj_Karangale_Profile.md not listed in base .txt rows
+    profile_skills_all = _extract_profile_skills(profile_text) if profile_text else set()
+    resume_skills_text_low = "\n".join(resume_skills_block).lower()
+    additional_verified = sorted(
+        s for s in profile_skills_all
+        if 2 <= len(s) <= 32 and len(s.split()) <= 3 and s not in resume_skills_text_low
+    )
+    if additional_verified:
+        sections.append("## Additional Verified Profile Skills\n- " + ", ".join(additional_verified[:85]))
 
     # Include concise Infosys / Saral / top project highlights
     sections.append(
@@ -831,25 +843,6 @@ def parse_candidate_profile() -> Dict[str, Any]:
     for t_skills in resume_skills_by_track.values():
         resume_skills.update(t_skills)
     raw_skills = profile_skills.union(resume_skills)
-
-    default_profile_skills = {
-        "react", "react.js", "reactjs", "react 18", "react 19", "next.js", "typescript", "ts", "javascript", "js",
-        "node", "node.js", "nodejs", "express", "express.js", "expressjs", "nestjs", "graphql",
-        "java", "spring", "spring boot", "springboot", "spring security", "spring data jpa", "hibernate", "jpa",
-        "junit", "junit 5", "mockito", "grpc", "protobuf",
-        "python", "fastapi", "pydantic", "sqlalchemy", "postgresql", "postgres",
-        "mysql", "mssql", "cassandra", "sqlite", "redis", "redis streams", "dlq", "mongodb", "sql",
-        "docker", "kubernetes", "k8s", "git", "jenkins", "github actions",
-        "aws", "gcp", "snowflake", "snowpark", "rest", "rest api", "restful", "restful apis",
-        "microservices", "distributed systems", "websockets", "sse", "stripe", "rate limiting",
-        "transactional outbox", "idempotency", "hikaricp", "acid", "cte", "ctes",
-        "langchain", "langgraph", "llm", "llms", "rag", "hybrid rag", "agentic ai", "mcp", "google adk",
-        "claude agent sdk", "bm25", "tf-idf", "cross-encoder reranking", "qdrant", "faiss", "pgvector",
-        "langsmith", "langfuse", "ragas", "ocr", "vlm", "faster-whisper", "system design", "dsa", "oop",
-        "redux", "redux toolkit", "zustand", "tanstack query", "tailwind", "tailwind css", "vite",
-        "webpack", "module federation", "micro-frontends", "jest", "react testing library", "puppeteer", "rust",
-    }
-    raw_skills.update(default_profile_skills)
 
     skill_aliases = rules_config.get("skill_aliases", {})
     expanded_skills: Set[str] = set(raw_skills)
