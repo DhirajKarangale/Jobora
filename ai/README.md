@@ -1,90 +1,185 @@
-# Jobora AI Processor
+# Jobora AI Processor & Resume Engine
+
+> For a complete step-by-step technical walkthrough—from job scraping and queue ingestion through AI eligibility filtering and 1-page PDF resume creation—see **[END_TO_END_FLOW.md](./END_TO_END_FLOW.md)**.
 
 ## What is this?
-The AI directory contains a powerful background worker application that automatically processes raw job descriptions for Jobora. It uses Large Language Models (LLMs) to clean up job postings, extract structured data (like required skills, salary, and experience), and logically determine if a specific candidate is eligible for the role.
+
+The `ai/` directory contains Jobora's Python worker application that consumes scraped job postings from Redis Streams, cleans and structures raw job descriptions with LLMs, evaluates candidate eligibility using a priority-tiered hybrid filter + LangGraph pipeline, selects the best content-verified resume track (`AI`, `MERN`, or `Java`), and automatically reuses or tailors and compiles a strict **1-page ATS-safe LuaLaTeX PDF resume** for eligible jobs with direct company apply links.
 
 ## Technologies Used
-- **Python:** The core language for the background workers.
-- **LangGraph:** Orchestrates the multi-step, stateful AI pipeline.
-- **Hugging Face:** Provides serverless endpoints for open-source LLM processing (e.g., Llama 3, Qwen).
-- **Redis:** Message broker (using Redis Streams) to queue and reliably distribute jobs.
-- **PostgreSQL:** The primary database for fetching raw job data and storing the extracted JSON results.
 
-## How it works
-1. **Listen:** The worker continuously listens to a Redis message queue for new job IDs pushed by the backend.
-2. **Fetch:** When a job is picked up, it fetches the raw job details from the PostgreSQL database.
-3. **Analyze & Match:** It uses a 4-step AI pipeline to:
-   - **Clean:** Remove HTML, formatting artifacts, and noise from the raw text while preserving technical details.
-   - **Structure:** Extract key fields into a strict JSON format based on the cleaned text.
-   - **Evaluate:** Categorizes jobs by priority (`AI` > `MERN` > `Java`, ignoring `OTHER`) and evaluates eligibility with tiered flexibility (flexible experience/location for AI, moderate for MERN, strict for Java) against [`profile/Dhiraj_Karangale_Profile.md`](./profile/Dhiraj_Karangale_Profile.md).
-   - **Resume Selection:** Maps eligible jobs to content-verified resume variants (`AI`, `MERN`, `Java`) by inspecting actual LaTeX resume contents and skills (never filename alone):
-     - `AI`: AI / Agentic AI / ML / Applied AI / FDE / GenAI / LLM roles (LangGraph, LangChain, MCP, RAG, Evals, Python/FastAPI).
-     - `MERN`: React / Next.js / Node.js / Express.js / NestJS / GraphQL / SQL / MongoDB frontend and full-stack JS/TS roles.
-     - `Java`: Java / Spring / Spring Boot backend, microservices, and Java full-stack roles.
-4. **Update:** It saves the structured JSON data and the selected `fit_resume` back to PostgreSQL and acknowledges the message in Redis.
+- **Python (`multiprocessing`):** Spawns concurrent worker processes (`src/main.py` -> `src/worker.py`).
+- **LangGraph:** Orchestrates the 4-node stateful job analysis pipeline (`src/graphs/graph.py`).
+- **Multi-Provider LLM Cascade:** Automatically cycles through **Groq** (`openai/gpt-oss-120b`), **Google Gemini** (`gemini-3.5-flash-lite`), and **Hugging Face Inference Providers** (`src/utils/LLMs.json`) via `src/utils/generic_llm.py`.
+- **Redis Streams:** Reliable message queuing with Consumer Groups, `XAUTOCLAIM` abandoned-job recovery, bounded retries (`MAX_JOB_RETRIES = 3`), and a Dead-Letter Queue (`<stream>:dlq`).
+- **PostgreSQL (`psycopg2`):** Fetches raw job postings and stores structured JSON metadata, eligibility outcomes, and resume match/path metadata (`src/utils/db.py`).
+- **PyTinyTeX (`lualatex`) & `pypdf`:** Compiles tailored LaTeX resumes into 1-page PDFs and verifies extracted PDF text against `profile/Resume_Creation_Rules.md`.
 
-## Architecture
-The application is designed for high throughput, reliability, and precision:
+## Directory Structure
 
-- **Multi-Processing:** The `main.py` entry point spins up multiple concurrent worker processes (`worker.py`) to handle a high volume of jobs simultaneously.
-- **Stateful AI Pipeline:** Utilizes LangGraph (`graphs/graph.py`) to orchestrate the AI workflow, managing the state transitioning between cleaning, structuring, and evaluation nodes.
-- **Resilient LLM Integration:** Communicates with Hugging Face serverless endpoints. It features a built-in **round-robin token rotation system**—if one API token hits a rate limit, it seamlessly cycles to the next available token (`utils/huggingface.py`) to ensure uninterrupted processing.
-- **Robust Queuing:** Uses Redis Streams with Consumer Groups to ensure jobs are processed reliably and are not duplicated across different workers.
+```text
+ai/
+├── README.md                              # Overview, setup, and run guide
+├── END_TO_END_FLOW.md                     # Detailed start-to-end flow (job discovery -> PDF resume)
+├── requirements.txt                       # Python dependencies
+├── profile/
+│   ├── Dhiraj_Karangale_Profile.md        # Master candidate profile, experience, and project catalog
+│   ├── Resume_Creation_Rules.md           # Strict LuaLaTeX formatting, length, and safety rules
+│   ├── Resume_DhirajKarangale_AI.txt      # Base LuaLaTeX template (AI track)
+│   ├── Resume_DhirajKarangale_MERN.txt    # Base LuaLaTeX template (MERN track)
+│   └── Resume_DhirajKarangale_JAVA.txt    # Base LuaLaTeX template (Java track)
+├── resumes/                               # Saved 1-page PDFs (resume_<company>_<role>.pdf)
+├── tests/
+│   └── test_old_resume_checker.py         # Unit & pipeline integration tests (14 test cases)
+└── src/
+    ├── main.py                            # Multi-process worker pool launcher
+    ├── worker.py                          # Worker loop, signal handling, token exhaustion stop
+    ├── workflow.py                        # Per-job DB/Redis orchestration, retries, DLQ, pipeline entry
+    ├── graphs/
+    │   ├── graph.py                       # LangGraph StateGraph (clean -> structure -> evaluate -> select)
+    │   ├── constants.py                   # Model lists, deterministic HTML/unicode JD cleaner, token helpers
+    │   ├── prompts.py                     # Structuring, eligibility, and resume-selection prompts
+    │   ├── experience.py                  # Month/year normalization & structured JSON normalization
+    │   ├── role_classifier.py             # Priority role classifier (AI > MERN > Java > OTHER) & location rules
+    │   ├── eligibility.py                 # Tiered hard filters, skill overlap checks, post-LLM validation
+    │   └── resume_selector.py             # LLM choice normalization & deterministic resume fallback
+    ├── resume_creation/
+    │   ├── pipeline.py                    # 3-step orchestrator (Base Check -> Old Reuse -> Optimize & Build)
+    │   ├── filters.py                     # Direct company apply-link gatekeeper (excludes job portals)
+    │   ├── models.py                      # Dataclasses & thresholds (TARGET_MATCH_SCORE = 98.0, MAX_ATTEMPTS = 3)
+    │   ├── matching.py                    # Section-aware keyword overlap, YOE parser, 7-dim LLM evaluator
+    │   ├── old_resume_checker.py          # Existing PDF scanner/scorer (>=95% reuse, 90-95% LLM verify, <=90% skip)
+    │   ├── projects_catalog.py            # Parses projects & links from Dhiraj_Karangale_Profile.md + templates
+    │   ├── template.py                    # Parses/renders locked vs editable LaTeX template slots
+    │   ├── prompts.py                     # Matching, slot optimization, condensing, and repair prompts
+    │   ├── optimizer.py                   # Slot-filling tailoring, length coercion, LaTeX structure/rules repair
+    │   ├── rules_validator.py             # Enforces Resume_Creation_Rules.md on both LaTeX source & PDF text
+    │   ├── latex_to_pdf.py                # TinyTeX setup, LuaLaTeX compilation, 1-page condensation loop
+    │   ├── reevaluation.py                # Iterative optimize -> compile -> re-score loop (best candidate wins)
+    │   └── manager.py                     # Atomic PDF saving, schema migration, DB resume metadata helpers
+    └── utils/
+        ├── db.py                          # PostgreSQL connection & CRUD helpers
+        ├── redis.py                       # Redis Streams consumer group, XAUTOCLAIM, retries, DLQ
+        ├── generic_llm.py                 # Groq -> Gemini -> HF failover cascade & round-robin key rotation
+        ├── LLMs.json                      # Hugging Face Inference Providers model definitions
+        ├── parser.py                      # LLM text cleanup & resilient JSON extraction/repair
+        ├── latex_cleaner.py               # LaTeX macro unwrapper -> compact plain text
+        ├── profile_parser.py              # Content-verified resume discovery, skill extraction, compact profile
+        └── rules_config.json              # Tiered experience, location, domain, stack, and alias rules
+```
+
+## How It Works
+
+1. **Consume Queue ([`worker.py`](./src/worker.py), [`utils/redis.py`](./src/utils/redis.py)):**
+   Workers listen to the configured Redis Stream via a consumer group (`<stream>_group`), reclaim abandoned pending jobs idle longer than `REDIS_CLAIM_MIN_IDLE_MS` via `XAUTOCLAIM`, and hand each `job_id` to `manage_job_workflow()` in [`workflow.py`](./src/workflow.py).
+
+2. **Fetch Job & Run LangGraph Analysis ([`graphs/graph.py`](./src/graphs/graph.py)):**
+   - **`text_cleaning`:** Losslessly strips HTML tags, entities, and whitespace artifacts deterministically (`_deterministic_clean_jd`).
+   - **`structuring`:** Extracts 14 structured fields (`role`, `required_core_skills`, `preferred_skills`, `secondary_skills`, `experience`, `required_min_exp_years`, `required_max_exp_years`, `education`, `salary`, `location`, `employment_type`, `responsibilities`, `domain`, `extra`) and normalizes experience phrases.
+   - **`eligibility_evaluator`:** Runs a multi-layer gate:
+     1. **Role Classification ([`role_classifier.py`](./src/graphs/role_classifier.py)):** Categorizes into priority order `AI` (1) > `MERN` (2) > `Java` (3) > `OTHER` (4), filtering out buzzword/coding-tool false positives (e.g., Cursor, Copilot, "AI team").
+     2. **Tiered Hard Filters & Core Skill Overlap ([`eligibility.py`](./src/graphs/eligibility.py), [`rules_config.json`](./src/utils/rules_config.json)):**
+        - `AI`: Maximum flexibility (min exp < 8 yrs, 25% core skill overlap floor, accepts India, remote, and international locations as `STRETCH`).
+        - `MERN`: Moderate flexibility (min exp < 7 yrs, 35% core skill overlap floor, accepts India & non-restricted remote).
+        - `Java`: Strict checks (min exp < 6 yrs, 45% core skill overlap floor, full-time only, prefers Bangalore/Pune/Hyderabad & remote).
+        - `OTHER`: Immediately rejected (`eligible="NO"`).
+     3. **LLM Evaluation + Post-Validation:** Evaluates structured JD against a token-efficient candidate summary and reconciles the final verdict (`HIGH`, `STRETCH`, or `NO`).
+   - **`resume_selector`:** For eligible jobs only, selects `fit_resume` (`AI`, `MERN`, or `Java`) plus optional `secondary_resume`, strictly aligned with `role_category` and mapped to actual file content via [`profile_parser.py`](./src/utils/profile_parser.py) (never filename alone).
+
+3. **Create or Reuse Tailored 1-Page Resume ([`resume_creation/pipeline.py`](./src/resume_creation/pipeline.py)):**
+   When `ENABLE_RESUME_CREATION` is enabled and the job passes [`check_direct_company_apply_link()`](./src/resume_creation/filters.py) (excluding job portal links like LinkedIn, Naukri, Wellfound, Cutshort, Instahyre, Indeed, etc.):
+   - **Step 1 — Base Score Check ([`matching.py`](./src/resume_creation/matching.py)):** Scores the selected base resume against the complete JD across 7 weighted dimensions. If `matching_score > 98.0` and `shortlisting_chances == "VERY_HIGH"`, compiles and saves the 1-page PDF directly.
+   - **Step 2 — Existing Resume Reuse ([`old_resume_checker.py`](./src/resume_creation/old_resume_checker.py)):** Scans 1-page PDFs in `resumes/`. Reuses directly if score `>= 95.0%` (`DIRECT_HIGH_MATCH`); verifies with LLM if `90.0% < score < 95.0%` (requires `score >= 88.0%`, `HIGH`/`VERY_HIGH`, zero blockers -> `LLM_CONFIRMED`); skips if `<= 90.0%`.
+   - **Step 3 — Optimize, Compile & Re-evaluate ([`reevaluation.py`](./src/resume_creation/reevaluation.py)):** Runs up to `3` slot-filling tailoring attempts against [`Resume_Creation_Rules.md`](./profile/Resume_Creation_Rules.md) and the project catalog, compiles via PyTinyTeX `lualatex`, enforces 1-page fit by condensing wording (never altering margins/font layout by default), validates both LaTeX source and extracted PDF text, and atomically saves `resumes/resume_<company>_<role>.pdf`.
+
+4. **Persist & Acknowledge ([`workflow.py`](./src/workflow.py)):**
+   Saves the structured JSON, `fit_resume` (`AI` | `MERN` | `Java` | `NONE`), `resume_path`, `matched_role`, `resume_match_score`, and `shortlisting_chances` to PostgreSQL, then acknowledges and removes the message from Redis.
+
+## Architecture Highlights
+
+- **Resilient Multi-Provider LLM Cascade ([`generic_llm.py`](./src/utils/generic_llm.py)):**
+  Tries providers in strict priority: **Groq -> Gemini -> Hugging Face**. Supports comma/newline-separated key lists per provider with round-robin cursors, immediate fallback on Groq HTTP 413/TPM limit errors, permanent skipping of `401`/`402`/credit-depleted keys, and graceful worker shutdown + Redis requeueing when `AllTokensExhaustedException` is raised.
+- **Content-Verified Resume Discovery ([`profile_parser.py`](./src/utils/profile_parser.py)):**
+  Inspects the actual LaTeX headline and `\section{SKILLS}` of `.txt` templates in `profile/` to map `AI`, `MERN`, and `Java` tracks via optimal 1-to-1 assignment, protecting against swapped or renamed files.
+- **Fault-Tolerant Queuing ([`redis.py`](./src/utils/redis.py), [`workflow.py`](./src/workflow.py)):**
+  Abandoned pending messages are reclaimed via `XAUTOCLAIM`; transient processing errors retry up to `3` times (`<stream>:retries`) before moving to `<stream>:dlq`.
 
 ---
 
 ## How to Run
 
-Follow these steps to run the AI processor locally. 
-
-**Note:** The command examples below use `E:\FullStack\Jobora\ai>`, but you should navigate to the `ai` directory wherever the project is located on your local machine.
-
 ### 1. Install Dependencies
-Ensure you have Python installed, then install the required packages:
+
+Navigate to `ai/` and install the Python dependencies:
 
 ```bash
-E:\FullStack\Jobora\ai> pip install -r requirements.txt
+pip install -r requirements.txt
 ```
+
+> **Note:** On the first resume build, `pytinytex` automatically downloads TinyTeX and installs required LuaLaTeX packages (`tex-gyre`, `lua-ul`, `titlesec`, `enumitem`, `babel-english`, `fontspec`, `xcolor`, `geometry`, `hyperref`, `luatexbase`, `luaotfload`) using a cross-process lock file (`~/.pytinytex.install.lock`).
 
 ### 2. Configure Environment Variables
-Create a `.env` file in the `ai` directory and populate it with the necessary variables. Here is an explanation of what each variable does:
+
+Create `.env` in `ai/`:
 
 ```env
-# Database Configuration
-DB_HOST=localhost         # The hostname of your PostgreSQL database
-DB_NAME=jobora            # The name of your database
-DB_USER=postgres          # Your database username
-DB_PASSWORD=secret        # Your database password
-DB_PORT=5432              # Your database port
+# PostgreSQL Configuration (Required)
+DB_HOST=localhost
+DB_NAME=jobora
+DB_USER=postgres
+DB_PASSWORD=secret
+DB_PORT=5432
+# DB_SSLMODE=require                  # Optional (e.g. for managed Postgres like Neon)
 
-# Redis Configuration
-REDIS_URL=redis://localhost:6379/0  # URL to connect to your Redis instance
-REDIS_CONSUMER_PROCESS=job_stream   # The name of the Redis stream the workers will listen to
-REDIS_CHECK_RATE=2000               # Polling interval in milliseconds (e.g., 2000ms = 2 seconds)
+# Redis Configuration (Required)
+REDIS_URL=redis://localhost:6379/0
+REDIS_CONSUMER_PROCESS=jobora_process
+REDIS_CHECK_RATE=2000                 # XREADGROUP block/poll interval in ms (> 0)
+# REDIS_CLAIM_MIN_IDLE_MS=600000      # Optional XAUTOCLAIM idle threshold in ms (default: 10 min)
+# REDIS_SSL_CERT_REQS=none            # Optional TLS setting when using rediss://
 
-# Application Configuration
-WORKERS=4                 # Number of concurrent worker processes to spawn (adjust based on your CPU)
+# Worker Configuration (Required)
+WORKERS=4                             # Number of concurrent worker processes (>= 1)
 
-# Hugging Face Integration
-# Comma-separated list of Hugging Face API tokens for rate-limit rotation
-HF_TOKENS=your_hf_token_1,your_hf_token_2 
+# LLM Providers (Configure at least one; priority order: Groq -> Gemini -> Hugging Face)
+GROQ_API_KEY=your_groq_key_1,your_groq_key_2
+GEMINI_API_KEY=your_gemini_key_1,your_gemini_key_2
+HF_TOKENS=your_hf_token_1,your_hf_token_2
+# LLM_TIMEOUT_SECONDS=60              # Optional per-request LLM timeout in seconds
+
+# Resume Creation (Optional)
+# ENABLE_RESUME_CREATION=true         # Set false/0/no/off to skip PDF resume creation
+# GENERATED_RESUMES_DIR=./resumes     # Override default ai/resumes/ output & scan folder
 ```
 
-### 3. Configure Candidate Profile
-The AI pipeline evaluates job eligibility against a specific candidate's profile. You must update the [`profile/Dhiraj_Karangale_Profile.md`](file:///e:/FullStack/Jobora/ai/profile/Dhiraj_Karangale_Profile.md) file in this directory with your own experience, skills, target roles, and preferences before running the processor.
+### 3. Configure Candidate Profile & Rules
 
-### 4. Run the Test Workflow
-Before starting the full worker pool, you can run the test script to verify that the AI pipeline can successfully process a sample job. This is useful for debugging changes to the prompts or logic.
+Update these files in `profile/` and `src/utils/` before running:
+- [`profile/Dhiraj_Karangale_Profile.md`](./profile/Dhiraj_Karangale_Profile.md): Candidate experience, skills, projects catalog, education, target roles, and preferences.
+- [`profile/Resume_Creation_Rules.md`](./profile/Resume_Creation_Rules.md): Strict 1-page LuaLaTeX formatting, character safety, and bullet rules.
+- Base `.txt` LaTeX templates in [`profile/`](./profile/): `Resume_DhirajKarangale_AI.txt`, `Resume_DhirajKarangale_MERN.txt`, and `Resume_DhirajKarangale_JAVA.txt`.
+- [`src/utils/rules_config.json`](./src/utils/rules_config.json): Tiered experience ceilings, preferred cities, seniority exclusions, incompatible stacks/domains, and skill aliases.
+
+### 4. Run Unit & Pipeline Tests
+
+Run the test suite from the `ai/` directory:
 
 ```bash
-E:\FullStack\Jobora\ai> python .\src\test_workflow.py
+python -m unittest discover -s tests -v
 ```
 
-### 5. Run the Entire Project
-To start the worker processes and begin polling jobs from the Redis queue in the background, run the main entry point:
+### 5. Run the Worker Pool
+
+Start all worker processes:
 
 ```bash
-E:\FullStack\Jobora\ai> python .\src\main.py
+python .\src\main.py
+```
+
+Or run a single worker directly for debugging:
+
+```bash
+python .\src\worker.py 1
 ```
 
 ---

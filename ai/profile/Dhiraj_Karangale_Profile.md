@@ -5,7 +5,7 @@
 - **Email:** dakarangale02@gmail.com
 - **Phone:** +91 7620320595
 - **Portfolio:** https://dhirajkarangale.vercel.app/
-- **LinkedIn:** https://www.linkedin.com/in/dhiraj-karangale-464ab91bb/
+- **LinkedIn:** https://www.linkedin.com/in/dhirajkarangale/
 - **GitHub:** https://github.com/DhirajKarangale
 - **LeetCode:** https://leetcode.com/u/DhirajKarangale/
 - **Twitter/X:** https://x.com/dhirajkarangale

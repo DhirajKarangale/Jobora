@@ -9,17 +9,33 @@
 \usepackage{xcolor}
 \usepackage{enumitem}
 \usepackage{lua-ul}
-\usepackage[hidelinks,bookmarks=false,pdfnewwindow,pdftitle={Dhiraj Karangale - Software Engineer - Backend Developer Resume},pdfauthor={Dhiraj Karangale}]{hyperref}
+\usepackage[hidelinks,bookmarks=false,pdfnewwindow,pdftitle={Dhiraj Karangale - Java Backend Engineer - Spring Boot \& Microservices Resume},pdfauthor={Dhiraj Karangale}]{hyperref}
 \usepackage[english]{babel}
 \usepackage{geometry}
+
+% --- REUSABLE LAYOUT & SPACING VARIABLES ---
+\newlength{\PageMarginX}     \setlength{\PageMarginX}{0.35in}
+\newlength{\PageMarginY}     \setlength{\PageMarginY}{0.2in}
+\newlength{\HeaderLineGap}   \setlength{\HeaderLineGap}{4pt}
+\newlength{\HeaderBottomGap} \setlength{\HeaderBottomGap}{4.5pt}
+\newlength{\ContactSep}      \setlength{\ContactSep}{6pt}
+\newlength{\ListItemSep}     \setlength{\ListItemSep}{1.6pt}
+\newlength{\ListTopSep}      \setlength{\ListTopSep}{1.4pt}
+\newlength{\SecBeforeSpace}  \setlength{\SecBeforeSpace}{5.5pt}
+\newlength{\SecAfterSpace}   \setlength{\SecAfterSpace}{2.5pt}
+\newlength{\SubBeforeSpace}  \setlength{\SubBeforeSpace}{3.5pt}
+\newlength{\SubAfterSpace}   \setlength{\SubAfterSpace}{1.2pt}
+\newlength{\CompanyGap}      \setlength{\CompanyGap}{2pt}
+\newlength{\ExpSummaryGap}   \setlength{\ExpSummaryGap}{2.2pt}
+\newlength{\ProjSummaryGap}  \setlength{\ProjSummaryGap}{1.6pt}
 
 % --- MARGINS & SPACING CONFIGURATION ---
 \geometry{
     letterpaper,
-    left=0.35in,
-    right=0.35in,
-    top=0.2in,
-    bottom=0.2in,
+    left=\PageMarginX,
+    right=\PageMarginX,
+    top=\PageMarginY,
+    bottom=\PageMarginY,
     headheight=0pt,
     headsep=0pt
 }
@@ -33,9 +49,9 @@
 \setlist[itemize]{
     label={\textbullet},
     labelsep=0.5em,
-    itemsep=1.0pt,
+    itemsep=\ListItemSep,
     parsep=0pt,
-    topsep=0.9pt,
+    topsep=\ListTopSep,
     partopsep=0pt,
     leftmargin=*
 }
@@ -45,19 +61,19 @@
 \setlist[skillslist]{
     label={},
     leftmargin=0pt,
-    itemsep=1.0pt,
+    itemsep=\ListItemSep,
     parsep=0pt,
-    topsep=0.9pt,
+    topsep=\ListTopSep,
     partopsep=0pt
 }
 
 % --- SECTION FORMATTING ---
-\titlespacing*{\section}{0pt}{3pt}{1.4pt}
+\titlespacing*{\section}{0pt}{\SecBeforeSpace}{\SecAfterSpace}
 \titleformat{\section}{
   \bfseries\raggedright\large
 }{}{0em}{}[\color{black}\titlerule]
 
-\titlespacing*{\subsection}{0pt}{2.4pt}{0.6pt}
+\titlespacing*{\subsection}{0pt}{\SubBeforeSpace}{\SubAfterSpace}
 \titleformat{\subsection}{
   \normalsize\bfseries
 }{}{0em}{}
@@ -67,45 +83,45 @@
 
 % --- NAME & CONTACT ---
 {\centering
-{\huge\bfseries Dhiraj Karangale}\par\vspace{4pt}
-{\fontsize{11}{13}\selectfont Software Engineer - Backend Developer}\par\vspace{4pt}
+{\huge\bfseries Dhiraj Karangale}\par\vspace{\HeaderLineGap}
+{\fontsize{11}{13}\selectfont Java Backend Engineer | Spring Boot \& Microservices | Pune, India}\par\vspace{\HeaderLineGap}
 {\small
-7620320595 \hspace{6pt}%
-\href{mailto:dakarangale02@gmail.com}{\underLine{dakarangale02@gmail.com}} \hspace{6pt}%
-\href{https://www.linkedin.com/in/dhiraj-karangale-464ab91bb/}{\underLine{linkedin.com/in/dhiraj-karangale-464ab91bb}} \hspace{6pt}%
-\href{https://github.com/DhirajKarangale}{\underLine{github.com/dhirajkarangale}} \hspace{6pt}%
+7620320595 \hspace{\ContactSep}%
+\href{mailto:dakarangale02@gmail.com}{\underLine{dakarangale02@gmail.com}} \hspace{\ContactSep}%
+\href{https://www.linkedin.com/in/dhirajkarangale/}{\underLine{linkedin.com/in/dhirajkarangale}} \hspace{\ContactSep}%
+\href{https://github.com/DhirajKarangale}{\underLine{github.com/dhirajkarangale}} \hspace{\ContactSep}%
 \href{https://dhirajkarangale.vercel.app}{\underLine{dhirajkarangale.vercel.app}}}\par}
-\vspace{3pt}
+\vspace{\HeaderBottomGap}
 
 % --- SKILLS ---
 \section{SKILLS}
 \begin{skillslist}
     \item \textbf{Java \& Spring:} Java (17/21), Spring Boot, Spring Security, Spring Data JPA, Hibernate, Unit Testing (JUnit 5, Mockito), Controller-Service-Repository, OOP, SOLID, Concurrency \& Multithreading, Data Structures \& Algorithms (DSA)
-    \item \textbf{Backend \& APIs:} Microservices, REST APIs, gRPC (Protobuf), WebSockets (Mattermost), Server-Sent Events (SSE), JWT, Google OAuth 2.0, HTTP-Only Cookie Sessions, Token Refresh, RBAC, Rate Limiting, Middleware, Input Validation, API Security
-    \item \textbf{Databases \& Redis:} SQL, NoSQL, PostgreSQL, MySQL, MSSQL, MongoDB, Redis (Streams, Pub/Sub, Cache-Aside), Dead-Letter Queues (DLQ), Schema Design, B-Tree Indexing, Query Optimization, EXPLAIN ANALYZE, HikariCP, ACID, CTEs
-    \item \textbf{Distributed \& Cloud:} Distributed Systems, Scalability, Event-Driven, Message Queues, Worker Pools, Transactional Outbox, Idempotency, Fault Tolerance, System Design (HLD/LLD), Docker, Git, CI/CD (Jenkins, GitHub Actions), AWS, GCP
-    \item \textbf{Frontend \& AI:} React, TypeScript, JS (ES6+), TanStack Query, Redux Toolkit, State Sync; Applied AI (LLMs, RAG, Semantic Caching)
+    \item \textbf{Backend \& APIs:} Microservices, REST APIs, gRPC (Protobuf), WebSockets, Server-Sent Events (SSE), JWT, Google OAuth 2.0, HTTP-Only Cookie Sessions, Token Refresh, RBAC, Rate Limiting, Middleware, Input Validation, API Security
+    \item \textbf{Databases \& Redis:} SQL, NoSQL, PostgreSQL, MySQL, MSSQL, MongoDB, Redis Streams, Pub/Sub, Cache-Aside, \mbox{Dead-Letter Queues (DLQ)}, Exponential Backoff, Schema Design, B-Tree Indexing, EXPLAIN ANALYZE, HikariCP, ACID, CTEs
+    \item \textbf{Distributed \& Cloud:} Distributed Systems, Scalability, Event-Driven, Transactional Outbox, Idempotency, Fault Tolerance, Worker Pools, Abandoned-Job Recovery, API Failover, System Design (HLD/LLD), Docker, Kubernetes, Git, CI/CD (Jenkins, GitHub Actions), AWS, GCP
+    \item \textbf{Frontend \& AI:} React, TypeScript, JS (ES6+), TanStack Query, Redux Toolkit; Applied AI (GenAI, LLMs, AI Agents, RAG, Prompt Engineering, Structured Outputs, Evals, Faithfulness, Semantic Caching)
 \end{skillslist}
 
 % --- WORK EXPERIENCE ---
 \section{WORK EXPERIENCE}
 
-\subsection{Specialist Programmer - Software Development Engineer\hfill{\normalfont\small Aug 2024 - Present}}
-\noindent\textbf{Infosys}\hfill{\small Pune, Maharashtra, India}\par\vspace{2pt}
-\noindent{\small Summary: Built Java Spring Boot microservices, cloud-native backend APIs, distributed worker pipelines, and database-backed enterprise platforms.}\par\vspace{1.5pt}
+\subsection{Specialist Programmer (Java Backend SDE)\hfill{\normalfont\small Aug 2024 - Present}}
+\noindent\textbf{Infosys}\hfill{\small Pune, Maharashtra, India}\par\vspace{\CompanyGap}
+\noindent{\small Summary: Built Java Spring Boot microservices, cloud-native APIs, distributed Redis Streams workers, and database-backed platforms.}\par\vspace{\ExpSummaryGap}
 \begin{itemize}
     \item Developed \textbf{Java (17/21)} and \textbf{Spring Boot} microservices exposing REST and \textbf{gRPC (Protobuf)} APIs for internal teams.
     \item Deployed backend services to \textbf{AWS} (S3, Parameter Store) and \textbf{GCP} (Cloud Run, Cloud SQL) via \textbf{Jenkins CI/CD}.
-    \item Optimized \textbf{PostgreSQL} and MySQL queries with EXPLAIN ANALYZE and composite \textbf{B-Tree indexes} in production.
+    \item Optimized \textbf{PostgreSQL} and MySQL queries with \textbf{EXPLAIN ANALYZE} and composite \textbf{B-Tree indexes} in production.
     \item Tuned \textbf{HikariCP} connection pooling in \textbf{Spring Boot} services, boosting peak API throughput by \textbf{25\%} under load.
-    \item Architected \textbf{DB Wiki}, enabling plain-English search and queries across \textbf{2,500+ undocumented SQL and NoSQL tables}.
+    \item Architected \textbf{DB Wiki}, enabling plain-English \textbf{Text-to-SQL} search across \textbf{2,500+ undocumented SQL and NoSQL tables}.
     \item Introspected \textbf{PostgreSQL system catalogs} (keys, constraints, FKs) with MD5 schema-drift tracking for reliable metadata.
-    \item Accelerated \textbf{DB Wiki} via \textbf{BM25/TF-IDF} query caching and schema qualification (-40\% latency, -50\% token cost).
+    \item Accelerated \textbf{DB Wiki} via \textbf{BM25/TF-IDF} query caching and schema qualification (\textbf{-40\%} latency, \textbf{-50\%} token cost).
     \item Enforced \textbf{Role-Based Access Control (RBAC)} and \textbf{prompt-injection defense} on \textbf{DB Wiki}'s plain-English-to-SQL API.
-    \item Scaled \textbf{Transcript-to-PDD} (meetings to Process Design Documents) via async \textbf{Redis Streams} worker pools and \textbf{AWS S3}.
-    \item Persisted workflow state in \textbf{MSSQL} and streamed live updates over \textbf{SSE} to \textbf{React} (\textbf{under 5 min} PDD, \textbf{95\%+} faster).
-    \item Engineered a reusable \textbf{React} export engine turning live DOM dashboards into multi-page PDFs and editable PPTX decks.
-    \item Rolled out the DOM export library (no screenshots) across \textbf{7+ projects by 3 teams}, replacing manual slide work.
+    \item Scaled \textbf{Transcript-to-PDD} (Process Design Documents) via \textbf{Redis Streams} workers (retries, \textbf{DLQ}, failover) and \textbf{AWS S3}.
+    \item Persisted workflow state in \textbf{MSSQL} and streamed real-time \textbf{SSE} to \textbf{React} (\textbf{under 5 min} PDD, \textbf{95\%+} faster).
+    \item Built \textbf{pdf-ppt-export-react} (npm, \textbf{1.1K+ downloads}), a DOM-to-PDF/PPTX \textbf{React} SDK (no screenshots) for live dashboards.
+    \item Rolled out \textbf{pdf-ppt-export-react} across \textbf{7+ projects by 3 teams}, replacing hours of manual slide preparation.
 \end{itemize}
 
 % --- EDUCATION ---
@@ -117,38 +133,32 @@
 \section{ACHIEVEMENTS}
 \begin{itemize}
     \item \href{https://leetcode.com/u/DhirajKarangale/}{\textbf{\underLine{LeetCode Knight}}} (2,012 Rating): top \textbf{2.45\% globally}, \textbf{1,100+ DSA problems solved}.
-    \item \textbf{Google Buildathon Winner} (Best GenAI Solution and Infosys Cohere Award); featured on \textbf{Google Marketplace}.
+    \item \textbf{Google Buildathon Winner} (Best GenAI Solution and \textbf{Infosys Cohere Award}); featured on \textbf{Google Marketplace}.
     \item \textbf{HackWithInfy Finalist}; \textbf{Anthropic Push to Prod 2026} (1 of 100 of 5,000+); \textbf{OpenAI Hackathon} (Rank 62 of 6,000+).
     \item \textbf{Claude Certified Architect (Professional)} and \textbf{Claude Certified Developer (Professional)} (Anthropic).
-    \item Published \href{https://www.npmjs.com/~dhirajkarangale}{\textbf{\underLine{open-source npm libraries}}} (\textbf{5K+ downloads}; satyamark-react, 4K+); \textbf{1.5M+ Play Store} app downloads.
+    \item Published \href{https://www.npmjs.com/~dhirajkarangale}{\textbf{\underLine{open-source npm libraries}}} (\textbf{5K+ downloads}; \href{https://www.npmjs.com/package/satyamark-react}{\textbf{\underLine{satyamark-react}}}, \textbf{4K+}); \textbf{1.5M+ Play Store} downloads.
 \end{itemize}
 
 % --- PROJECTS ---
 \section{PROJECTS}
 
 \subsection{\href{https://github.com/DhirajKarangale/ConsentManagement}{\underLine{Consent Management}} \normalfont\small (2025) - Java 17/21, Spring Boot, Spring Security, Spring Data JPA, PostgreSQL, React}
-\noindent{\small Summary: Data-privacy platform for India's DPDP Act, 2023, managing end-to-end consent requests, approvals, and revocations.}\par\vspace{1pt}
+\noindent{\small Summary: Data-privacy platform for India's DPDP Act, 2023, managing end-to-end consent requests, approvals, and revocations.}\par\vspace{\ProjSummaryGap}
 \begin{itemize}
     \item Built a modular \textbf{Java} and \textbf{Spring Boot} backend using Controller-Service-Repository layering for clean separation.
     \item Enforced \textbf{Spring Security} session auth and 4-role \textbf{RBAC} (User, Company, Consent Manager, Data Protection Board).
     \item Implemented consent lifecycles and immutable audit trails via \textbf{Spring Data JPA} and \textbf{PostgreSQL} (ACID transactions).
-    \item Developed a responsive \textbf{React}, \textbf{TypeScript}, and \textbf{TanStack Query} UI for cached server state and role-guarded routes.
+    \item Developed a responsive \textbf{React} and \textbf{TypeScript} frontend with role-based route guards and modular access controls.
+    \item Managed complex client and server state with \textbf{Redux Toolkit}, \textbf{TanStack Query} caching, and optimistic UI updates.
 \end{itemize}
 
-\subsection{\href{https://satyamark.vercel.app/}{\underLine{SatyaMark}} \normalfont\small (2025) - PostgreSQL, Redis Streams, DLQ, WebSockets, Distributed Workers, React}
-\noindent{\small Summary: Async claim- and image-verification backend streaming evidence-backed AI fact-checks with fault-tolerant workers.}\par\vspace{1pt}
-\begin{itemize}
-    \item Engineered \textbf{Redis Streams} worker pools backed by \textbf{PostgreSQL} with exponential backoff and \textbf{dead-letter queues}.
-    \item Added abandoned-job recovery and third-party API failover to handle high-throughput verification jobs reliably.
-    \item Streamed AI fact-checks (\textbf{90\%+ faithfulness}) over \textbf{WebSockets}; published \href{https://www.npmjs.com/package/satyamark-react}{\textbf{\underLine{satyamark-react}}} (\textbf{4K+ downloads}).
-\end{itemize}
-
-\subsection{\href{https://github.com/DhirajKarangale/Jobora}{\underLine{Jobora}} \normalfont\small (2026) - PostgreSQL, B-Tree Indexing, Redis Queues, REST APIs, TypeScript, React}
-\noindent{\small Summary: Automated job-search backend that ingests listings, matches roles to profiles, and dispatches rate-limited applications.}\par\vspace{1pt}
+\subsection{\href{https://github.com/DhirajKarangale/Jobora}{\underLine{Jobora}} \normalfont\small (2026) - PostgreSQL, Redis Streams, DLQ, Distributed Workers, B-Tree Indexing, React}
+\noindent{\small Summary: Automated job-search backend ingesting listings, matching roles, and dispatching fault-tolerant queued applications.}\par\vspace{\ProjSummaryGap}
 \begin{itemize}
     \item Designed ingestion pipelines, REST APIs, and normalized \textbf{PostgreSQL} schemas with composite \textbf{B-Tree indexes}.
-    \item Integrated LLM-based job description parsing and eligibility scoring to match discovered roles to candidate profiles.
-    \item Orchestrated rate-limited \textbf{Redis} task queues with concurrency control and retries, powering a \textbf{React/TypeScript} UI.
+    \item Integrated LLM job description parsing and eligibility scoring to rank discovered roles for candidate profiles.
+    \item Engineered \textbf{Redis Streams} distributed worker pools with rate limiting, \textbf{exponential backoff}, and \textbf{dead-letter queues}.
+    \item Added \textbf{abandoned-job recovery} and third-party \textbf{API failover} to power a real-time \textbf{React/TypeScript} dashboard.
 \end{itemize}
 
 \end{document}

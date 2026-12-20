@@ -484,9 +484,9 @@
   },
   {
     "pattern": "(?:linkedin|social\\s+media).*?(?:url|link|profile|handle|username|account)|^(?:your\\s+)?linkedin(?:\\s*profile)?\\s*\\*?$",
-    "numericValue": "https://www.linkedin.com/in/dhiraj-karangale-464ab91bb",
-    "textValue": "https://www.linkedin.com/in/dhiraj-karangale-464ab91bb",
-    "dropdownValue": "https://www.linkedin.com/in/dhiraj-karangale-464ab91bb"
+    "numericValue": "https://www.linkedin.com/in/dhirajkarangale/",
+    "textValue": "https://www.linkedin.com/in/dhirajkarangale/",
+    "dropdownValue": "https://www.linkedin.com/in/dhirajkarangale/"
   },
   {
     "pattern": "(?:github|git)\\s*(?:profile|url|link|repo|repository|handle|username|account)|^(?:your\\s+)?github(?:\\s*url)?\\s*\\*?$",

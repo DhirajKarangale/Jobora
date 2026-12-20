@@ -84,11 +84,11 @@
 % --- NAME & CONTACT ---
 {\centering
 {\huge\bfseries Dhiraj Karangale}\par\vspace{\HeaderLineGap}
-{\fontsize{11}{13}\selectfont AI Engineer | Forward Deployed Engineer | Pune, India | Immediately Available}\par\vspace{\HeaderLineGap}
+{\fontsize{11}{13}\selectfont AI Engineer | Forward Deployed Engineer | Pune, India}\par\vspace{\HeaderLineGap}
 {\small
 7620320595 \hspace{\ContactSep}%
 \href{mailto:dakarangale02@gmail.com}{\underLine{dakarangale02@gmail.com}} \hspace{\ContactSep}%
-\href{https://www.linkedin.com/in/dhiraj-karangale-464ab91bb/}{\underLine{linkedin.com/in/dhiraj-karangale-464ab91bb}} \hspace{\ContactSep}%
+\href{https://www.linkedin.com/in/dhirajkarangale/}{\underLine{linkedin.com/in/dhirajkarangale}} \hspace{\ContactSep}%
 \href{https://github.com/DhirajKarangale}{\underLine{github.com/dhirajkarangale}} \hspace{\ContactSep}%
 \href{https://dhirajkarangale.vercel.app}{\underLine{dhirajkarangale.vercel.app}}}\par}
 \vspace{\HeaderBottomGap}
@@ -97,7 +97,7 @@
 \section{SKILLS}
 \begin{skillslist}
     \item \textbf{Languages \& Fundamentals:} Python (AsyncIO), SQL, TypeScript, JavaScript, Data Structures \& Algorithms, System Design
-    \item \textbf{Agentic AI:} Generative AI (GenAI), LLMs, AI Agents, Agentic Workflows, LLM Orchestration, Multi-Agent (ReAct, Map-Reduce), LangGraph, LangChain, Model Context Protocol (MCP), Claude Agent SDK, Google ADK, A2A Protocol, Tools, Function Calling, Web Search, Web Scraping, Agent Memory, LLM Gateway
+    \item \textbf{Agentic AI:} Generative AI (GenAI), LLMs, AI Agents, Agentic Workflows, LLM Orchestration, Multi-Agent (ReAct, Map-Reduce), LangGraph, LangChain, Model Context Protocol (MCP), Claude Agent SDK, Google ADK, A2A Protocol, Tools, Function Calling, \mbox{Web Search}, Web Scraping, Agent Memory, LLM Gateway
     \item \textbf{RAG \& Models:} Retrieval-Augmented Generation (Hybrid RAG, Multimodal RAG), Vector DB, Cross-Encoder Reranking, BM25, NLP, \mbox{Vision-Language Models}, AI Image Forensics, Fine-tuning (LoRA/PEFT), PyTorch, Hugging Face, Faster-Whisper, OpenAI (GPT)
     \item \textbf{Evals \& Guardrails:} Prompt Engineering, Context Engineering, Structured Outputs, Prompt \& Semantic Caching, Token \& Latency Optimization, LLM Evaluation, LLM Observability, LLM-as-a-Judge, LangSmith, Langfuse, Ragas, AI Guardrails, Zero-Trust RBAC
     \item \textbf{Full-Stack \& Cloud:} FastAPI, React, Node.js, PostgreSQL, REST APIs, Microservices, Redis Streams, Dead-Letter Queues (DLQ), Exponential Backoff, SSE, WebSockets, Docker, Kubernetes, CI/CD, AWS (Bedrock, S3), GCP (Vertex AI, Cloud Run), Snowflake Cortex
@@ -155,10 +155,10 @@
 \subsection{\href{https://github.com/DhirajKarangale/Mira}{\underLine{MIRA}} \normalfont\small (2026) - LangGraph, Multimodal RAG, Qdrant, VLMs, Faster-Whisper, Redis Streams, WebSockets}
 \noindent{\small Summary: Privacy-first personal AI assistant turning desktop activity into a local searchable knowledge base with voice chat.}\par\vspace{\ProjSummaryGap}
 \begin{itemize}
-    \item Architected a \textbf{privacy-first AI assistant} in \textbf{FastAPI}, \textbf{React}, and \textbf{TypeScript} with cyclic \textbf{LangGraph} state machines.
-    \item Implemented \textbf{local-first hybrid} and \textbf{multimodal RAG} (dense search, \textbf{cross-encoder reranking}, temporal search) in \textbf{Qdrant}.
+    \item Designed a \textbf{privacy-first AI assistant} in \textbf{FastAPI}, \textbf{React}, and \textbf{TypeScript} with cyclic \textbf{LangGraph} state machines.
+    \item Delivered \textbf{local-first hybrid} and \textbf{multimodal RAG} (dense search, \textbf{cross-encoder reranking}, temporal search) in \textbf{Qdrant}.
     \item Indexed 1024-dim \textbf{Qwen} (\textbf{Hugging Face}) embeddings with layered memory, \textbf{SQLCipher}, and real-time \textbf{WebSockets} chat.
-    \item Engineered \textbf{Redis Streams} workers (perceptual-hash dedup, \textbf{exponential backoff} retries) and \textbf{VLM} enrichment.
+    \item Orchestrated \textbf{Redis Streams} workers (perceptual-hash dedup, \textbf{exponential backoff} retries) and \textbf{VLM} enrichment.
     \item Added layout-aware \textbf{OCR} (confidence scoring) and \textbf{sub-850ms} real-time \textbf{Voice AI} (\textbf{Faster-Whisper} STT/TTS).
 \end{itemize}
 

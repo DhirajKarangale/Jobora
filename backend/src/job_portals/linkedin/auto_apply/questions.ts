@@ -918,7 +918,7 @@ export async function handleQuestions(page: Page): Promise<boolean> {
           else if (q.includes('ctc') || q.includes('salary') || q.includes('compensation') || q.includes('inr')) fallbackVal = '1048000';
           else if (q.includes('months')) fallbackVal = '24';
           else if (q.includes('experience') || q.includes('years')) fallbackVal = '2';
-          else if (q.includes('linkedin')) fallbackVal = 'https://www.linkedin.com/in/dhiraj-karangale-464ab91bb';
+          else if (q.includes('linkedin')) fallbackVal = 'https://www.linkedin.com/in/dhirajkarangale/';
           else if (q.includes('portfolio') || q.includes('url') || q.includes('website')) fallbackVal = 'https://dhirajkarangale.vercel.app';
           else if (q.includes('postal') || q.includes('zip') || q.includes('pin code') || q.includes('pincode')) fallbackVal = '411057';
           else if ((q.includes('address') && !q.includes('email')) || q.includes('street')) fallbackVal = 'Hinjewadi phase 1';
