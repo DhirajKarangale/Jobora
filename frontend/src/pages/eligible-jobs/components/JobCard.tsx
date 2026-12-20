@@ -1,33 +1,30 @@
-import React from "react";
-import type { Job } from "@/types";
+import type { Job, JobStatus } from "@/types";
 import { parseJobDescription, getSourceShortName } from "@/api/queries";
+import { getJobStatusMeta } from "@/components/jobStatusMeta";
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ApplyStatusButton } from "./ApplyStatusButton";
+import { JobStatusDropdown } from "@/components/JobStatusDropdown";
 import { DownloadResumeButton } from "@/components/DownloadResumeButton";
 import { Building2, Eye, ExternalLink } from "lucide-react";
 
 interface JobCardProps {
   job: Job;
-  isPending: boolean;
-  targetIsApply?: boolean;
+  isUpdating: boolean;
   onOpenDetail: (job: Job) => void;
-  onToggleApplied: (jobId: string, targetState: boolean) => void;
+  onStatusChange: (jobId: string, newStatus: JobStatus) => void;
 }
 
 export function JobCard({
   job,
-  isPending,
-  targetIsApply = true,
+  isUpdating,
   onOpenDetail,
-  onToggleApplied,
+  onStatusChange,
 }: JobCardProps) {
   const parsed = parseJobDescription(job.description);
   const sourceShort = getSourceShortName(job.sourceName);
   const displayTitle = job.role || parsed.title || (job.description ? job.description.slice(0, 50) + "..." : "Software Engineer");
-  const isApplied = Boolean(job.isApplied);
-  const isExpired = Boolean(job.isExpired);
+  const statusMeta = getJobStatusMeta(job.status);
   const matchedRole = job.matchedRole || (typeof parsed.data?.matched_role === "string" ? parsed.data.matched_role : null);
   const matchScore =
     typeof job.resumeMatchScore === "number"
@@ -39,21 +36,9 @@ export function JobCard({
     job.shortlistingChances ||
     (typeof parsed.data?.shortlisting_chances === "string" ? parsed.data.shortlisting_chances : null);
 
-  const handleToggle = () => {
-    if (job.id) {
-      onToggleApplied(job.id, !isApplied);
-    }
-  };
-
   return (
     <Card
-      className={`group relative flex flex-col justify-between border transition-all duration-300 rounded-xl shadow-xs hover:shadow-lg overflow-hidden min-w-0 ${
-        isApplied
-          ? "border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/10"
-          : isExpired
-          ? "border-red-500/30 bg-red-500/5 dark:bg-red-950/10 hover:border-red-500/50 hover:shadow-red-500/10 opacity-70 hover:opacity-100"
-          : "border-border/60 hover:border-indigo-500/40 bg-card hover:bg-accent/20 hover:shadow-indigo-500/10"
-      }`}
+      className={`group relative flex flex-col justify-between border transition-all duration-300 rounded-xl shadow-xs hover:shadow-lg overflow-hidden min-w-0 ${statusMeta.cardClass}`}
     >
       <CardHeader className="pt-4 pb-2 px-4 space-y-1">
         <div className="flex items-center justify-between w-full">
@@ -71,7 +56,7 @@ export function JobCard({
                 Stretch
               </Badge>
             )}
-            {job.fitResume && (
+            {job.fitResume && job.fitResume !== "NONE" && (
               <Badge
                 variant="outline"
                 className="bg-emerald-500/10 backdrop-blur-xs font-semibold text-[8px] uppercase tracking-wider text-emerald-600 dark:text-emerald-400 border-emerald-500/20 px-1.5 py-0 rounded-full"
@@ -132,12 +117,12 @@ export function JobCard({
             View Details
           </button>
 
-          <ApplyStatusButton
-            isApplied={isApplied}
-            isPending={isPending}
-            targetIsApply={targetIsApply}
-            onToggle={handleToggle}
-            variant="inline"
+          <JobStatusDropdown
+            jobId={job.id}
+            status={job.status}
+            onStatusChange={onStatusChange}
+            isUpdating={isUpdating}
+            size="sm"
           />
 
           <DownloadResumeButton

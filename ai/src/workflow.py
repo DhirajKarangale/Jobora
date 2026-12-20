@@ -1,7 +1,7 @@
 import json
 import logging
 import os
-from utils.db import init_db, get_job, update_job
+from utils.db import init_db, get_job, update_job, ensure_job_status_column
 from graphs.graph import (
     ROLE_CATEGORY_PRIORITY,
     VALID_RESUMES,
@@ -35,6 +35,7 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
         conn = init_db()
         if not _resume_column_verified:
             ensure_resume_path_column(conn)
+            ensure_job_status_column(conn)
             _resume_column_verified = True
         job = get_job(conn, job_id)
 
@@ -95,7 +96,7 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
             else:
                 structured_data.pop("secondary_resume", None)
         else:
-            fit_resume = "NONE"
+            fit_resume = None
             structured_data.pop("secondary_resume", None)
 
         resume_path = None
@@ -211,10 +212,17 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
             )
             _attach_deterministic_diagnostics(fb_profile or "MERN", eligible_flag=False)
 
+        existing_status = str(job.get("status") or "").strip().lower()
+        if existing_status in ("applied", "expired"):
+            job_status = existing_status
+        else:
+            job_status = "open_to_apply" if is_eligible else "not_eligible"
+
         structured_json = json.dumps(structured_data, ensure_ascii=False)
         update_fields = {
             "description": structured_json,
             "fit_resume": fit_resume,
+            "status": job_status,
             "resume_path": resume_path,
             "matched_role": matched_role,
             "resume_match_score": resume_match_score,

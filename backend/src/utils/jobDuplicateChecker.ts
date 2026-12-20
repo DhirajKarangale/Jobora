@@ -904,14 +904,13 @@ async function checkRedisAndDbDuplicate(
     external_job_id: string | null;
     apply_link: string | null;
     portal_link: string | null;
-    applied_date: Date | null;
-    fit_resume: string | null;
+    status: string | null;
   }>(
     `
-    SELECT id, source_job_id, external_job_id, apply_link, portal_link, applied_date, fit_resume
+    SELECT id, source_job_id, external_job_id, apply_link, portal_link, status
     FROM (
       (
-        SELECT id, source_job_id, external_job_id, apply_link, portal_link, applied_date, fit_resume
+        SELECT id, source_job_id, external_job_id, apply_link, portal_link, status
         FROM jobs
         WHERE (
           $1::text[] <> '{}'::text[]
@@ -925,7 +924,7 @@ async function checkRedisAndDbDuplicate(
       )
       UNION
       (
-        SELECT id, source_job_id, external_job_id, apply_link, portal_link, applied_date, fit_resume
+        SELECT id, source_job_id, external_job_id, apply_link, portal_link, status
         FROM jobs
         WHERE $3::uuid[] <> '{}'::uuid[]
           AND id = ANY($3::uuid[])
@@ -937,14 +936,14 @@ async function checkRedisAndDbDuplicate(
 
   for (const row of rows) {
     const rowId = String(row.id).trim().toLowerCase();
-    const isApplied = Boolean(row.applied_date);
+    const isApplied = row.status === "applied";
     const inRedisQueue = redisSnapshot.dbIds.has(rowId);
-    const hasFitResume = row.fit_resume !== null && row.fit_resume !== undefined;
+    const isReviewed = Boolean(row.status && row.status !== "review_pending");
     const status: JobDuplicateStatus = isApplied
       ? "applied"
       : inRedisQueue
         ? "queued"
-        : hasFitResume
+        : isReviewed
           ? "processed"
           : "pending";
     const matchSource: JobDuplicateMatchSource = inRedisQueue ? "redis_queue" : "database";

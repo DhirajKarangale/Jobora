@@ -34,6 +34,20 @@ export function isBlacklistedCompany(companyName: string | null | undefined): bo
   });
 }
 
+export const JOB_STATUSES = [
+  "review_pending",
+  "open_to_apply",
+  "applied",
+  "expired",
+  "not_eligible",
+] as const;
+
+export type JobStatus = (typeof JOB_STATUSES)[number];
+
+export function isValidJobStatus(value: unknown): value is JobStatus {
+  return typeof value === "string" && (JOB_STATUSES as readonly string[]).includes(value);
+}
+
 export interface DataJob {
   id: string | null;
   sourceName: string;
@@ -45,4 +59,5 @@ export interface DataJob {
   portal_link: string | null;
   role: string | null;
   isEligible?: boolean;
+  status?: JobStatus;
 }

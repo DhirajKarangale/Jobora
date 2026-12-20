@@ -1,14 +1,22 @@
+export const JOB_STATUSES = [
+  "open_to_apply",
+  "applied",
+  "expired",
+  "not_eligible",
+  "review_pending",
+] as const;
+
+export type JobStatus = (typeof JOB_STATUSES)[number];
+
 export interface Job {
   id: string;
   sourceName: string;
   companyName: string | null;
   description: string | null;
   link: string | null;
-  isApplied?: boolean;
+  status: JobStatus;
   addedDate?: string | null;
-  isExpired?: boolean;
   portal_link?: string | null;
-  isEligible?: boolean;
   appliedDate?: string | null;
   role?: string | null;
   isAutoApply?: boolean;
@@ -58,16 +66,11 @@ export interface ParsedDescriptionResult {
   title: string;
 }
 
-export interface ToggleAppliedResponse {
+export interface UpdateJobStatusResponse {
   success: boolean;
   jobId: string;
-  isApplied: boolean;
-}
-
-export interface ToggleExpiredResponse {
-  success: boolean;
-  jobId: string;
-  isExpired: boolean;
+  status: JobStatus;
+  appliedDate?: string | null;
 }
 
 export interface DownloadResumeResponse {

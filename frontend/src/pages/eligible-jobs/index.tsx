@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Job } from "@/types";
+import type { Job, JobStatus } from "@/types";
 import { useJobs } from "@/api/queries";
 import { JobCard } from "./components/JobCard";
 import { JobDetailModal } from "./components/JobDetailModal";
@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Briefcase, Download, Sparkles, AlertCircle } from "lucide-react";
 
 export function JobGrid() {
-  const { jobs, isFetching, error, refetchJobs, toggleApplied, isToggling, toggleVariables } = useJobs();
+  const { jobs, isFetching, error, refetchJobs, updateStatus, isUpdatingStatus, updatingJobId } = useJobs();
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -16,8 +16,8 @@ export function JobGrid() {
     setModalOpen(true);
   };
 
-  const handleToggleApplied = (jobId: string, targetState: boolean) => {
-    toggleApplied({ jobId, targetState });
+  const handleStatusChange = (jobId: string, newStatus: JobStatus) => {
+    updateStatus({ jobId, status: newStatus });
   };
 
   const activeSelectedJob = selectedJob
@@ -93,17 +93,15 @@ export function JobGrid() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
             {jobs.map((job: Job) => {
-              const isPending = isToggling && toggleVariables?.jobId === job.id;
-              const targetIsApply = toggleVariables?.targetState ?? true;
+              const isUpdating = isUpdatingStatus && updatingJobId === job.id;
 
               return (
                 <JobCard
                   key={job.id}
                   job={job}
-                  isPending={isPending}
-                  targetIsApply={targetIsApply}
+                  isUpdating={isUpdating}
                   onOpenDetail={handleOpenDetail}
-                  onToggleApplied={handleToggleApplied}
+                  onStatusChange={handleStatusChange}
                 />
               );
             })}

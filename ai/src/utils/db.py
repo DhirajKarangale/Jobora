@@ -6,6 +6,38 @@ from dotenv import load_dotenv
 
 _ENV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
 
+JOB_STATUSES = ("review_pending", "open_to_apply", "applied", "expired", "not_eligible")
+
+
+def ensure_job_status_column(conn):
+    """Idempotently ensure the `job_status` enum and `jobs.status` column exist."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                DO $$
+                BEGIN
+                  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'job_status') THEN
+                    CREATE TYPE job_status AS ENUM (
+                      'review_pending',
+                      'open_to_apply',
+                      'applied',
+                      'expired',
+                      'not_eligible'
+                    );
+                  END IF;
+                END
+                $$;
+                """
+            )
+            cur.execute(
+                "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS status job_status NOT NULL DEFAULT 'review_pending';"
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
 
 def init_db():
     load_dotenv(_ENV_PATH)
@@ -53,6 +85,11 @@ def get_job(conn, job_id):
 def update_job(conn, job_id, update_fields):
     if not update_fields:
         return None
+
+    if "status" in update_fields:
+        status_val = update_fields["status"]
+        if status_val not in JOB_STATUSES:
+            raise ValueError(f"Invalid job status: {status_val!r}. Expected one of {JOB_STATUSES}.")
 
     assignments = sql.SQL(", ").join(
         sql.SQL("{} = %s").format(sql.Identifier(col)) for col in update_fields.keys()

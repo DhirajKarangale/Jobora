@@ -2,18 +2,25 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Globe, Building2, Eye, ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { DownloadResumeButton } from "@/components/DownloadResumeButton";
-import type { Job } from "@/types";
+import { JobStatusDropdown } from "@/components/JobStatusDropdown";
+import { useUpdateJobStatus } from "@/api/queries";
+import type { Job, JobStatus } from "@/types";
 
 interface AnalyticsJobTableProps {
-  jobsList: any[];
+  jobsList: Job[];
   pagination?: { total: number; page: number; limit: number };
   onPageChange?: (page: number) => void;
   onSelectJob: (job: Job) => void;
 }
 
 export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelectJob }: AnalyticsJobTableProps) {
+  const { updateStatus, isUpdatingStatus, updatingJobId } = useUpdateJobStatus();
   const totalPages = pagination ? Math.ceil(pagination.total / pagination.limit) : 1;
   const currentPage = pagination?.page || 1;
+
+  const handleStatusChange = (jobId: string, newStatus: JobStatus) => {
+    updateStatus({ jobId, status: newStatus });
+  };
 
   return (
     <div className="bg-card rounded-2xl border border-border shadow-xs overflow-hidden mt-6">
@@ -85,17 +92,13 @@ export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelect
                   )}
                 </td>
                 <td className="px-6 py-4">
-                  {job.isApplied ? (
-                    <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20">Applied</Badge>
-                  ) : job.isEligible === undefined ? (
-                    <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 border-amber-500/20">Pending AI</Badge>
-                  ) : !job.isEligible ? (
-                    <Badge variant="secondary" className="bg-slate-500/10 text-slate-600 border-slate-500/20">Not Eligible</Badge>
-                  ) : job.isExpired ? (
-                    <Badge variant="secondary" className="bg-red-500/10 text-red-600 border-red-500/20">Expired</Badge>
-                  ) : (
-                    <Badge variant="secondary" className="bg-blue-500/10 text-blue-600 border-blue-500/20">Active</Badge>
-                  )}
+                  <JobStatusDropdown
+                    jobId={job.id}
+                    status={job.status}
+                    onStatusChange={handleStatusChange}
+                    isUpdating={isUpdatingStatus && updatingJobId === job.id}
+                    size="sm"
+                  />
                 </td>
                 <td className="px-6 py-4 text-right">
                   <div className="flex justify-end items-center gap-1">

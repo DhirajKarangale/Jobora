@@ -1,7 +1,10 @@
-import type { Job } from "@/types";
-import { parseJobDescription, getStructuredJobSections } from "@/api/queries";
+import type { Job, JobStatus } from "@/types";
+import { parseJobDescription, getStructuredJobSections, useUpdateJobStatus } from "@/api/queries";
+import { getJobStatusMeta } from "@/components/jobStatusMeta";
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
+import { JobStatusBadge } from "@/components/JobStatusBadge";
+import { JobStatusDropdown } from "@/components/JobStatusDropdown";
 import { DownloadResumeButton } from "@/components/DownloadResumeButton";
 import {
   Building2,
@@ -27,6 +30,8 @@ interface AnalyticsJobModalProps {
 }
 
 export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalProps) {
+  const { updateStatus, isUpdatingStatus, updatingJobId } = useUpdateJobStatus();
+
   if (!job) return null;
 
   const parsed = parseJobDescription(job.description);
@@ -37,15 +42,16 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
   const resumeMatchScore = typeof job.resumeMatchScore === "number" ? job.resumeMatchScore : sections.resumeMatchScore;
   const selectionProbability = typeof job.selectionProbability === "number" ? job.selectionProbability : sections.selectionProbability;
   const shortlistingChances = job.shortlistingChances || sections.shortlistingChances;
+  const statusMeta = getJobStatusMeta(job.status);
+  const isUpdating = isUpdatingStatus && updatingJobId === job.id;
+
+  const handleStatusChange = (jobId: string, newStatus: JobStatus) => {
+    updateStatus({ jobId, status: newStatus });
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className={`sm:max-w-[850px] max-h-[85vh] overflow-hidden flex flex-col gap-0 p-0 bg-card rounded-2xl border-2 ${job.isApplied
-          ? "border-emerald-500/50 shadow-[0_0_20px_-3px_rgba(16,185,129,0.15)]"
-          : job.isExpired
-            ? "border-red-500/50 shadow-[0_0_20px_-3px_rgba(239,68,68,0.15)]"
-            : "border-border shadow-2xl"
-        }`}>
+      <DialogContent className={`sm:max-w-[850px] max-h-[85vh] overflow-hidden flex flex-col gap-0 p-0 bg-card rounded-2xl transition-colors ${statusMeta.modalClass}`}>
         <DialogHeader className="p-6 border-b border-border/50 bg-muted/20 relative shrink-0">
           <div className="flex flex-col gap-2 pr-8">
             <div className="flex justify-between items-start gap-4">
@@ -66,13 +72,14 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
                   {job.sourceName}
                 </Badge>
               )}
+              <JobStatusBadge status={job.status} className="px-2.5 py-1 text-xs rounded-full" />
               {job.addedDate && (
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium ml-1">
                   <Calendar className="w-3.5 h-3.5" />
                   Added: {new Date(job.addedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                 </div>
               )}
-              {job.fitResume && (
+              {job.fitResume && job.fitResume !== "NONE" && (
                 <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 font-semibold px-2 py-0.5 text-xs">
                   <FileText className="w-3.5 h-3.5 mr-1.5 inline" />
                   Best Fit: {job.fitResume} Resume
@@ -106,7 +113,7 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
                 </Badge>
               )}
 
-              <div className="flex items-center gap-2 ml-auto">
+              <div className="flex flex-wrap items-center gap-2 ml-auto">
                 <DownloadResumeButton
                   jobId={job.id}
                   resumePath={job.resumePath}
@@ -126,26 +133,17 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
                     <ExternalLink className="w-3.5 h-3.5" /> Apply Link
                   </a>
                 )}
-                {job.isApplied ? (
+                <JobStatusDropdown
+                  jobId={job.id}
+                  status={job.status}
+                  onStatusChange={handleStatusChange}
+                  isUpdating={isUpdating}
+                  size="default"
+                />
+                {job.status === "applied" && job.appliedDate && (
                   <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20 px-2 py-0.5 text-xs">
-                    {job.isAutoApply ? 'Auto Applied' : 'Manual Applied'}: {job.appliedDate ? new Date(job.appliedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''}
+                    {job.isAutoApply ? 'Auto Applied' : 'Manual Applied'}: {new Date(job.appliedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                   </Badge>
-                ) : (
-                  <>
-                    {job.isEligible && !job.isExpired && (
-                      <Badge variant="secondary" className="bg-slate-500/10 text-slate-600 border-slate-500/20 px-2 py-0.5 text-xs">
-                        Not Applied
-                      </Badge>
-                    )}
-                    {job.isExpired && (
-                      <Badge variant="secondary" className="bg-red-500/10 text-red-600 border-red-500/20 px-2 py-0.5 text-xs">
-                        Expired
-                      </Badge>
-                    )}
-                    <Badge variant="secondary" className={job.isEligible ? "bg-blue-500/10 text-blue-600 border-blue-500/20 px-2 py-0.5 text-xs" : "bg-orange-500/10 text-orange-600 border-orange-500/20 px-2 py-0.5 text-xs"}>
-                      {job.isEligible ? 'Eligible' : 'Not Eligible'}
-                    </Badge>
-                  </>
                 )}
               </div>
             </div>

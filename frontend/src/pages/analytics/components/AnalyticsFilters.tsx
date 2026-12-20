@@ -82,10 +82,11 @@ export function AnalyticsFilters({
           </label>
           <Combobox
             options={[
+              { value: 'open_to_apply', label: 'Open To Apply' },
               { value: 'applied', label: 'Applied' },
-              { value: 'eligible', label: 'Only Eligible' },
-              { value: 'pending_ai', label: 'Scrapped Not Scanned' },
-              { value: 'expired', label: 'Expired' }
+              { value: 'expired', label: 'Expired' },
+              { value: 'not_eligible', label: 'Not Eligible' },
+              { value: 'review_pending', label: 'Review Pending' }
             ]}
             value={filters.status || ''}
             onChange={(val) => onFilterChange('status', val)}

@@ -34,6 +34,10 @@ export function Analytics() {
 
   const { data, isLoading, isFetching, isPlaceholderData, error } = useAnalytics(filters);
 
+  const activeSelectedJob = selectedJob
+    ? (data?.jobsList.find((j) => j.id === selectedJob.id) ?? selectedJob)
+    : null;
+
   const handleFilterChange = (key: keyof AnalyticsFilter, value: string | number) => {
     if (key === 'page') {
       setFilters(prev => ({ ...prev, page: value as number }));
@@ -85,10 +89,10 @@ export function Analytics() {
         </>
       )}
 
-      {selectedJob && (
+      {activeSelectedJob && (
         <AnalyticsJobModal
-          job={selectedJob}
-          isOpen={!!selectedJob}
+          job={activeSelectedJob}
+          isOpen={!!activeSelectedJob}
           onClose={() => setSelectedJob(null)}
         />
       )}

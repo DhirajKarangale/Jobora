@@ -1,7 +1,7 @@
 import axios from "axios";
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useState } from "react";
-import type { Job, ParsedJobData, ParsedDescriptionResult, ToggleAppliedResponse, ToggleExpiredResponse, DownloadResumeResponse } from "@/types";
+import type { Job, JobStatus, ParsedJobData, ParsedDescriptionResult, UpdateJobStatusResponse } from "@/types";
 import { BASE_URL, ENDPOINTS } from "./constants";
 
 export const api = axios.create({
@@ -11,7 +11,7 @@ export const api = axios.create({
   },
 });
 
-export type { Job, ParsedJobData, ParsedDescriptionResult, ToggleAppliedResponse, ToggleExpiredResponse, DownloadResumeResponse };
+export type { Job, JobStatus, ParsedJobData, ParsedDescriptionResult, UpdateJobStatusResponse };
 
 export function parseJobDescription(description: string | null): ParsedDescriptionResult {
   if (!description) return { isJson: false, data: null, raw: "", title: "" };
@@ -208,19 +208,14 @@ export async function fetchEligibleJobs(): Promise<Job[] | null> {
   return response.data;
 }
 
-export async function toggleJobApplied(jobId: string, isApplied: boolean): Promise<ToggleAppliedResponse> {
-  const response = await api.post<ToggleAppliedResponse>(ENDPOINTS.JOBS_APPLY, { jobId, isApplied });
+export async function updateJobStatus(jobId: string, status: JobStatus): Promise<UpdateJobStatusResponse> {
+  const response = await api.patch<UpdateJobStatusResponse>(ENDPOINTS.JOB_STATUS(jobId), { status });
   return response.data;
 }
 
-export async function toggleJobExpired(jobId: string, isExpired: boolean): Promise<ToggleExpiredResponse> {
-  const response = await api.post<ToggleExpiredResponse>(ENDPOINTS.JOBS_EXPIRED, { jobId, isExpired });
-  return response.data;
-}
-
-export async function downloadResume(jobId: string): Promise<DownloadResumeResponse> {
+export async function downloadResume(jobId: string): Promise<import("@/types").DownloadResumeResponse> {
   try {
-    const response = await api.post<DownloadResumeResponse>(ENDPOINTS.JOB_RESUME_DOWNLOAD(jobId));
+    const response = await api.post<import("@/types").DownloadResumeResponse>(ENDPOINTS.JOB_RESUME_DOWNLOAD(jobId));
     return response.data;
   } catch (err: any) {
     const message =
@@ -241,13 +236,13 @@ export interface AnalyticsFilter {
 }
 
 export interface AnalyticsData {
-  summary: { totalJobs: number; pendingAiJobs: number; notEligibleJobs: number; eligibleJobs: number; appliedJobs: number; autoAppliedJobs: number; manualAppliedJobs: number; };
+  summary: { totalJobs: number; pendingAiJobs: number; notEligibleJobs: number; eligibleJobs: number; appliedJobs: number; expiredJobs: number; autoAppliedJobs: number; manualAppliedJobs: number; };
   timeSeries: { date: string; totalJobs: number; eligibleJobs: number; appliedJobs: number; }[];
   actionableJobsBySource: { name: string; toApply: number; autoApplied: number; manualApplied: number }[];
   jobsBySource: { name: string; count: number }[];
   topCompanies: { name: string; count: number }[];
   statusBreakdown: { name: string; value: number }[];
-  jobsList: any[];
+  jobsList: Job[];
   pagination: { total: number; page: number; limit: number; };
 }
 
@@ -275,48 +270,109 @@ export async function fetchFilterOptions(sourceName?: string, companyName?: stri
 
 // React Query Hooks
 
-export function useJobs() {
+export function useUpdateJobStatus() {
   const queryClient = useQueryClient();
 
+  const mutation = useMutation({
+    mutationFn: ({ jobId, status }: { jobId: string; status: JobStatus }) =>
+      updateJobStatus(jobId, status),
+    onMutate: async ({ jobId, status }) => {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: ["eligibleJobs"] }),
+        queryClient.cancelQueries({ queryKey: ["analytics"] }),
+      ]);
+
+      const previousEligible = queryClient.getQueryData<Job[] | null>(["eligibleJobs"]);
+      const previousAnalytics = queryClient.getQueriesData<AnalyticsData>({ queryKey: ["analytics"] });
+
+      const patchJob = (job: Job): Job => {
+        if (job.id !== jobId) return job;
+        return {
+          ...job,
+          status,
+          appliedDate: status === "applied" ? (job.appliedDate ?? new Date().toISOString()) : null,
+          isAutoApply: status === "applied" ? job.isAutoApply : undefined,
+        };
+      };
+
+      queryClient.setQueryData<Job[] | null>(["eligibleJobs"], (old) =>
+        old ? old.map(patchJob) : old
+      );
+
+      queryClient.setQueriesData<AnalyticsData>({ queryKey: ["analytics"] }, (old) =>
+        old
+          ? {
+              ...old,
+              jobsList: old.jobsList.map(patchJob),
+            }
+          : old
+      );
+
+      return { previousEligible, previousAnalytics };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previousEligible !== undefined) {
+        queryClient.setQueryData(["eligibleJobs"], context.previousEligible);
+      }
+      if (context?.previousAnalytics) {
+        for (const [key, data] of context.previousAnalytics) {
+          queryClient.setQueryData(key, data);
+        }
+      }
+    },
+    onSuccess: (data) => {
+      const applyServerPatch = (job: Job): Job => {
+        if (job.id !== data.jobId) return job;
+        return {
+          ...job,
+          status: data.status,
+          appliedDate: data.appliedDate ?? null,
+          isAutoApply: data.status === "applied" ? job.isAutoApply : undefined,
+        };
+      };
+
+      queryClient.setQueryData<Job[] | null>(["eligibleJobs"], (old) =>
+        old ? old.map(applyServerPatch) : old
+      );
+
+      queryClient.setQueriesData<AnalyticsData>({ queryKey: ["analytics"] }, (old) =>
+        old
+          ? {
+              ...old,
+              jobsList: old.jobsList.map(applyServerPatch),
+            }
+          : old
+      );
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["analytics"] });
+    },
+  });
+
+  return {
+    updateStatus: mutation.mutate,
+    updateStatusAsync: mutation.mutateAsync,
+    updatingJobId: mutation.variables?.jobId,
+    targetStatus: mutation.variables?.status,
+    isUpdatingStatus: mutation.isPending,
+  };
+}
+
+export function useJobs() {
   const jobsQuery = useQuery<Job[] | null>({
     queryKey: ["eligibleJobs"],
     queryFn: fetchEligibleJobs,
     enabled: false,
   });
 
-  const toggleAppliedMutation = useMutation({
-    mutationFn: ({ jobId, targetState }: { jobId: string; targetState: boolean }) =>
-      toggleJobApplied(jobId, targetState),
-    onSuccess: (data) => {
-      queryClient.setQueryData<Job[] | null>(["eligibleJobs"], (old) => {
-        if (!old) return old;
-        return old.map((j) => (j.id === data.jobId ? { ...j, isApplied: data.isApplied } : j));
-      });
-    },
-  });
-
-  const toggleExpiredMutation = useMutation({
-    mutationFn: ({ jobId, targetState }: { jobId: string; targetState: boolean }) =>
-      toggleJobExpired(jobId, targetState),
-    onSuccess: (data) => {
-      queryClient.setQueryData<Job[] | null>(["eligibleJobs"], (old) => {
-        if (!old) return old;
-        return old.map((j) => (j.id === data.jobId ? { ...j, isExpired: data.isExpired } : j));
-      });
-    },
-  });
+  const statusMutation = useUpdateJobStatus();
 
   return {
     jobs: jobsQuery.data,
     isFetching: jobsQuery.isFetching,
     error: jobsQuery.error,
     refetchJobs: jobsQuery.refetch,
-    toggleApplied: toggleAppliedMutation.mutate,
-    toggleVariables: toggleAppliedMutation.variables,
-    isToggling: toggleAppliedMutation.isPending,
-    toggleExpired: toggleExpiredMutation.mutate,
-    toggleExpiredVariables: toggleExpiredMutation.variables,
-    isTogglingExpired: toggleExpiredMutation.isPending,
+    ...statusMutation,
   };
 }
 

@@ -1,5 +1,6 @@
 import { type Request, type Response } from "express";
-import { setJobAppliedStatus, getAllEligibleJobs } from "../cloud/db/index.ts";
+import { getAllEligibleJobs, updateJobStatus } from "../cloud/db/index.ts";
+import { isValidJobStatus } from "../utils/constants.ts";
 
 export async function getEligibleJobs(_req: Request, res: Response): Promise<void> {
   try {
@@ -16,36 +17,31 @@ export async function getEligibleJobs(_req: Request, res: Response): Promise<voi
   }
 }
 
-export async function toggleJobApplied(req: Request, res: Response): Promise<void> {
+export async function updateJobStatusHandler(req: Request, res: Response): Promise<void> {
   try {
-    const { jobId, isApplied } = req.body;
-    if (!jobId || typeof isApplied !== "boolean") {
-      res.status(400).json({ error: "Missing jobId or isApplied boolean" });
+    const jobId = String(req.params.jobId || req.body?.jobId || "").trim();
+    const { status } = req.body ?? {};
+
+    if (!jobId || !isValidJobStatus(status)) {
+      res.status(400).json({
+        error: "Invalid or missing jobId or status. Must be one of: review_pending, open_to_apply, applied, expired, not_eligible",
+      });
       return;
     }
 
-    await setJobAppliedStatus(jobId, isApplied);
-
-    res.json({ success: true, jobId, isApplied });
-  } catch (error) {
-    res.status(500).json({ error: "Failed to toggle job applied status" });
-  }
-}
-
-export async function toggleJobExpired(req: Request, res: Response): Promise<void> {
-  try {
-    const { jobId, isExpired } = req.body;
-    if (!jobId || typeof isExpired !== "boolean") {
-      res.status(400).json({ error: "Missing jobId or isExpired boolean" });
+    const updated = await updateJobStatus(jobId, status);
+    if (!updated) {
+      res.status(404).json({ error: "Job not found" });
       return;
     }
 
-    // Need to import setJobExpiredStatus at the top
-    const { setJobExpiredStatus } = await import("../cloud/db/index.ts");
-    await setJobExpiredStatus(jobId, isExpired);
-
-    res.json({ success: true, jobId, isExpired });
+    res.json({
+      success: true,
+      jobId: updated.id,
+      status: updated.status,
+      appliedDate: updated.appliedDate,
+    });
   } catch (error) {
-    res.status(500).json({ error: "Failed to toggle job expired status" });
+    res.status(500).json({ error: "Failed to update job status" });
   }
 }

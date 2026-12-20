@@ -15,11 +15,11 @@ export function AnalyticsCharts({ data }: AnalyticsChartsProps) {
 
   const pipelineData = [
     { name: 'Total Found', count: summary.totalJobs },
-    { name: 'Not Checked', count: summary.pendingAiJobs },
+    { name: 'Review Pending', count: summary.pendingAiJobs },
     { name: 'Not Eligible', count: summary.notEligibleJobs },
     { name: 'Eligible', count: summary.eligibleJobs + summary.appliedJobs }, // Total eligible includes applied
     { name: 'Applied', count: summary.appliedJobs },
-    { name: 'Expired', count: data.statusBreakdown.find(s => s.name === 'Expired')?.value || 0 }
+    { name: 'Expired', count: summary.expiredJobs ?? (data.statusBreakdown.find(s => s.name === 'Expired')?.value || 0) }
   ];
 
   const appBreakdownData = [

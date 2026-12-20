@@ -1,4 +1,9 @@
-import { type DataJob, isBlacklistedCompany } from "../../utils/constants.ts";
+import {
+  type DataJob,
+  type JobStatus,
+  isBlacklistedCompany,
+  isValidJobStatus,
+} from "../../utils/constants.ts";
 import { pool, connectDb } from "./pool.ts";
 import {
   checkJobDuplicate,
@@ -63,6 +68,14 @@ async function insertJobRow(
   cleanSourceJobId: string,
   cleanJobId: string | null
 ): Promise<string> {
+  const initialStatus: JobStatus = data.status && isValidJobStatus(data.status)
+    ? data.status
+    : data.isEligible === true
+      ? "open_to_apply"
+      : data.isEligible === false
+        ? "not_eligible"
+        : "review_pending";
+
   const query = `
     INSERT INTO jobs (
       source,
@@ -74,9 +87,10 @@ async function insertJobRow(
       added_date,
       portal_link, 
       role,
-      fit_resume
+      fit_resume,
+      status
     )
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::job_status)
     RETURNING id;
   `;
 
@@ -90,7 +104,8 @@ async function insertJobRow(
     new Date(),
     data.portal_link || null,
     data.role,
-    data.isEligible === true ? 'General' : (data.isEligible === false ? 'NONE' : null)
+    data.isEligible === true ? "General" : null,
+    initialStatus,
   ];
 
   const { rows } = await pool.query(query, values);
@@ -142,9 +157,10 @@ export async function saveEligibleAndAppliedJob(data: DataJob): Promise<string> 
   if (dup.exists && dup.existingRowId) {
     const updateQuery = `
       UPDATE jobs
-      SET applied_date = COALESCE(applied_date, $1),
+      SET status = 'applied'::job_status,
+          applied_date = COALESCE(applied_date, $1),
           is_auto_apply = true,
-          fit_resume = CASE WHEN fit_resume IS NULL OR fit_resume = 'NONE' THEN 'General' ELSE fit_resume END
+          fit_resume = COALESCE(NULLIF(fit_resume, 'NONE'), 'General')
       WHERE id = $2
       RETURNING id;
     `;
@@ -165,9 +181,10 @@ export async function saveEligibleAndAppliedJob(data: DataJob): Promise<string> 
       applied_date,
       portal_link,
       role,
-      is_auto_apply
+      is_auto_apply,
+      status
     )
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::job_status)
     RETURNING id;
   `;
 
@@ -183,7 +200,8 @@ export async function saveEligibleAndAppliedJob(data: DataJob): Promise<string> 
     new Date(),
     data.portal_link || null,
     data.role,
-    true
+    true,
+    'applied'
   ];
 
   const { rows } = await pool.query(query, values);
@@ -223,11 +241,12 @@ export interface DataJobFrontend {
   companyName: string | null;
   description: string | null;
   link: string | null;
-  isApplied: boolean;
+  status: JobStatus;
   addedDate: string | null;
-  isExpired: boolean;
+  appliedDate?: string | null;
   portal_link: string | null;
   role: string | null;
+  isAutoApply?: boolean;
   fitResume?: string | null;
   resumePath?: string | null;
   matchedRole?: string | null;
@@ -239,12 +258,9 @@ export interface DataJobFrontend {
 export async function getAllEligibleJobs(): Promise<DataJobFrontend[]> {
   await ensureSelectionProbabilityColumn();
   const query = `
-    SELECT id, source, company, description, apply_link, (applied_date IS NOT NULL) AS isapplied, added_date, is_expired, portal_link, role, fit_resume, resume_path, matched_role, resume_match_score, selection_probability, shortlisting_chances
+    SELECT id, source, company, description, apply_link, status, added_date, applied_date, portal_link, role, is_auto_apply, fit_resume, resume_path, matched_role, resume_match_score, selection_probability, shortlisting_chances
     FROM jobs
-    WHERE fit_resume IS NOT NULL 
-      AND fit_resume != 'NONE'
-      AND applied_date IS NULL
-      AND (is_expired IS NULL OR is_expired = false)
+    WHERE status = 'open_to_apply'
     ORDER BY
       CASE fit_resume
         WHEN 'AI' THEN 1
@@ -265,11 +281,12 @@ export async function getAllEligibleJobs(): Promise<DataJobFrontend[]> {
     companyName: r.company,
     description: r.description,
     link: r.apply_link,
-    isApplied: Boolean(r.isapplied),
+    status: r.status as JobStatus,
     addedDate: r.added_date ? new Date(r.added_date).toISOString() : null,
-    isExpired: Boolean(r.is_expired),
+    appliedDate: r.applied_date ? new Date(r.applied_date).toISOString() : null,
     portal_link: r.portal_link,
     role: r.role,
+    isAutoApply: r.is_auto_apply !== null ? Boolean(r.is_auto_apply) : undefined,
     fitResume: r.fit_resume,
     resumePath: r.resume_path || null,
     matchedRole: r.matched_role || null,
@@ -281,58 +298,46 @@ export async function getAllEligibleJobs(): Promise<DataJobFrontend[]> {
   }));
 }
 
-export async function setJobAppliedStatus(jobId: string, isApplied: boolean): Promise<boolean> {
-  if (!jobId) return false;
+export async function updateJobStatus(
+  jobId: string,
+  status: JobStatus
+): Promise<{ id: string; status: JobStatus; appliedDate: string | null } | null> {
+  if (!jobId || !isValidJobStatus(status)) return null;
 
-  let query = "";
-  let params: any[] = [];
+  const whereClause = isUuid(jobId)
+    ? "id = $1::uuid OR source_job_id = $1::text OR external_job_id = $1::text"
+    : "source_job_id = $1 OR external_job_id = $1";
 
-  const appliedValue = isApplied ? new Date() : null;
+  const query =
+    status === "applied"
+      ? `
+        UPDATE jobs
+        SET status = $2::job_status,
+            applied_date = COALESCE(applied_date, CURRENT_DATE)
+        WHERE ${whereClause}
+        RETURNING id, status, applied_date
+      `
+      : `
+        UPDATE jobs
+        SET status = $2::job_status,
+            applied_date = NULL,
+            is_auto_apply = NULL
+        WHERE ${whereClause}
+        RETURNING id, status, applied_date
+      `;
 
-  if (isUuid(jobId)) {
-    query = `
-      UPDATE jobs
-      SET applied_date = $2
-      WHERE id = $1::uuid OR source_job_id = $1::text OR external_job_id = $1::text
-    `;
-    params = [jobId, appliedValue];
-  } else {
-    query = `
-      UPDATE jobs
-      SET applied_date = $2
-      WHERE source_job_id = $1 OR external_job_id = $1
-    `;
-    params = [jobId, appliedValue];
-  }
+  const { rows } = await pool.query<{
+    id: string;
+    status: JobStatus;
+    applied_date: Date | null;
+  }>(query, [jobId, status]);
 
-  const { rowCount } = await pool.query(query, params);
-  return (rowCount ?? 0) > 0;
-}
-
-export async function setJobExpiredStatus(jobId: string, isExpired: boolean): Promise<boolean> {
-  if (!jobId) return false;
-
-  let query = "";
-  let params: any[] = [];
-
-  if (isUuid(jobId)) {
-    query = `
-      UPDATE jobs
-      SET is_expired = $2
-      WHERE id = $1::uuid OR source_job_id = $1::text OR external_job_id = $1::text
-    `;
-    params = [jobId, isExpired];
-  } else {
-    query = `
-      UPDATE jobs
-      SET is_expired = $2
-      WHERE source_job_id = $1 OR external_job_id = $1
-    `;
-    params = [jobId, isExpired];
-  }
-
-  const { rowCount } = await pool.query(query, params);
-  return (rowCount ?? 0) > 0;
+  if (rows.length === 0) return null;
+  return {
+    id: String(rows[0].id),
+    status: rows[0].status,
+    appliedDate: rows[0].applied_date ? new Date(rows[0].applied_date).toISOString() : null,
+  };
 }
 
 
@@ -353,6 +358,7 @@ export interface AnalyticsData {
     notEligibleJobs: number;
     eligibleJobs: number;
     appliedJobs: number;
+    expiredJobs: number;
     autoAppliedJobs: number;
     manualAppliedJobs: number;
   };
@@ -414,23 +420,29 @@ export async function getAnalyticsData(filters: AnalyticsFilter): Promise<Analyt
   }
 
   if (status) {
-    if (status === 'applied') {
-      filterQuery += ` AND applied_date IS NOT NULL`;
-    } else if (status === 'eligible') {
-      filterQuery += ` AND applied_date IS NULL AND fit_resume IS NOT NULL AND fit_resume != 'NONE' AND (is_expired IS NULL OR is_expired = false)`;
-    } else if (status === 'pending_ai') {
-      filterQuery += ` AND applied_date IS NULL AND fit_resume IS NULL AND (is_expired IS NULL OR is_expired = false)`;
-    } else if (status === 'not_eligible' || status === 'ineligible') {
-      filterQuery += ` AND fit_resume = 'NONE'`;
-    } else if (status === 'expired') {
-      filterQuery += ` AND is_expired = true`;
+    const normalized = status.trim().toLowerCase();
+    const mappedStatus: JobStatus | null =
+      normalized === "eligible"
+        ? "open_to_apply"
+        : normalized === "pending_ai"
+          ? "review_pending"
+          : normalized === "ineligible"
+            ? "not_eligible"
+            : isValidJobStatus(normalized)
+              ? normalized
+              : null;
+
+    if (mappedStatus) {
+      filterQuery += ` AND status = $${paramIndex}::job_status`;
+      queryParams.push(mappedStatus);
+      paramIndex++;
     }
   }
 
   const topCompaniesQuery = `
     SELECT company as name, COUNT(*) as count
     FROM jobs
-    ${filterQuery} AND company IS NOT NULL AND ((fit_resume IS NOT NULL AND fit_resume != 'NONE') OR applied_date IS NOT NULL)
+    ${filterQuery} AND company IS NOT NULL AND status IN ('open_to_apply', 'applied', 'expired')
     GROUP BY company
     ORDER BY count DESC
     LIMIT 10
@@ -439,13 +451,13 @@ export async function getAnalyticsData(filters: AnalyticsFilter): Promise<Analyt
   const summaryQuery = `
     SELECT 
       COUNT(*) as total_jobs,
-      COUNT(CASE WHEN applied_date IS NOT NULL THEN 1 END) as applied_jobs,
-      COUNT(CASE WHEN applied_date IS NOT NULL AND is_auto_apply = true THEN 1 END) as auto_applied_jobs,
-      COUNT(CASE WHEN applied_date IS NOT NULL AND (is_auto_apply IS NULL OR is_auto_apply = false) THEN 1 END) as manual_applied_jobs,
-      COUNT(CASE WHEN fit_resume IS NULL AND applied_date IS NULL THEN 1 END) as pending_ai_jobs,
-      COUNT(CASE WHEN fit_resume = 'NONE' THEN 1 END) as not_eligible_jobs,
-      COUNT(CASE WHEN is_expired = true THEN 1 END) as expired_jobs,
-      COUNT(CASE WHEN fit_resume IS NOT NULL AND fit_resume != 'NONE' AND applied_date IS NULL AND (is_expired IS NULL OR is_expired = false) THEN 1 END) as active_jobs
+      COUNT(CASE WHEN status = 'applied' THEN 1 END) as applied_jobs,
+      COUNT(CASE WHEN status = 'applied' AND is_auto_apply = true THEN 1 END) as auto_applied_jobs,
+      COUNT(CASE WHEN status = 'applied' AND (is_auto_apply IS NULL OR is_auto_apply = false) THEN 1 END) as manual_applied_jobs,
+      COUNT(CASE WHEN status = 'review_pending' THEN 1 END) as pending_ai_jobs,
+      COUNT(CASE WHEN status = 'not_eligible' THEN 1 END) as not_eligible_jobs,
+      COUNT(CASE WHEN status = 'expired' THEN 1 END) as expired_jobs,
+      COUNT(CASE WHEN status = 'open_to_apply' THEN 1 END) as active_jobs
     FROM jobs
     ${filterQuery}
   `;
@@ -454,7 +466,7 @@ export async function getAnalyticsData(filters: AnalyticsFilter): Promise<Analyt
     WITH date_series AS (
       SELECT DATE(added_date) as date, 
              1 as is_added, 
-             CASE WHEN (fit_resume IS NOT NULL AND fit_resume != 'NONE') OR (applied_date IS NOT NULL AND fit_resume IS NULL) THEN 1 ELSE 0 END as is_eligible,
+             CASE WHEN status IN ('open_to_apply', 'applied', 'expired') THEN 1 ELSE 0 END as is_eligible,
              0 as is_applied 
       FROM jobs ${filterQuery}
       UNION ALL
@@ -462,7 +474,7 @@ export async function getAnalyticsData(filters: AnalyticsFilter): Promise<Analyt
              0 as is_added, 
              0 as is_eligible,
              1 as is_applied 
-      FROM jobs ${filterQuery} AND applied_date IS NOT NULL
+      FROM jobs ${filterQuery} AND status = 'applied' AND applied_date IS NOT NULL
     )
     SELECT 
       date,
@@ -486,13 +498,13 @@ export async function getAnalyticsData(filters: AnalyticsFilter): Promise<Analyt
   const actionableJobsBySourceQuery = `
     SELECT 
       source as name, 
-      COUNT(CASE WHEN applied_date IS NULL AND (is_expired IS NULL OR is_expired = false) AND (fit_resume IS NOT NULL AND fit_resume != 'NONE') THEN 1 END) as to_apply,
-      COUNT(CASE WHEN applied_date IS NOT NULL AND is_auto_apply = true THEN 1 END) as auto_applied,
-      COUNT(CASE WHEN applied_date IS NOT NULL AND (is_auto_apply IS NULL OR is_auto_apply = false) THEN 1 END) as manual_applied
+      COUNT(CASE WHEN status = 'open_to_apply' THEN 1 END) as to_apply,
+      COUNT(CASE WHEN status = 'applied' AND is_auto_apply = true THEN 1 END) as auto_applied,
+      COUNT(CASE WHEN status = 'applied' AND (is_auto_apply IS NULL OR is_auto_apply = false) THEN 1 END) as manual_applied
     FROM jobs
-    ${filterQuery} AND source IS NOT NULL AND ((fit_resume IS NOT NULL AND fit_resume != 'NONE') OR applied_date IS NOT NULL)
+    ${filterQuery} AND source IS NOT NULL AND status IN ('open_to_apply', 'applied')
     GROUP BY source
-    ORDER BY (COUNT(CASE WHEN applied_date IS NULL AND (is_expired IS NULL OR is_expired = false) AND (fit_resume IS NOT NULL AND fit_resume != 'NONE') THEN 1 END) + COUNT(CASE WHEN applied_date IS NOT NULL THEN 1 END)) DESC
+    ORDER BY (COUNT(CASE WHEN status = 'open_to_apply' THEN 1 END) + COUNT(CASE WHEN status = 'applied' THEN 1 END)) DESC
   `;
 
   const totalJobsListQuery = `
@@ -507,8 +519,7 @@ export async function getAnalyticsData(filters: AnalyticsFilter): Promise<Analyt
   const jobsListQuery = `
     SELECT 
       id, source, company, description, apply_link, 
-      (applied_date IS NOT NULL) AS isapplied, 
-      added_date, is_expired, portal_link,
+      status, added_date, portal_link,
       applied_date, role, is_auto_apply, fit_resume, resume_path,
       matched_role, resume_match_score, selection_probability, shortlisting_chances
     FROM jobs
@@ -539,9 +550,9 @@ export async function getAnalyticsData(filters: AnalyticsFilter): Promise<Analyt
   }));
 
   const statusBreakdown = [
-    { name: 'Pending AI', value: Number(summary.pending_ai_jobs) },
+    { name: 'Review Pending', value: Number(summary.pending_ai_jobs) },
     { name: 'Not Eligible', value: Number(summary.not_eligible_jobs) },
-    { name: 'Open (To Apply)', value: Number(summary.active_jobs) },
+    { name: 'Open To Apply', value: Number(summary.active_jobs) },
     { name: 'Applied', value: Number(summary.applied_jobs) },
     { name: 'Expired', value: Number(summary.expired_jobs) }
   ].filter(item => item.value > 0);
@@ -552,11 +563,9 @@ export async function getAnalyticsData(filters: AnalyticsFilter): Promise<Analyt
     companyName: r.company,
     description: r.description,
     link: r.apply_link,
-    isApplied: Boolean(r.isapplied),
+    status: r.status as JobStatus,
     addedDate: r.added_date ? new Date(r.added_date).toISOString() : null,
-    isExpired: Boolean(r.is_expired),
     portal_link: r.portal_link,
-    isEligible: r.fit_resume !== null ? (r.fit_resume !== 'NONE') : undefined,
     appliedDate: r.applied_date ? new Date(r.applied_date).toISOString() : null,
     role: r.role,
     isAutoApply: r.is_auto_apply !== null ? Boolean(r.is_auto_apply) : undefined,
@@ -577,6 +586,7 @@ export async function getAnalyticsData(filters: AnalyticsFilter): Promise<Analyt
       notEligibleJobs: Number(summary.not_eligible_jobs),
       eligibleJobs: Number(summary.active_jobs),
       appliedJobs: Number(summary.applied_jobs),
+      expiredJobs: Number(summary.expired_jobs),
       autoAppliedJobs: Number(summary.auto_applied_jobs),
       manualAppliedJobs: Number(summary.manual_applied_jobs)
     },
@@ -633,7 +643,10 @@ export async function setJobsIneligibleStatus(jobIds: string[]): Promise<boolean
 
   const query = `
     UPDATE jobs
-    SET fit_resume = 'NONE'
+    SET status = 'not_eligible'::job_status,
+        applied_date = NULL,
+        is_auto_apply = NULL,
+        fit_resume = NULL
     WHERE id = ANY($1::uuid[])
   `;
 
@@ -648,11 +661,10 @@ export async function getJobsByIds(jobIds: string[]): Promise<any[]> {
   if (uuidIds.length === 0) return [];
 
   const query = `
-    SELECT id, role, company, source, apply_link AS link, portal_link
+    SELECT id, role, company, source, apply_link AS link, portal_link, status
     FROM jobs
     WHERE id = ANY($1::uuid[])
-      AND fit_resume IS NULL
-      AND applied_date IS NULL
+      AND status = 'review_pending'
   `;
 
   const { rows } = await pool.query(query, [uuidIds]);
@@ -664,7 +676,9 @@ export async function setJobAppliedFromPending(jobId: string): Promise<boolean> 
 
   const query = `
     UPDATE jobs
-    SET applied_date = CURRENT_DATE, fit_resume = 'General'
+    SET status = 'applied'::job_status,
+        applied_date = CURRENT_DATE,
+        fit_resume = COALESCE(NULLIF(fit_resume, 'NONE'), 'General')
     WHERE id = $1
   `;
 
@@ -677,7 +691,10 @@ export async function resetPendingJobStatus(jobId: string): Promise<boolean> {
 
   const query = `
     UPDATE jobs
-    SET applied_date = NULL, fit_resume = NULL, is_auto_apply = NULL
+    SET status = 'review_pending'::job_status,
+        applied_date = NULL,
+        fit_resume = NULL,
+        is_auto_apply = NULL
     WHERE id = $1
   `;
 

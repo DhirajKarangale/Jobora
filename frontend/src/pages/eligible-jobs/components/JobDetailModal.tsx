@@ -1,11 +1,11 @@
-import { useState, useEffect } from "react";
-import type { Job } from "@/types";
-import { parseJobDescription, getStructuredJobSections, useJobs } from "@/api/queries";
+import type { Job, JobStatus } from "@/types";
+import { parseJobDescription, getStructuredJobSections, useUpdateJobStatus } from "@/api/queries";
+import { getJobStatusMeta } from "@/components/jobStatusMeta";
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ApplyStatusButton } from "./ApplyStatusButton";
-import { ExpiredStatusButton } from "./ExpiredStatusButton";
+import { JobStatusBadge } from "@/components/JobStatusBadge";
+import { JobStatusDropdown } from "@/components/JobStatusDropdown";
 import { DownloadResumeButton } from "@/components/DownloadResumeButton";
 import {
   ExternalLink,
@@ -30,16 +30,7 @@ interface JobDetailModalProps {
 }
 
 export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps) {
-  const { toggleApplied, isToggling, toggleVariables, toggleExpired, toggleExpiredVariables, isTogglingExpired } = useJobs();
-  const [isAppliedState, setIsAppliedState] = useState(false);
-  const [isExpiredState, setIsExpiredState] = useState(false);
-
-  useEffect(() => {
-    if (job) {
-      setIsAppliedState(Boolean(job.isApplied));
-      setIsExpiredState(Boolean(job.isExpired));
-    }
-  }, [job]);
+  const { updateStatus, isUpdatingStatus, updatingJobId } = useUpdateJobStatus();
 
   if (!job) return null;
 
@@ -51,43 +42,16 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
   const resumeMatchScore = typeof job.resumeMatchScore === "number" ? job.resumeMatchScore : sections.resumeMatchScore;
   const selectionProbability = typeof job.selectionProbability === "number" ? job.selectionProbability : sections.selectionProbability;
   const shortlistingChances = job.shortlistingChances || sections.shortlistingChances;
+  const statusMeta = getJobStatusMeta(job.status);
+  const isUpdating = isUpdatingStatus && updatingJobId === job.id;
 
-  const isPending = isToggling && toggleVariables?.jobId === job.id;
-  const targetIsApply = toggleVariables?.targetState ?? true;
-
-  const handleToggle = () => {
-    if (job.id && !isPending) {
-      const targetState = !isAppliedState;
-      setIsAppliedState(targetState);
-      toggleApplied(
-        { jobId: job.id, targetState },
-        { onError: () => setIsAppliedState(!targetState) }
-      );
-    }
-  };
-
-  const isPendingExpired = isTogglingExpired && toggleExpiredVariables?.jobId === job.id;
-  const targetIsExpired = toggleExpiredVariables?.targetState ?? true;
-
-  const handleToggleExpired = () => {
-    if (job.id && !isPendingExpired) {
-      const targetState = !isExpiredState;
-      setIsExpiredState(targetState);
-      toggleExpired(
-        { jobId: job.id, targetState },
-        { onError: () => setIsExpiredState(!targetState) }
-      );
-    }
+  const handleStatusChange = (jobId: string, newStatus: JobStatus) => {
+    updateStatus({ jobId, status: newStatus });
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={`sm:max-w-[850px] max-h-[90vh] overflow-y-auto overflow-x-hidden flex flex-col gap-6 p-6 transition-all duration-300 bg-background ${isAppliedState
-        ? "border-2 border-emerald-500/50 shadow-[0_0_20px_-3px_rgba(16,185,129,0.15)]"
-        : isExpiredState
-          ? "border-2 border-red-500/50 shadow-[0_0_20px_-3px_rgba(239,68,68,0.15)]"
-          : "border border-border"
-        }`}>
+      <DialogContent className={`sm:max-w-[850px] max-h-[90vh] overflow-y-auto overflow-x-hidden flex flex-col gap-6 p-6 transition-all duration-300 bg-background ${statusMeta.modalClass}`}>
         <DialogHeader className="min-w-0">
           <DialogTitle className="text-xl sm:text-2xl font-bold text-foreground leading-snug pr-6">
             {jobTitle}
@@ -102,10 +66,11 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
                 {new Date(job.addedDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}
               </div>
             )}
+            <JobStatusBadge status={job.status} />
           </div>
-          {(job.fitResume || (sections.matchTier === "HIGH" && resumeMatchScore === null) || resumeMatchScore !== null || selectionProbability !== null || shortlistingChances || matchedRole) && (
+          {((job.fitResume && job.fitResume !== "NONE") || (sections.matchTier === "HIGH" && resumeMatchScore === null) || resumeMatchScore !== null || selectionProbability !== null || shortlistingChances || matchedRole) && (
             <div className="flex flex-wrap items-center gap-2 mt-2 min-w-0">
-              {job.fitResume && (
+              {job.fitResume && job.fitResume !== "NONE" && (
                 <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 font-semibold px-2 py-0.5 text-[10px] uppercase">
                   <FileText className="w-3 h-3 mr-1 inline" />
                   Best Fit: {job.fitResume} Resume
@@ -349,20 +314,12 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-1.5">
-            <ExpiredStatusButton
-              isExpired={isExpiredState}
-              isPending={isPendingExpired}
-              targetIsExpired={targetIsExpired}
-              onToggle={handleToggleExpired}
-              variant="button"
-            />
-
-            <ApplyStatusButton
-              isApplied={isAppliedState}
-              isPending={isPending}
-              targetIsApply={targetIsApply}
-              onToggle={handleToggle}
-              variant="button"
+            <JobStatusDropdown
+              jobId={job.id}
+              status={job.status}
+              onStatusChange={handleStatusChange}
+              isUpdating={isUpdating}
+              size="default"
             />
 
             <DownloadResumeButton
