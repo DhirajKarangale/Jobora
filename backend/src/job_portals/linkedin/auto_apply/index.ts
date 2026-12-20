@@ -67,18 +67,24 @@ export async function handleEasyApply(page: Page, jobId: string, targetResumeNam
   if (!(await isEasyApplyDialogAlreadyOpen())) {
     const easyApplyBtnHandle = await page.evaluateHandle(() => {
       const excluded = 'aside, .jobs-similar-jobs, .artdeco-dropdown, footer, #compactfooter-current-year, nav, a[href*="JOB_DETAILS_SIMILAR_JOBS_CARD"], a[href*="/jobs/search-results/"]';
+      const isVis = (el: Element): boolean => {
+        const h = el as HTMLElement;
+        const style = window.getComputedStyle(h);
+        if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+        return h.offsetParent !== null || h.offsetWidth > 0 || h.offsetHeight > 0 || h.getClientRects().length > 0;
+      };
       // Check if safety modal continue button is present first
-      const continueBtn = Array.from(document.querySelectorAll('a, button')).find(el => {
-        if (el.closest(excluded)) return false;
-        const text = (el.textContent || '').trim().toLowerCase();
+      const continueBtn = Array.from(document.querySelectorAll('a, button, [role="button"], [role="link"]')).find(el => {
+        if (el.closest(excluded) || !isVis(el)) return false;
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
         return text === 'continue applying' || text === 'continue apply' || text.includes('continue applying');
       });
-      if (continueBtn && (continueBtn as HTMLElement).offsetParent !== null) return continueBtn;
+      if (continueBtn) return continueBtn;
 
       const btns = Array.from(document.querySelectorAll(
         '.jobs-apply-button, [aria-label="LinkedIn Apply to this job"], [aria-label="Easy Apply to this job"], [aria-label*="Easy Apply" i], a[href*="/jobs/view/"][href*="/apply/"]'
       )).filter(el => !el.closest(excluded));
-      return btns.find(b => (b as HTMLElement).offsetParent !== null) || btns[0] || null;
+      return btns.find(b => isVis(b)) || btns[0] || null;
     });
 
     const easyApplyBtn = easyApplyBtnHandle.asElement() as import('puppeteer-core').ElementHandle<Element> | null;

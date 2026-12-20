@@ -88,10 +88,16 @@ function extractGatewayTargetUrl(url: string): string | null {
       parsed.searchParams.get("redirect_url") ||
       parsed.searchParams.get("dest");
     if (targetParam) {
-      const decoded = decodeURIComponent(targetParam);
-      if (/^https?:\/\//i.test(decoded)) {
-        return decoded;
+      const trimmed = targetParam.trim();
+      if (/^https?:\/\//i.test(trimmed)) {
+        return trimmed;
       }
+      try {
+        const decoded = decodeURIComponent(trimmed).trim();
+        if (/^https?:\/\//i.test(decoded)) {
+          return decoded;
+        }
+      } catch {}
     }
   } catch {}
   return null;

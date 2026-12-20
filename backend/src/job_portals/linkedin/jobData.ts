@@ -378,9 +378,12 @@ export async function checkLinkedInApplyStatus(page: Page): Promise<LinkedInAppl
     const isVis = (el: Element): boolean => {
       const h = el as HTMLElement;
       const style = window.getComputedStyle(h);
-      if (style.display === 'none' || style.visibility === 'hidden') return false;
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+      if (el.getAttribute('aria-hidden') === 'true') return false;
       return h.offsetParent !== null || h.offsetWidth > 0 || h.offsetHeight > 0 || h.getClientRects().length > 0;
     };
+    const isInModal = (el: Element): boolean =>
+      Boolean(el.closest('[role="dialog"], [data-test-modal], .artdeco-modal'));
     const isDisabled = (el: Element): boolean =>
       Boolean((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true');
     const textAll = (document.body?.innerText || '').toLowerCase();
@@ -394,7 +397,16 @@ export async function checkLinkedInApplyStatus(page: Page): Promise<LinkedInAppl
           urlObj.searchParams.get('target') ||
           urlObj.searchParams.get('redirect') ||
           urlObj.searchParams.get('redirect_url');
-        return encodedUrl ? decodeURIComponent(encodedUrl).trim() : rawHref.trim();
+        if (encodedUrl) {
+          const trimmed = encodedUrl.trim();
+          if (/^https?:\/\//i.test(trimmed)) return trimmed;
+          try {
+            return decodeURIComponent(trimmed).trim();
+          } catch {
+            return trimmed;
+          }
+        }
+        return rawHref.trim();
       } catch {
         return rawHref.trim();
       }
@@ -464,7 +476,7 @@ export async function checkLinkedInApplyStatus(page: Page): Promise<LinkedInAppl
     const externalLinks = Array.from(document.querySelectorAll<HTMLElement>(
       'a[aria-label="Apply on company website"], a[aria-label*="Apply on company" i], a[aria-label*="Apply on site" i], button[aria-label="Apply on company website"], button[aria-label*="Apply on company" i], button[aria-label*="Apply on site" i], a.jobs-apply-button[target="_blank"], a[href*="/safety/go/"]'
     )).filter(el => {
-      if (el.closest(excludeSelectors) || !isVis(el) || isDisabled(el)) return false;
+      if (el.closest(excludeSelectors) || isInModal(el) || !isVis(el) || isDisabled(el)) return false;
       const href = el.getAttribute('href') || '';
       if (href.includes('/safety/go/')) {
         return isApplyCta(el);
@@ -488,7 +500,7 @@ export async function checkLinkedInApplyStatus(page: Page): Promise<LinkedInAppl
     let isEasyApply = false;
     const easyApplyCandidates = Array.from(document.querySelectorAll<HTMLElement>(
       '[aria-label="Easy Apply to this job"], [aria-label="LinkedIn Apply to this job"], [aria-label*="Easy Apply" i], button.jobs-apply-button, a[href*="/jobs/view/"][href*="/apply/"]'
-    )).filter(el => !el.closest(excludeSelectors) && isVis(el) && !isDisabled(el));
+    )).filter(el => !el.closest(excludeSelectors) && !isInModal(el) && isVis(el) && !isDisabled(el));
 
     for (const btn of easyApplyCandidates) {
       const text = normalize(btn.textContent || '');
@@ -530,8 +542,8 @@ export async function checkLinkedInApplyStatus(page: Page): Promise<LinkedInAppl
 
     let hasGeneralApply = false;
     for (const container of topCardContainers) {
-      const btns = Array.from(container.querySelectorAll<HTMLElement>('button, a, [role="button"]'))
-        .filter(el => !el.closest(excludeSelectors) && isVis(el) && !isDisabled(el));
+      const btns = Array.from(container.querySelectorAll<HTMLElement>('button, a, [role="button"], [role="link"]'))
+        .filter(el => !el.closest(excludeSelectors) && !isInModal(el) && isVis(el) && !isDisabled(el));
 
       for (const b of btns) {
         const t = normalize(b.textContent || '');
@@ -630,10 +642,16 @@ function decodeRedirectUrl(rawHref: string | null | undefined, baseOrigin: strin
       urlObj.searchParams.get("redirect_url") ||
       urlObj.searchParams.get("dest");
     if (encodedUrl) {
-      const decoded = decodeURIComponent(encodedUrl).trim();
-      if (/^https?:\/\//i.test(decoded)) {
-        return decoded;
+      const trimmedParam = encodedUrl.trim();
+      if (/^https?:\/\//i.test(trimmedParam)) {
+        return trimmedParam;
       }
+      try {
+        const decoded = decodeURIComponent(trimmedParam).trim();
+        if (/^https?:\/\//i.test(decoded)) {
+          return decoded;
+        }
+      } catch {}
     }
     return urlObj.toString();
   } catch {
@@ -733,9 +751,12 @@ async function findExternalApplyButton(page: Page): Promise<ElementHandle<Elemen
     const isVis = (el: Element): boolean => {
       const h = el as HTMLElement;
       const style = window.getComputedStyle(h);
-      if (style.display === 'none' || style.visibility === 'hidden') return false;
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+      if (el.getAttribute('aria-hidden') === 'true') return false;
       return h.offsetParent !== null || h.offsetWidth > 0 || h.offsetHeight > 0 || h.getClientRects().length > 0;
     };
+    const isInModal = (el: Element): boolean =>
+      Boolean(el.closest('[role="dialog"], [data-test-modal], .artdeco-modal'));
     const isDisabled = (el: Element): boolean =>
       Boolean((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true');
 
@@ -793,8 +814,8 @@ async function findExternalApplyButton(page: Page): Promise<ElementHandle<Elemen
       );
     };
 
-    const allCandidates = Array.from(document.querySelectorAll<HTMLElement>('a, button, [role="button"]'))
-      .filter(el => !el.closest(excluded) && isVis(el) && !isDisabled(el) && !isEasyApplyEl(el));
+    const allCandidates = Array.from(document.querySelectorAll<HTMLElement>('a, button, [role="button"], [role="link"]'))
+      .filter(el => !el.closest(excluded) && !isInModal(el) && isVis(el) && !isDisabled(el) && !isEasyApplyEl(el));
 
     // Pass 1: Explicit external / "Apply on site" / "Apply on company website" / safety redirect buttons
     for (const el of allCandidates) {
@@ -828,13 +849,14 @@ async function findExternalApplyButton(page: Page): Promise<ElementHandle<Elemen
     )).filter(el => !el.closest(excluded));
 
     for (const container of containers) {
-      const btns = Array.from(container.querySelectorAll<HTMLElement>('button, a, [role="button"]'))
-        .filter(el => !el.closest(excluded) && isVis(el) && !isDisabled(el) && !isEasyApplyEl(el));
+      const btns = Array.from(container.querySelectorAll<HTMLElement>('button, a, [role="button"], [role="link"]'))
+        .filter(el => !el.closest(excluded) && !isInModal(el) && isVis(el) && !isDisabled(el) && !isEasyApplyEl(el));
       for (const b of btns) {
         const text = normalize(b.textContent || '');
         const aria = normalize(b.getAttribute('aria-label') || '');
         if (
           b.classList.contains('jobs-apply-button') ||
+          b.hasAttribute('data-live-test-job-apply-button') ||
           text === 'apply' ||
           text === 'apply now' ||
           aria.includes('apply to this job') ||
@@ -857,6 +879,102 @@ type ClickResolveResult =
   | { kind: "linkedin_page"; page: Page; url: string }
   | { kind: "easy_apply_modal"; page: Page }
   | { kind: "no_result" };
+
+type SafetyContinueOutcome =
+  | { kind: "linkedin_page"; page: Page; url: string; openedNewTab: boolean }
+  | { kind: "external_link"; url: string; openedNewTab: boolean }
+  | { kind: "handled_no_tab"; openedNewTab: boolean };
+
+async function extractGatewayDomTarget(page: Page): Promise<string | null> {
+  try {
+    return await page.evaluate(() => {
+      const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href]'));
+      for (const a of links) {
+        if (a.closest('header, nav, footer, #global-nav')) continue;
+        const href = (a.href || a.getAttribute('href') || '').trim();
+        if (!/^https?:\/\//i.test(href)) continue;
+        try {
+          const host = new URL(href).hostname.toLowerCase();
+          if (host !== 'linkedin.com' && !host.endsWith('.linkedin.com') && host !== 'lnkd.in' && !host.endsWith('.lnkd.in')) {
+            return href;
+          }
+        } catch {}
+      }
+      return null;
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function resolveExternalGatewayPageUrl(page: Page, waitMs: number = 0): Promise<string | null> {
+  let currentUrl = (() => {
+    try { return page.url(); } catch { return ""; }
+  })();
+  if (!currentUrl || currentUrl === "about:blank") return null;
+
+  const deadline = Date.now() + waitMs;
+  while (isLinkedInGatewayUrl(currentUrl)) {
+    const decoded = decodeRedirectUrl(currentUrl);
+    if (decoded && !isLinkedInGatewayUrl(decoded)) {
+      currentUrl = decoded;
+      break;
+    }
+    const domTarget = await extractGatewayDomTarget(page);
+    if (domTarget && !isLinkedInGatewayUrl(domTarget)) {
+      currentUrl = domTarget;
+      break;
+    }
+    if (Date.now() >= deadline) break;
+    await delay(250);
+    currentUrl = (() => {
+      try { return page.url(); } catch { return currentUrl; }
+    })();
+  }
+
+  const resolved = decodeRedirectUrl(currentUrl) || currentUrl;
+  return resolved && resolved !== "about:blank" && !isLinkedInUrl(resolved) ? resolved : null;
+}
+
+async function resolveSafetyContinueOutcome(
+  activePage: Page,
+  keptPagesToCleanup: Set<Page>
+): Promise<SafetyContinueOutcome | null> {
+  if (!(await isSafetyReminderModal(activePage))) return null;
+
+  const safetyRes = await clickSafetyReminderContinue(activePage, isLinkedInUrl);
+  if (!safetyRes.handled) return null;
+
+  if (safetyRes.popupRes) {
+    if (safetyRes.popupRes.keptPages.length > 0) {
+      const nextPage = await claimKeptPopupPage(safetyRes.popupRes.keptPages, keptPagesToCleanup);
+      return {
+        kind: "linkedin_page",
+        page: nextPage,
+        url: safetyRes.popupRes.finalUrl || nextPage.url(),
+        openedNewTab: safetyRes.popupRes.openedNewTab,
+      };
+    }
+
+    const externalPopupUrl =
+      (safetyRes.popupRes.finalUrl && !isLinkedInUrl(safetyRes.popupRes.finalUrl) ? safetyRes.popupRes.finalUrl : null) ||
+      safetyRes.popupRes.urls.find(u => u && u !== "about:blank" && !isLinkedInUrl(u)) ||
+      null;
+
+    if (externalPopupUrl) {
+      return {
+        kind: "external_link",
+        url: externalPopupUrl,
+        openedNewTab: safetyRes.popupRes.openedNewTab,
+      };
+    }
+  }
+
+  return {
+    kind: "handled_no_tab",
+    openedNewTab: Boolean(safetyRes.popupRes?.openedNewTab),
+  };
+}
 
 async function closeHopPage(
   browser: ResilientBrowser,
@@ -928,22 +1046,32 @@ async function clickApplyButtonAndResolveNext(
     return { kind: "external_link", url: popupRes.finalUrl };
   }
 
-  // Handle "Job search safety reminder" modal if clicking Apply triggered it on activePage
-  if (await isSafetyReminderModal(activePage)) {
-    const safetyRes = await clickSafetyReminderContinue(activePage, isLinkedInUrl);
-    if (safetyRes.handled && safetyRes.popupRes) {
-      if (safetyRes.popupRes.keptPages.length > 0) {
-        const nextPage = await claimKeptPopupPage(safetyRes.popupRes.keptPages, keptPagesToCleanup);
-        return {
-          kind: "linkedin_page",
-          page: nextPage,
-          url: safetyRes.popupRes.finalUrl || nextPage.url(),
-        };
-      }
-      if (safetyRes.popupRes.finalUrl && !isLinkedInUrl(safetyRes.popupRes.finalUrl)) {
-        return { kind: "external_link", url: safetyRes.popupRes.finalUrl };
-      }
+  const hasPostClickState = async (): Promise<boolean> => {
+    if (activePage.isClosed()) return true;
+    const nowUrl = (() => {
+      try { return activePage.url(); } catch { return beforeUrl; }
+    })();
+    if (normalizeUrlForLoop(nowUrl) !== normalizeUrlForLoop(beforeUrl)) return true;
+    if (await isSafetyReminderModal(activePage)) return true;
+    if (await isEasyApplyModalOpen(activePage)) return true;
+    return false;
+  };
+
+  if (!popupRes.openedNewTab) {
+    const reactDeadline = Date.now() + 2000;
+    while (Date.now() < reactDeadline) {
+      if (await hasPostClickState()) break;
+      await delay(250);
     }
+  }
+
+  // Handle "Job search safety reminder" modal if clicking Apply triggered it on activePage
+  let safetyOutcome = await resolveSafetyContinueOutcome(activePage, keptPagesToCleanup);
+  if (safetyOutcome?.kind === "linkedin_page") {
+    return { kind: "linkedin_page", page: safetyOutcome.page, url: safetyOutcome.url };
+  }
+  if (safetyOutcome?.kind === "external_link") {
+    return { kind: "external_link", url: safetyOutcome.url };
   }
 
   if (await isEasyApplyModalOpen(activePage)) {
@@ -955,19 +1083,26 @@ async function clickApplyButtonAndResolveNext(
   if (normalizeUrlForLoop(currentUrl) === normalizeUrlForLoop(beforeUrl)) {
     await delay(1000);
     currentUrl = activePage.url();
-  }
-  if (normalizeUrlForLoop(currentUrl) !== normalizeUrlForLoop(beforeUrl)) {
-    const deadline = Date.now() + 3500;
-    while (isLinkedInGatewayUrl(currentUrl) && Date.now() < deadline) {
-      const decoded = decodeRedirectUrl(currentUrl);
-      if (decoded && !isLinkedInGatewayUrl(decoded)) {
-        currentUrl = decoded;
-        break;
+    if (!safetyOutcome && normalizeUrlForLoop(currentUrl) === normalizeUrlForLoop(beforeUrl)) {
+      safetyOutcome = await resolveSafetyContinueOutcome(activePage, keptPagesToCleanup);
+      if (safetyOutcome?.kind === "linkedin_page") {
+        return { kind: "linkedin_page", page: safetyOutcome.page, url: safetyOutcome.url };
       }
-      await delay(250);
+      if (safetyOutcome?.kind === "external_link") {
+        return { kind: "external_link", url: safetyOutcome.url };
+      }
+      if (await isEasyApplyModalOpen(activePage)) {
+        return { kind: "easy_apply_modal", page: activePage };
+      }
       currentUrl = activePage.url();
     }
-    const resolvedCurrent = decodeRedirectUrl(currentUrl) || currentUrl;
+  }
+  if (normalizeUrlForLoop(currentUrl) !== normalizeUrlForLoop(beforeUrl)) {
+    const externalResolved = await resolveExternalGatewayPageUrl(activePage, 3500);
+    if (externalResolved) {
+      return { kind: "external_link", url: externalResolved };
+    }
+    const resolvedCurrent = decodeRedirectUrl(activePage.url()) || activePage.url();
     if (!isLinkedInUrl(resolvedCurrent)) {
       return { kind: "external_link", url: resolvedCurrent };
     }
@@ -975,7 +1110,7 @@ async function clickApplyButtonAndResolveNext(
   }
 
   // Fallback if a popup opened and closed/timed out at about:blank, or anchor click didn't trigger navigation
-  if (fallbackHref && normalizeUrlForLoop(fallbackHref) !== normalizeUrlForLoop(beforeUrl)) {
+  if (!safetyOutcome?.openedNewTab && fallbackHref && normalizeUrlForLoop(fallbackHref) !== normalizeUrlForLoop(beforeUrl)) {
     if (!isLinkedInUrl(fallbackHref)) {
       return { kind: "external_link", url: fallbackHref };
     }
@@ -1034,24 +1169,39 @@ export async function resolveLinkedInApplyFlow(
   for (let hop = 0; hop < MAX_LINKEDIN_REDIRECT_HOPS; hop++) {
     // Verify redirected LinkedIn pages (or startPage when opened from another portal) have Easy Apply or Apply on site
     if (hop > 0 || checkStartPage) {
+      const preHopExternal = await resolveExternalGatewayPageUrl(activePage, 0);
+      if (preHopExternal) {
+        await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
+        return { outcome: "external", externalLink: preHopExternal };
+      }
+
       await waitForLinkedInJobControls(activePage);
       await delay(WAIT_TIME);
 
-      if (await isSafetyReminderModal(activePage)) {
-        const safetyRes = await clickSafetyReminderContinue(activePage, isLinkedInUrl);
-        if (safetyRes.handled && safetyRes.popupRes) {
-          if (safetyRes.popupRes.keptPages.length > 0) {
-            const nextPage = await claimKeptPopupPage(safetyRes.popupRes.keptPages, keptPagesToCleanup);
-            if (activePage !== nextPage) {
-              await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
-            }
-            activePage = nextPage;
-            await waitForLinkedInJobControls(activePage);
-            await delay(WAIT_TIME);
-          } else if (safetyRes.popupRes.finalUrl && !isLinkedInUrl(safetyRes.popupRes.finalUrl)) {
-            await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
-            return { outcome: "external", externalLink: safetyRes.popupRes.finalUrl };
-          }
+      const postWaitExternal = await resolveExternalGatewayPageUrl(activePage, 1000);
+      if (postWaitExternal) {
+        await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
+        return { outcome: "external", externalLink: postWaitExternal };
+      }
+
+      const hopSafety = await resolveSafetyContinueOutcome(activePage, keptPagesToCleanup);
+      if (hopSafety?.kind === "external_link") {
+        await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
+        return { outcome: "external", externalLink: hopSafety.url };
+      }
+      if (hopSafety?.kind === "linkedin_page") {
+        if (activePage !== hopSafety.page) {
+          await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
+        }
+        activePage = hopSafety.page;
+        await waitForLinkedInJobControls(activePage);
+        await delay(WAIT_TIME);
+      }
+      if (hopSafety) {
+        const postSafetyExternal = await resolveExternalGatewayPageUrl(activePage, 1500);
+        if (postSafetyExternal) {
+          await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
+          return { outcome: "external", externalLink: postSafetyExternal };
         }
       }
 
@@ -1094,6 +1244,37 @@ export async function resolveLinkedInApplyFlow(
           targetUrl,
           targetJobId: extractPortalJobIdFromUrl(targetUrl) || initialJobId,
         };
+      }
+    } else {
+      // If safety reminder popup is already open on initial page, handle it first before searching underlying apply CTA
+      const preClickSafety = await resolveSafetyContinueOutcome(activePage, keptPagesToCleanup);
+      if (preClickSafety?.kind === "external_link") {
+        await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
+        return { outcome: "external", externalLink: preClickSafety.url };
+      }
+      if (preClickSafety?.kind === "linkedin_page") {
+        if (activePage !== preClickSafety.page) {
+          await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
+        }
+        activePage = preClickSafety.page;
+        visitedUrls.add(normalizeUrlForLoop(preClickSafety.url));
+        continue;
+      }
+      if (preClickSafety?.kind === "handled_no_tab") {
+        const postSafetyExternal = await resolveExternalGatewayPageUrl(activePage, 1500);
+        if (postSafetyExternal) {
+          await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
+          return { outcome: "external", externalLink: postSafetyExternal };
+        }
+        if (await isEasyApplyModalOpen(activePage)) {
+          const targetUrl = activePage.url();
+          return {
+            outcome: "easy_apply",
+            targetPage: activePage,
+            targetUrl,
+            targetJobId: extractPortalJobIdFromUrl(targetUrl) || initialJobId,
+          };
+        }
       }
     }
 
