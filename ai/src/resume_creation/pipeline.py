@@ -7,7 +7,6 @@ from resume_creation.manager import persist_resume_metadata, save_generated_resu
 from resume_creation.matching import select_and_match_resume
 from resume_creation.models import MAX_OPTIMIZATION_ATTEMPTS, TARGET_MATCH_SCORE, ResumeCandidate, ResumeCreationResult, ResumeMatchEvaluation
 from resume_creation.old_resume_checker import find_matching_existing_resume
-from resume_creation.optimizer import detect_unverified_claims
 from resume_creation.reevaluation import build_baseline_candidate, optimize_and_reevaluate
 from utils.generic_llm import AllTokensExhaustedException
 
@@ -18,15 +17,7 @@ def _evaluation_result_kwargs(
     ev: ResumeMatchEvaluation,
     *,
     baseline_eval: Optional[ResumeMatchEvaluation] = None,
-    plain_text: str = "",
-    reference_latex: str = "",
 ) -> Dict[str, Any]:
-    unverified = list(ev.unverified_claims or [])
-    if plain_text and not unverified:
-        try:
-            unverified = detect_unverified_claims(plain_text, reference_latex=reference_latex)
-        except Exception:
-            unverified = []
     # Always report diagnostics from the ACTUAL final returned resume's evaluation (`ev`)
     # so score, selection probability, gaps, and improvement suggestions stay strictly consistent.
     gap_analysis = dict(ev.gap_analysis or {})
@@ -58,7 +49,6 @@ def _evaluation_result_kwargs(
         "gap_analysis": gap_analysis,
         "rejection_reasons": rejection_reasons,
         "resume_improvements": resume_improvements,
-        "unverified_claims": unverified,
     }
 
 
@@ -79,8 +69,6 @@ def _finalize_candidate_result(
     diag_kwargs = _evaluation_result_kwargs(
         candidate.evaluation,
         baseline_eval=baseline_evaluation,
-        plain_text=candidate.plain_text,
-        reference_latex=candidate.latex_source,
     )
     if not candidate.is_valid_one_page_pdf:
         err_msg = (

@@ -71,10 +71,6 @@ def save_generated_resume(
     return target_path
 
 
-def resume_file_exists(resume_path: Optional[str]) -> bool:
-    return bool(resume_path and os.path.isfile(resume_path))
-
-
 def ensure_resume_path_column(conn) -> None:
     """Idempotently ensure resume & matching diagnostic columns exist on `jobs`."""
     try:
@@ -108,7 +104,3 @@ def persist_resume_metadata(
     if selection_probability is not None:
         fields["selection_probability"] = selection_probability
     return update_job(conn, job_id, fields)
-
-
-def persist_resume_path(conn, job_id: str, resume_path: Optional[str]):
-    return update_job(conn, job_id, {"resume_path": resume_path})

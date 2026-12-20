@@ -43,13 +43,6 @@ def init_db():
     return psycopg2.connect(**connect_kwargs)
 
 
-def get_all_jobs(conn):
-    with conn.cursor(cursor_factory=RealDictCursor) as cur:
-        cur.execute("SELECT * FROM jobs ORDER BY added_date DESC;")
-        rows = cur.fetchall()
-        return [dict(row) for row in rows] if rows else []
-
-
 def get_job(conn, job_id):
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute("SELECT * FROM jobs WHERE id = %s;", (job_id,))
@@ -73,16 +66,6 @@ def update_job(conn, job_id, update_fields):
             updated_job = cur.fetchone()
         conn.commit()
         return dict(updated_job) if updated_job else None
-    except Exception:
-        conn.rollback()
-        raise
-
-
-def delete_job(conn, job_id):
-    try:
-        with conn.cursor() as cur:
-            cur.execute("DELETE FROM jobs WHERE id = %s;", (job_id,))
-        conn.commit()
     except Exception:
         conn.rollback()
         raise

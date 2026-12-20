@@ -3,7 +3,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from graphs.constants import ELIGIBILITY_MODELS, _contains_token
+from graphs.constants import ELIGIBILITY_MODELS
 from resume_creation.models import ResumeMatchEvaluation
 from resume_creation.projects_catalog import (
     build_project_catalog_prompt_payload,
@@ -128,85 +128,6 @@ def validate_latex_structure(latex_source: str, reference_latex: str = "") -> Tu
         if "EDUCATION" in reference_latex.upper() and "EDUCATION" not in latex_source.upper():
             issues.append("EDUCATION section was dropped during optimization.")
     return len(issues) == 0, issues
-
-
-def find_hallucinated_terms(text: str, forbidden_terms: Optional[Set[str]] = None) -> List[str]:
-    """Check text against an optional caller-provided term set (no hardcoded blocklist)."""
-    if not text or not forbidden_terms:
-        return []
-    plain = re.sub(r"\*\*", "", text).lower()
-    hits: List[str] = []
-    for term in sorted(forbidden_terms):
-        if term and _contains_token(plain, term):
-            hits.append(term)
-    return hits
-
-
-def _get_unverified_suspicious_pool(reference_latex: str = "") -> Set[str]:
-    """Return known concrete tech tokens NOT present in verified candidate truth or reference template."""
-    from resume_creation.matching import _ALL_KNOWN_TECH_TOKENS, _STRICT_SYNONYMS
-
-    parsed = parse_candidate_profile()
-    allowed_lower = {
-        str(s).strip().lower()
-        for s in (parsed.get("allowed_skills") or [])
-        if str(s).strip()
-    }
-    catalog_chunks: List[str] = []
-    for proj in get_project_catalog().values():
-        catalog_chunks.append(f"{proj.title} {proj.default_tech_stack} {proj.summary} {' '.join(proj.highlights)}")
-
-    truth_text = (
-        f"{parsed.get('profile_text', '')}\n"
-        f"{parsed.get('compact_profile', '')}\n"
-        f"{parsed.get('evidence_summary', '')}\n"
-        f"{chr(10).join(catalog_chunks)}\n"
-        f"{reference_latex or ''}"
-    ).lower()
-
-    expanded_allowed = set(allowed_lower)
-    for canon, syns in _STRICT_SYNONYMS.items():
-        group = {canon, *syns}
-        if (group & allowed_lower) or any(_contains_token(truth_text, t) for t in group):
-            expanded_allowed.update(group)
-
-    return {
-        tok
-        for tok in _ALL_KNOWN_TECH_TOKENS
-        if len(tok) >= 2 and tok not in expanded_allowed and not _contains_token(truth_text, tok)
-    }
-
-
-def detect_unverified_claims(plain_resume_text: str, reference_latex: str = "") -> List[str]:
-    """Flag concrete tech tokens in generated resume text that are NOT in verified candidate data."""
-    if not plain_resume_text or not plain_resume_text.strip():
-        return []
-    return find_hallucinated_terms(plain_resume_text, _get_unverified_suspicious_pool(reference_latex))
-
-
-def _filter_unverified_list_items(
-    comma_text: str,
-    suspicious_pool: Set[str],
-    slot_label: str,
-) -> str:
-    """Drop individual unverified tech items from a comma-separated SKILLS or tech_stack line."""
-    if not comma_text or not suspicious_pool:
-        return comma_text
-    kept: List[str] = []
-    dropped: List[str] = []
-    for part in [p.strip() for p in comma_text.split(",") if p.strip()]:
-        hits = find_hallucinated_terms(part, suspicious_pool)
-        if hits:
-            dropped.append(f"{part} ({', '.join(hits)})")
-        else:
-            kept.append(part)
-    if dropped:
-        logger.warning(
-            "[FactualGuard] Removed unverified skill item(s) from %s: %s",
-            slot_label,
-            "; ".join(dropped),
-        )
-    return ", ".join(kept)
 
 
 _DICT_LEAK_RE = re.compile(
@@ -359,24 +280,15 @@ def _coerce_slots_strictly(
     raw_slots: Dict[str, Any],
     shrink_mode: bool = False,
     allow_length_overflow: bool = False,
-    enforce_factual: bool = False,
 ) -> ResumeContentSlots:
     """
     Map LLM JSON strictly into the template's editable sections obeying Resume_Creation_Rules.md.
-    By default (`enforce_factual=False`), allows incorporating strategic JD-aligned skills/terms;
-    pass `enforce_factual=True` to restrict edits strictly to baseline profile tokens.
     """
     catalog = get_project_catalog()
-    suspicious_pool: Set[str] = _get_unverified_suspicious_pool(template.raw_latex) if enforce_factual else set()
 
     # 1. ROLE / Headline
     raw_headline = _extract_clean_slot_text(raw_slots.get("headline"))
     clean_hl = re.sub(r"\*\*", "", raw_headline).strip()
-    if suspicious_pool and clean_hl:
-        hl_hits = find_hallucinated_terms(clean_hl, suspicious_pool)
-        if hl_hits:
-            logger.warning("[FactualGuard] Reverted headline containing unverified claim(s): %s", hl_hits)
-            clean_hl = ""
     if not clean_hl:
         headline = template.headline
     elif len(clean_hl) > 70:
@@ -402,8 +314,6 @@ def _coerce_slots_strictly(
             chosen_label = orig.label
 
         val_clean = _extract_clean_slot_text(cand.get("value")).rstrip(".")
-        if suspicious_pool and val_clean:
-            val_clean = _filter_unverified_list_items(val_clean, suspicious_pool, f"SKILLS row {idx + 1}")
         label_prefix_len = len(chosen_label) + (1 if chosen_label and not chosen_label.endswith(":") else 0) + 1
         rule_max_val = max(60, max_total_skill_len - label_prefix_len)
         max_len = (
@@ -435,9 +345,6 @@ def _coerce_slots_strictly(
             if shrink_mode
             else _normalize_infy_role(cand_exp.get("role"), orig_exp.role_title)
         )
-        if suspicious_pool and find_hallucinated_terms(chosen_role, suspicious_pool):
-            logger.warning("[FactualGuard] Reverted experience role title with unverified term(s).")
-            chosen_role = orig_exp.role_title
         exp_roles_out.append(chosen_role)
 
         default_exp_summary = _format_summary_with_prefix(orig_exp.summary, 145)
@@ -447,9 +354,6 @@ def _coerce_slots_strictly(
             orig_exp.company_hint,
             shrink_mode=shrink_mode,
         )
-        if suspicious_pool and find_hallucinated_terms(sum_clean, suspicious_pool):
-            logger.warning("[FactualGuard] Reverted %s summary containing unverified term(s).", orig_exp.company_hint)
-            sum_clean = default_exp_summary
         exp_summaries_out.append(sum_clean)
 
         cand_bullets = cand_exp.get("bullets") if isinstance(cand_exp.get("bullets"), list) else []
@@ -466,15 +370,6 @@ def _coerce_slots_strictly(
             if not cand_b:
                 bullets_out.append(_ensure_trailing_period(orig_b))
                 continue
-            if suspicious_pool:
-                b_hits = find_hallucinated_terms(cand_b, suspicious_pool)
-                if b_hits:
-                    logger.warning(
-                        "[FactualGuard] Reverted %s bullet %d containing unverified claim(s): %s",
-                        orig_exp.company_hint, b_idx + 1, b_hits,
-                    )
-                    bullets_out.append(_ensure_trailing_period(orig_b))
-                    continue
             cand_b = _ensure_trailing_period(cand_b)
             plain_len = len(re.sub(r"\*\*", "", cand_b))
             max_b_len = min(target_len, 120) if shrink_mode else 120
@@ -513,10 +408,6 @@ def _coerce_slots_strictly(
                 if a_idx < len(base_plain_achs)
                 else ""
             )
-            if txt:
-                if suspicious_pool and find_hallucinated_terms(txt, suspicious_pool):
-                    logger.warning("[FactualGuard] Reverted achievement bullet %d containing unverified claim(s).", a_idx + 1)
-                    txt = ""
             if txt:
                 txt = _ensure_trailing_period(txt)
                 plain_len = len(re.sub(r"\*\*", "", txt))
@@ -674,8 +565,6 @@ def _coerce_slots_strictly(
         tech_max_len = min(90, max(20, 105 - header_fixed_len))
         if use_cand_content:
             tech_clean = _extract_clean_slot_text(cand_proj.get("tech_stack")).rstrip(".")
-            if suspicious_pool and tech_clean:
-                tech_clean = _filter_unverified_list_items(tech_clean, suspicious_pool, f"{selected_title} tech_stack")
             if not tech_clean:
                 tech_clean = _shorten_tech_stack(default_tech, tech_max_len)
             elif len(tech_clean) > tech_max_len:
@@ -695,9 +584,6 @@ def _coerce_slots_strictly(
                 f"{selected_title} project",
                 shrink_mode=shrink_mode,
             )
-            if suspicious_pool and find_hallucinated_terms(psum_clean, suspicious_pool):
-                logger.warning("[FactualGuard] Reverted %s summary containing unverified term(s).", selected_title)
-                psum_clean = default_summary
         else:
             psum_clean = default_summary
 
@@ -730,16 +616,6 @@ def _coerce_slots_strictly(
                 if has_unique_fb or len(bullets_out) < 3:
                     bullets_out.append(fallback_b)
                 continue
-            if suspicious_pool:
-                pb_hits = find_hallucinated_terms(cand_b, suspicious_pool)
-                if pb_hits:
-                    logger.warning(
-                        "[FactualGuard] Reverted %s project bullet %d containing unverified claim(s): %s",
-                        selected_title, b_idx + 1, pb_hits,
-                    )
-                    if has_unique_fb or len(bullets_out) < 3:
-                        bullets_out.append(fallback_b)
-                    continue
             cand_b = _ensure_trailing_period(cand_b)
             plain_len = len(re.sub(r"\*\*", "", cand_b))
             max_b_len = min(target_len, 120) if shrink_mode else 120
@@ -996,7 +872,7 @@ def optimize_resume_latex(
     except AllTokensExhaustedException:
         raise
 
-    coerced = _coerce_slots_strictly(template, raw_slots, allow_length_overflow=False, enforce_factual=False)
+    coerced = _coerce_slots_strictly(template, raw_slots, allow_length_overflow=False)
     rendered = render_template_latex(template, coerced)
     return _validate_and_repair_rendered(rendered, latex_source, f"Optimization attempt {attempt}")
 

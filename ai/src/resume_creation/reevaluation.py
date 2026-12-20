@@ -11,7 +11,6 @@ from resume_creation.models import (
 )
 from resume_creation.optimizer import (
     _get_allowed_catalog_urls,
-    detect_unverified_claims,
     optimize_resume_latex,
     repair_resume_latex_with_llm,
     tighten_resume_latex_with_llm,
@@ -174,12 +173,6 @@ def optimize_and_reevaluate(
             resume_text=opt_plain_text,
             job_info=job_info,
         )
-        try:
-            opt_eval.unverified_claims = detect_unverified_claims(
-                opt_plain_text, reference_latex=baseline_latex
-            )
-        except Exception:
-            pass
         candidate = ResumeCandidate(
             attempt=attempt,
             profile_name=profile_name,

@@ -20,7 +20,6 @@ The `ai/` directory contains Jobora's Python worker application that consumes sc
 ```text
 ai/
 ├── README.md                              # Overview, setup, and run guide
-├── END_TO_END_FLOW.md                     # Detailed start-to-end flow (job discovery -> PDF resume)
 ├── requirements.txt                       # Python dependencies
 ├── profile/
 │   ├── Dhiraj_Karangale_Profile.md        # Master candidate profile, experience, and project catalog
@@ -29,8 +28,6 @@ ai/
 │   ├── Resume_DhirajKarangale_MERN.txt    # Base LuaLaTeX template (MERN track)
 │   └── Resume_DhirajKarangale_JAVA.txt    # Base LuaLaTeX template (Java track)
 ├── resumes/                               # Saved 1-page PDFs (resume_<company>_<role>.pdf)
-├── tests/
-│   └── test_old_resume_checker.py         # Unit & pipeline integration tests (14 test cases)
 └── src/
     ├── main.py                            # Multi-process worker pool launcher
     ├── worker.py                          # Worker loop, signal handling, token exhaustion stop
@@ -43,15 +40,15 @@ ai/
     │   ├── role_classifier.py             # Priority role classifier (AI > MERN > Java > OTHER) & location rules
     │   ├── eligibility.py                 # Tiered hard filters, skill overlap checks, post-LLM validation
     │   └── resume_selector.py             # LLM choice normalization & deterministic resume fallback
-    ├── resume_creation/
-    │   ├── pipeline.py                    # 3-step orchestrator (Base Check -> Old Reuse -> Optimize & Build)
-    │   ├── filters.py                     # Direct company apply-link gatekeeper (excludes job portals)
-    │   ├── models.py                      # Dataclasses & thresholds (TARGET_MATCH_SCORE = 98.0, MAX_ATTEMPTS = 3)
-    │   ├── matching.py                    # Section-aware keyword overlap, YOE parser, 7-dim LLM evaluator
-    │   ├── old_resume_checker.py          # Existing PDF scanner/scorer (>=95% reuse, 90-95% LLM verify, <=90% skip)
-    │   ├── projects_catalog.py            # Parses projects & links from Dhiraj_Karangale_Profile.md + templates
-    │   ├── template.py                    # Parses/renders locked vs editable LaTeX template slots
-    │   ├── prompts.py                     # Matching, slot optimization, condensing, and repair prompts
+    └── resume_creation/
+        ├── pipeline.py                    # 3-step orchestrator (Base Check -> Old Reuse -> Optimize & Build)
+        ├── filters.py                     # Direct company apply-link gatekeeper (excludes job portals)
+        ├── models.py                      # Dataclasses & thresholds (TARGET_MATCH_SCORE = 97.0, MAX_ATTEMPTS = 3)
+        ├── matching.py                    # Section-aware keyword overlap, YOE parser, 7-dim LLM evaluator
+        ├── old_resume_checker.py          # Existing PDF scanner/scorer (>=95% reuse, 90-95% LLM verify, <=90% skip)
+        ├── projects_catalog.py            # Parses projects & links from Dhiraj_Karangale_Profile.md + templates
+        ├── template.py                    # Parses/renders locked vs editable LaTeX template slots
+        ├── prompts.py                     # Matching, slot optimization, condensing, and repair prompts
     │   ├── optimizer.py                   # Slot-filling tailoring, length coercion, LaTeX structure/rules repair
     │   ├── rules_validator.py             # Enforces Resume_Creation_Rules.md on both LaTeX source & PDF text
     │   ├── latex_to_pdf.py                # TinyTeX setup, LuaLaTeX compilation, 1-page condensation loop
@@ -88,7 +85,7 @@ ai/
 
 3. **Create or Reuse Tailored 1-Page Resume ([`resume_creation/pipeline.py`](./src/resume_creation/pipeline.py)):**
    When `ENABLE_RESUME_CREATION` is enabled and the job passes [`check_direct_company_apply_link()`](./src/resume_creation/filters.py) (excluding job portal links like LinkedIn, Naukri, Wellfound, Cutshort, Instahyre, Indeed, etc.):
-   - **Step 1 — Base Score Check ([`matching.py`](./src/resume_creation/matching.py)):** Scores the selected base resume against the complete JD across 7 weighted dimensions. If `matching_score > 98.0` and `shortlisting_chances == "VERY_HIGH"`, compiles and saves the 1-page PDF directly.
+   - **Step 1 — Base Score Check ([`matching.py`](./src/resume_creation/matching.py)):** Scores the selected base resume against the complete JD across 7 weighted dimensions. If `matching_score >= 97.0` and `shortlisting_chances == "VERY_HIGH"`, compiles and saves the 1-page PDF directly.
    - **Step 2 — Existing Resume Reuse ([`old_resume_checker.py`](./src/resume_creation/old_resume_checker.py)):** Scans 1-page PDFs in `resumes/`. Reuses directly if score `>= 95.0%` (`DIRECT_HIGH_MATCH`); verifies with LLM if `90.0% < score < 95.0%` (requires `score >= 88.0%`, `HIGH`/`VERY_HIGH`, zero blockers -> `LLM_CONFIRMED`); skips if `<= 90.0%`.
    - **Step 3 — Optimize, Compile & Re-evaluate ([`reevaluation.py`](./src/resume_creation/reevaluation.py)):** Runs up to `3` slot-filling tailoring attempts against [`Resume_Creation_Rules.md`](./profile/Resume_Creation_Rules.md) and the project catalog, compiles via PyTinyTeX `lualatex`, enforces 1-page fit by condensing wording (never altering margins/font layout by default), validates both LaTeX source and extracted PDF text, and atomically saves `resumes/resume_<company>_<role>.pdf`.
 
@@ -160,15 +157,7 @@ Update these files in `profile/` and `src/utils/` before running:
 - Base `.txt` LaTeX templates in [`profile/`](./profile/): `Resume_DhirajKarangale_AI.txt`, `Resume_DhirajKarangale_MERN.txt`, and `Resume_DhirajKarangale_JAVA.txt`.
 - [`src/utils/rules_config.json`](./src/utils/rules_config.json): Tiered experience ceilings, preferred cities, seniority exclusions, incompatible stacks/domains, and skill aliases.
 
-### 4. Run Unit & Pipeline Tests
-
-Run the test suite from the `ai/` directory:
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-### 5. Run the Worker Pool
+### 4. Run the Worker Pool
 
 Start all worker processes:
 

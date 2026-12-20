@@ -334,11 +334,6 @@ def get_verified_resume_files() -> Dict[str, Tuple[str, str]]:
     return files
 
 
-def get_resume_verification_report() -> Dict[str, Dict[str, Any]]:
-    _, verification = discover_verified_resumes()
-    return verification
-
-
 # Backward-compatible module attribute kept synced with content-verified mapping.
 RESUME_FILES: Dict[str, Tuple[str, str]] = {}
 
@@ -501,20 +496,6 @@ def _iter_resume_skill_lines(filepath: str) -> List[str]:
     with open(filepath, "r", encoding="utf-8") as f:
         cleaned = _strip_latex(f.read())
     return _iter_resume_skill_lines_from_text(cleaned)
-
-
-def load_clean_resumes() -> str:
-    """Load and clean all 3 content-verified resumes (AI, MERN, Java)."""
-    resume_files = get_verified_resume_files()
-    combined_parts: List[str] = []
-    for name, (filename, desc) in resume_files.items():
-        filepath = os.path.join(PROFILE_DIR, filename)
-        if os.path.exists(filepath):
-            with open(filepath, "r", encoding="utf-8") as f:
-                raw_content = f.read()
-            cleaned = _strip_latex(raw_content)
-            combined_parts.append(f"--- RESUME: {name} ({desc}) ---\n{cleaned}")
-    return "\n\n".join(combined_parts)
 
 
 def build_resume_profiles() -> str:
@@ -692,21 +673,6 @@ def _extract_profile_skills(profile_text: str) -> Set[str]:
             for part in _split_outside_parens(cleaned_tech, r","):
                 _add_skill_phrases(skills, part)
 
-    return skills
-
-
-def _extract_resume_skills() -> Set[str]:
-    """Extract skills from the \\section{SKILLS} block of ALL 3 verified resumes (case-insensitive)."""
-    resume_files = get_verified_resume_files()
-    skills: Set[str] = set()
-    for _, (filename, _) in resume_files.items():
-        fp = os.path.join(PROFILE_DIR, filename)
-        for ls in _iter_resume_skill_lines(fp):
-            ls = re.sub(r"^-\s*", "", ls)
-            # Strip category prefix like "Java & Spring:" or "AI (Applied):"
-            ls = re.sub(r"^[^:]{2,40}:\s*", "", ls)
-            for chunk in _split_outside_parens(ls, r"[,;]"):
-                _add_skill_phrases(skills, chunk)
     return skills
 
 

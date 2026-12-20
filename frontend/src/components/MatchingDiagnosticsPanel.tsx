@@ -263,13 +263,6 @@ export function MatchingDiagnosticsPanel({
           </ul>
         </div>
       )}
-
-      {sections.unverifiedClaims.length > 0 && (
-        <div className="text-[11px] text-sky-700 dark:text-sky-300 bg-sky-500/10 border border-sky-500/25 rounded-lg p-2.5">
-          <strong>JD Terms Added During Tailoring (Beyond Base Profile):</strong>{" "}
-          {sections.unverifiedClaims.join(", ")}
-        </div>
-      )}
     </div>
   );
 }

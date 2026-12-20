@@ -849,13 +849,6 @@ def fetch_job_information(
     }
 
 
-def fetch_job_information_from_db(conn, job_id: str) -> Optional[Dict[str, Any]]:
-    job = get_job(conn, job_id)
-    if not job:
-        return None
-    return fetch_job_information(job)
-
-
 def _derive_default_matched_role(profile_name: str, job_info: Dict[str, Any]) -> str:
     raw_role = str(job_info.get("role") or "").strip()
     role_lower = raw_role.lower()
@@ -1001,11 +994,6 @@ def _check_version_requirement(
         if _contains_token(text_lower, bc):
             return "EXACT"
     return None
-
-
-def _match_version_plus(text_lower: str, term: str) -> bool:
-    """Match 'Java 17+', 'Python 3.10+', 'Node 18+', 'React 18+' against resume evidence."""
-    return _check_version_requirement(text_lower, term) == "EXACT"
 
 
 def _term_present_in(text_lower: str, term: str, text_raw: str = "") -> bool:

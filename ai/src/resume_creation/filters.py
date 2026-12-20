@@ -150,8 +150,3 @@ def check_direct_company_apply_link(job: Dict[str, Any]) -> Tuple[bool, str]:
         return False, f"apply_link points to job portal '{apply_host}'."
 
     return True, "Direct company application link."
-
-
-def has_direct_company_apply_link(job: Dict[str, Any]) -> bool:
-    allowed, _ = check_direct_company_apply_link(job)
-    return allowed

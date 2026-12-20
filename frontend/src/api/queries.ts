@@ -55,7 +55,6 @@ export interface StructuredJobSections {
   gapAnalysis: GapAnalysisData | null;
   rejectionReasons: string[];
   resumeImprovements: string[];
-  unverifiedClaims: string[];
 }
 
 function cleanStringList(items: unknown): string[] {
@@ -157,7 +156,6 @@ export function getStructuredJobSections(data: ParsedJobData | null): Structured
       : null;
   const rejectionReasons = cleanStringList(data?.rejection_reasons);
   const resumeImprovements = cleanStringList(data?.resume_improvements);
-  const unverifiedClaims = cleanStringList(data?.unverified_claims);
 
   return {
     coreSkills,
@@ -189,7 +187,6 @@ export function getStructuredJobSections(data: ParsedJobData | null): Structured
     gapAnalysis,
     rejectionReasons,
     resumeImprovements,
-    unverifiedClaims,
   };
 }
 

@@ -49,7 +49,6 @@ class ResumeMatchEvaluation:
     gap_analysis: Dict[str, Any] = field(default_factory=dict)
     rejection_reasons: List[str] = field(default_factory=list)
     resume_improvements: List[str] = field(default_factory=list)
-    unverified_claims: List[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.shortlisting_chances = normalize_shortlisting_chances(self.shortlisting_chances)
@@ -146,7 +145,6 @@ class ResumeCreationResult:
     gap_analysis: Dict[str, Any] = field(default_factory=dict)
     rejection_reasons: List[str] = field(default_factory=list)
     resume_improvements: List[str] = field(default_factory=list)
-    unverified_claims: List[str] = field(default_factory=list)
 
     def to_metadata_dict(self) -> Dict[str, Any]:
         meta: Dict[str, Any] = {
@@ -191,6 +189,4 @@ class ResumeCreationResult:
             meta["rejection_reasons"] = self.rejection_reasons[:15]
         if self.resume_improvements:
             meta["resume_improvements"] = self.resume_improvements[:15]
-        if self.unverified_claims:
-            meta["unverified_claims"] = self.unverified_claims[:20]
         return meta

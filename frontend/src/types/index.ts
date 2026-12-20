@@ -91,7 +91,6 @@ export interface ParsedJobData {
   gap_analysis?: GapAnalysisData;
   rejection_reasons?: string[];
   resume_improvements?: string[];
-  unverified_claims?: string[];
   [key: string]: any;
 }
 

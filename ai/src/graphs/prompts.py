@@ -10,23 +10,6 @@ def _trim_jd_smart(text: str, max_chars: int = 14000) -> str:
     return f"{text[:head_len]}\n\n[...middle section truncated for length...]\n\n{text[-tail_len:]}"
 
 
-def get_cleaning_prompt(text: str) -> str:
-    return f"""You are a strict text-processing engine. Your task is to clean and normalize the provided raw job description text.
-
-Raw Job Description:
-{text}
-
-CLEANING INSTRUCTIONS:
-1. Strip all HTML tags, emojis, special character icons, and visual separators (e.g., '---', '***').
-2. Fix encoding artifacts: Normalize unicode escapes (e.g., '\\u2019' to standard apostrophe "'") and handle raw '\\n' tags by converting them to actual line breaks.
-3. Remove boilerplate noise: Delete EEO disclaimers, diversity statements, "Apply Now" links, standard legal footers, and conversational introductions.
-
-STRICT PRESERVATION RULES:
-- DO NOT SUMMARIZE, PARAPHRASE, OR RESTRUCTURE. Preserve exact wording and ALL technical details, skills, tools, and years of experience.
-- Output ONLY the cleaned plain text (no markdown fences, no commentary).
-"""
-
-
 def get_structuring_prompt(
     text: str,
     raw_text: str = "",

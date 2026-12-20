@@ -303,10 +303,6 @@ def _is_preferred_or_optional_skill(skill_str: str) -> bool:
     return bool(_PREFERRED_MARKER_RE.search(skill_str or ""))
 
 
-def _strip_ai_coding_tools(text: str) -> str:
-    return _AI_CODING_TOOLS_RE.sub(" ", text or "")
-
-
 def _strip_ai_noise(text: str) -> str:
     """Strip AI coding-tool mentions and generic company buzzwords so isolated words don't trigger AI classification."""
     cleaned = _AI_CODING_TOOLS_RE.sub(" ", text or "")
