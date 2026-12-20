@@ -371,15 +371,15 @@ class TestOptimizerSanitizationAndWorkflow(unittest.TestCase):
         from resume_creation.models import TARGET_MATCH_SCORE, ResumeMatchEvaluation, PdfBuildResult
         from resume_creation.pipeline import run_resume_creation_pipeline
 
-        # 1. Target score calibrated to 97.0 and blocks unverified claims
+        # 1. Target score calibrated to 97.0 and permits strategic JD additions without blocking target
         self.assertEqual(TARGET_MATCH_SCORE, 97.0)
         clean_97 = ResumeMatchEvaluation(matching_score=97.0, shortlisting_chances="VERY_HIGH")
         self.assertTrue(clean_97.meets_target())
-        tainted_99 = ResumeMatchEvaluation(
+        jd_tailored_99 = ResumeMatchEvaluation(
             matching_score=99.0, shortlisting_chances="VERY_HIGH", unverified_claims=["terraform"]
         )
-        self.assertFalse(tainted_99.meets_target())
-        self.assertGreater(clean_97.rank_key(), tainted_99.rank_key())
+        self.assertTrue(jd_tailored_99.meets_target())
+        self.assertGreater(jd_tailored_99.rank_key(), clean_97.rank_key())
 
         # 2. _clamp_score guards NaN / Inf safely
         import math
@@ -421,31 +421,37 @@ class TestOptimizerSanitizationAndWorkflow(unittest.TestCase):
         self.assertLessEqual(ios_rep.matching_score, 35.0)
         self.assertIn("zero_mandatory_overlap", ios_rep.applied_caps)
 
-        # 6. Factual guard strips unverified skills and reverts fabricated bullets during coercion
+        # 6. Default optimization preserves strategic JD-added skills across slots; opt-in enforce_factual=True reverts them
         ai_tex = load_resume_latex("AI")
         tpl = parse_resume_template("AI", ai_tex)
         orig_bullet0 = tpl.experiences[0].bullets[0]
-        fabricated_slots = {
-            "headline": "Ruby on Rails & Flutter Architect | Pune, India",
+        tailored_slots = {
+            "headline": "Principal Platform AI & Terraform Architect | Pune, India",
             "skills": [
-                {"label": "Languages", "value": "Python (Asyncio), SQL, TypeScript, JavaScript, FastAPI, LangGraph, Qdrant, PostgreSQL, Ruby on Rails, Flutter, Terraform"}
+                {"label": "Cloud & AI", "value": "Python (Asyncio), SQL, TypeScript, FastAPI, LangGraph, Qdrant, PostgreSQL, Terraform, Kafka, Prometheus"}
             ],
             "experience": [
                 {
-                    "role": "Specialist Programmer (AI Engineer)",
-                    "summary": "Summary: Built production LLM systems, Agentic workflows, and distributed Ruby on Rails engines in production.",
+                    "role": "Specialist Programmer (Platform AI Engineer)",
+                    "summary": "Summary: Built production LLM systems, Agentic workflows, and distributed Terraform/Kafka orchestration at enterprise scale.",
                     "bullets": [
-                        "Architected large-scale Laravel and Ruby on Rails microservices powering 50+ mobile Flutter apps across cloud clusters.",
+                        "Engineered distributed Terraform and Kafka microservices powering fault-tolerant AI automation with 99.9% SLA uptime.",
                     ],
                 }
             ],
         }
-        coerced = _coerce_slots_strictly(tpl, fabricated_slots, enforce_factual=True)
-        self.assertNotIn("Ruby on Rails", coerced.headline)
-        self.assertNotIn("Ruby on Rails", coerced.skills[0][1])
-        self.assertNotIn("Flutter", coerced.skills[0][1])
-        self.assertIn("FastAPI", coerced.skills[0][1])
-        self.assertEqual(coerced.experiences[0][0].rstrip("."), orig_bullet0.rstrip("."))
+        coerced_default = _coerce_slots_strictly(tpl, tailored_slots)
+        self.assertIn("Terraform", coerced_default.headline)
+        self.assertIn("Terraform", coerced_default.skills[0][1])
+        self.assertIn("Kafka", coerced_default.skills[0][1])
+        self.assertIn("Terraform", coerced_default.experiences[0][0])
+
+        coerced_strict = _coerce_slots_strictly(tpl, tailored_slots, enforce_factual=True)
+        self.assertNotIn("Terraform", coerced_strict.headline)
+        self.assertNotIn("Terraform", coerced_strict.skills[0][1])
+        self.assertNotIn("Kafka", coerced_strict.skills[0][1])
+        self.assertIn("FastAPI", coerced_strict.skills[0][1])
+        self.assertEqual(coerced_strict.experiences[0][0].rstrip("."), orig_bullet0.rstrip("."))
 
         # 7. Consistency: Pipeline uses final candidate's gaps (<97% ceiling note + honest gap_analysis)
         base_ev = ResumeMatchEvaluation(
@@ -498,7 +504,7 @@ class TestOptimizerSanitizationAndWorkflow(unittest.TestCase):
         self.assertEqual(res.matching_score, 91.5)
         self.assertEqual(res.baseline_match_score, 74.0)
         self.assertEqual(res.gap_analysis["missing_mandatory_skills"], ["Terraform"])
-        self.assertIn("without fabricating", res.summary)
+        self.assertIn("< 97% target", res.summary)
 
 
 if __name__ == "__main__":

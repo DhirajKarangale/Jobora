@@ -74,12 +74,10 @@ class ResumeMatchEvaluation:
         return (
             round(float(self.matching_score or 0.0), 1) >= TARGET_MATCH_SCORE
             and self.shortlisting_chances == "VERY_HIGH"
-            and not self.unverified_claims
         )
 
     def rank_key(self) -> tuple:
         return (
-            1 if not self.unverified_claims else 0,
             1 if self.meets_target() else 0,
             round(self.matching_score, 2),
             SHORTLISTING_RANK.get(self.shortlisting_chances, 0),

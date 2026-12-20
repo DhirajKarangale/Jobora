@@ -265,8 +265,8 @@ export function MatchingDiagnosticsPanel({
       )}
 
       {sections.unverifiedClaims.length > 0 && (
-        <div className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg p-2.5">
-          <strong>Truthfulness Flag:</strong> Tailored resume contains unverified terms not matched cleanly to profile baseline:{" "}
+        <div className="text-[11px] text-sky-700 dark:text-sky-300 bg-sky-500/10 border border-sky-500/25 rounded-lg p-2.5">
+          <strong>JD Terms Added During Tailoring (Beyond Base Profile):</strong>{" "}
           {sections.unverifiedClaims.join(", ")}
         </div>
       )}

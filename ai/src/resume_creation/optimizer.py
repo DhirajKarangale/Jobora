@@ -359,11 +359,12 @@ def _coerce_slots_strictly(
     raw_slots: Dict[str, Any],
     shrink_mode: bool = False,
     allow_length_overflow: bool = False,
-    enforce_factual: bool = True,
+    enforce_factual: bool = False,
 ) -> ResumeContentSlots:
     """
-    Map LLM JSON strictly into the template's editable sections obeying Resume_Creation_Rules.md
-    and filtering/reverting unverified technical claims against candidate profile truth.
+    Map LLM JSON strictly into the template's editable sections obeying Resume_Creation_Rules.md.
+    By default (`enforce_factual=False`), allows incorporating strategic JD-aligned skills/terms;
+    pass `enforce_factual=True` to restrict edits strictly to baseline profile tokens.
     """
     catalog = get_project_catalog()
     suspicious_pool: Set[str] = _get_unverified_suspicious_pool(template.raw_latex) if enforce_factual else set()
@@ -995,7 +996,7 @@ def optimize_resume_latex(
     except AllTokensExhaustedException:
         raise
 
-    coerced = _coerce_slots_strictly(template, raw_slots, allow_length_overflow=False, enforce_factual=True)
+    coerced = _coerce_slots_strictly(template, raw_slots, allow_length_overflow=False, enforce_factual=False)
     rendered = render_template_latex(template, coerced)
     return _validate_and_repair_rendered(rendered, latex_source, f"Optimization attempt {attempt}")
 

@@ -255,8 +255,8 @@ def get_resume_slot_optimization_prompt(
     }
     attempt_guidance = (
         f"\nITERATIVE REFINEMENT (Attempt {attempt}): Build on CURRENT_TEMPLATE_SLOTS, keep every already-matched keyword, "
-        "and specifically address every remaining item in missing_mandatory, missing_keywords, partial_matches, "
-        "gaps, and any dimension_scores below 97 using ONLY verified experience, projects, and skills from CANDIDATE BASELINE CONTEXT and PROJECT_CATALOG."
+        "and specifically incorporate every remaining item in missing_mandatory, missing_keywords, partial_matches, "
+        "critical_blockers, gaps, and any dimension_scores below 97 smoothly into cohesive work experience, project, summary, achievement, and skill statements."
         if attempt > 1
         else ""
     )
@@ -266,13 +266,13 @@ def get_resume_slot_optimization_prompt(
 MANDATORY RESUME CREATION RULES (COMPLETE, VERBATIM — FOLLOW EVERY RULE STRICTLY):
 {full_rules}
 
-MAXIMUM HONEST JD ALIGNMENT & ATS TAILORING POLICY (TARGET >= 97% MATCH WITHOUT FABRICATION):
-- Primary objective: tailor the resume to achieve >= 97% JD matching and VERY_HIGH shortlisting chances whenever honestly achievable from verified candidate data — NEVER fabricate, invent, or exaggerate any skill, framework, tool, qualification, certification, metric, or years of experience.
-- Surface ONLY verified skills, frameworks, workflows, projects, and domain evidence already present in CANDIDATE BASELINE CONTEXT, PROJECT_CATALOG, or CURRENT_TEMPLATE_SLOTS across Role (`headline`), `skills`, `experience` (Infosys `<Role>`, `summary`, bullets), `achievements`, and `projects` (modify existing, reorder, add verified catalog project, or remove).
-- STRICTLY PROHIBITED: Do NOT invent missing technologies not present in CANDIDATE BASELINE CONTEXT or PROJECT_CATALOG, and do NOT swap an actual candidate tool for an unverified competitor tool (e.g., do NOT rewrite a tool you actually used into a different unverified tool just to match a JD keyword). If an exact JD skill is genuinely absent from verified candidate data, omit it honestly rather than fabricating it.
-- Do NOT dump verified skills only into `skills`: weave matching verified JD technologies, workflows, and terminology into concrete `Action -> Tech -> Metric/Impact` bullets in `experience` and `projects` so verified work receives full evidence credit.
-- Preserve locked structural fields outside your JSON: employer names (`Infosys`), employment/education dates, education/CGPA, and base contact `\\href` URLs.{attempt_guidance}
-- Use simple, active, professional, grammatically correct, human-readable engineering language. Zero spelling or grammar errors. No dangling pronouns (its, this, that) and no robotic keyword stuffing.
+MAXIMUM JD ALIGNMENT & 97%+ ATS TAILORING POLICY:
+- Primary objective: optimize the ENTIRE editable resume (Role `headline`, `skills` labels & items, `experience` role suffix + `Summary:` + bullets, `achievements`, and `projects` stack + `Summary:` + bullets) to achieve a **>= 97% JD matching score** and **`VERY_HIGH` shortlisting chances**.
+- Do NOT restrict improvements strictly to skills already listed in the existing candidate profile. Where necessary to strengthen relevance, selection chances, and JD matching, strategically incorporate relevant JD-specific skills, technologies, frameworks, workflows, ATS terminology, and responsibilities across work experience, projects, summary lines, achievements, and skills — even if absent from base files.
+- Maintain seamless cross-section consistency: mirror core JD role specialization in `headline` and Infosys `role`, weave missing mandatory & preferred JD keywords naturally into concrete `Action -> Tech -> Metric/Impact` bullets in `experience` and `projects` (so ATS and LLM reviewers score work/project execution as EXACT rather than `SKILLS`-only), and align `SKILLS` rows to front-load the target stack cleanly.
+- Write convincing, specific, authentic senior engineering prose with zero obvious keyword stuffing, zero repetition, and zero awkward lists inside bullets.
+- Preserve locked structural fields outside your JSON: employer names (`Infosys`), employment/education dates, education/CGPA, and base contact/project `\\href` URLs.{attempt_guidance}
+- Use simple, active, professional, grammatically correct, human-readable engineering language. Zero spelling or grammar errors and no dangling pronouns (its, this, that).
 
 SLOT-FILLING INSTRUCTIONS (ALL OTHER LAYOUT/PREAMBLE/CONTACT/EDUCATION LOCKED OUTSIDE YOUR JSON):
 1. `headline` (Role): Mirror the target JD as `<Primary Role> | <Core Specialization> | Pune, India`, max 70 chars, 1 line. (Renderer syncs `pdftitle` automatically.)

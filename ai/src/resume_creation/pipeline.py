@@ -35,9 +35,9 @@ def _evaluation_result_kwargs(
     summary_text = ev.summary
     if ev.matching_score < TARGET_MATCH_SCORE:
         gap_note = (
-            f" Honest verified ceiling reached at {ev.matching_score:.1f}% (< {TARGET_MATCH_SCORE:.0f}% target without fabricating unverified skills)."
+            f" Tailored score: {ev.matching_score:.1f}% (< {TARGET_MATCH_SCORE:.0f}% target); remaining gap(s) listed in gap_analysis."
         )
-        if "without fabricating" not in (summary_text or "").lower():
+        if "target)" not in (summary_text or "").lower():
             summary_text = f"{summary_text}{gap_note}".strip()
     return {
         "matched_role": ev.matched_role,
