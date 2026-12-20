@@ -67,25 +67,18 @@ export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelect
                   </div>
                 </td>
                 <td className="px-6 py-4">
-                  {(job.matchedRole || typeof job.resumeMatchScore === 'number' || typeof job.selectionProbability === 'number') ? (
-                    <div className="flex flex-col gap-1 max-w-[220px]">
+                  {(job.matchedRole || typeof job.resumeMatchScore === 'number') ? (
+                    <div className="flex flex-col gap-1 max-w-[200px]">
                       {job.matchedRole && (
                         <span className="truncate text-xs font-medium text-foreground/90" title={job.matchedRole}>
                           {job.matchedRole}
                         </span>
                       )}
-                      <div className="flex items-center gap-1 flex-wrap">
-                        {typeof job.resumeMatchScore === 'number' && (
-                          <Badge variant="outline" className="w-fit bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25 text-[10px] px-1.5 py-0 font-semibold">
-                            JD {Math.round(job.resumeMatchScore)}%
-                          </Badge>
-                        )}
-                        {typeof job.selectionProbability === 'number' && (
-                          <Badge variant="outline" className="w-fit bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25 text-[10px] px-1.5 py-0 font-semibold">
-                            Sel {Math.round(job.selectionProbability)}%{job.shortlistingChances ? ` · ${job.shortlistingChances.replace(/_/g, ' ')}` : ''}
-                          </Badge>
-                        )}
-                      </div>
+                      {typeof job.resumeMatchScore === 'number' && (
+                        <Badge variant="outline" className="w-fit bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25 text-[10px] px-1.5 py-0 font-semibold">
+                          {Math.round(job.resumeMatchScore)}%{job.shortlistingChances ? ` · ${job.shortlistingChances.replace(/_/g, ' ')}` : ''}
+                        </Badge>
+                      )}
                     </div>
                   ) : (
                     <span className="text-muted-foreground">-</span>

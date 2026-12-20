@@ -1,7 +1,7 @@
 import axios from "axios";
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useState } from "react";
-import type { Job, ParsedJobData, ParsedDescriptionResult, ToggleAppliedResponse, ToggleExpiredResponse, DownloadResumeResponse, GapAnalysisData, ExperienceFitData } from "@/types";
+import type { Job, ParsedJobData, ParsedDescriptionResult, ToggleAppliedResponse, ToggleExpiredResponse, DownloadResumeResponse } from "@/types";
 import { BASE_URL, ENDPOINTS } from "./constants";
 
 export const api = axios.create({
@@ -38,23 +38,9 @@ export interface StructuredJobSections {
   eligibilityReason: string | null;
   matchedRole: string | null;
   resumeMatchScore: number | null;
-  selectionProbability: number | null;
-  baselineMatchScore: number | null;
-  baselineSelectionProbability: number | null;
   shortlistingChances: string | null;
   resumeMatchSummary: string | null;
   resumeOptimizationAttempts: number | null;
-  dimensionScores: Record<string, number> | null;
-  experienceFit: ExperienceFitData | null;
-  matchedKeywords: string[];
-  partialMatches: string[];
-  missingKeywords: string[];
-  missingMandatory: string[];
-  criticalBlockers: string[];
-  appliedCaps: string[];
-  gapAnalysis: GapAnalysisData | null;
-  rejectionReasons: string[];
-  resumeImprovements: string[];
 }
 
 function cleanStringList(items: unknown): string[] {
@@ -112,18 +98,6 @@ export function getStructuredJobSections(data: ParsedJobData | null): Structured
     typeof data?.resume_match_score === "number" && Number.isFinite(data.resume_match_score)
       ? data.resume_match_score
       : null;
-  const selectionProbability =
-    typeof data?.selection_probability === "number" && Number.isFinite(data.selection_probability)
-      ? data.selection_probability
-      : null;
-  const baselineMatchScore =
-    typeof data?.baseline_match_score === "number" && Number.isFinite(data.baseline_match_score)
-      ? data.baseline_match_score
-      : null;
-  const baselineSelectionProbability =
-    typeof data?.baseline_selection_probability === "number" && Number.isFinite(data.baseline_selection_probability)
-      ? data.baseline_selection_probability
-      : null;
   const shortlistingChances =
     typeof data?.shortlisting_chances === "string" && data.shortlisting_chances.trim()
       ? data.shortlisting_chances.trim().toUpperCase()
@@ -136,26 +110,6 @@ export function getStructuredJobSections(data: ParsedJobData | null): Structured
     typeof data?.resume_optimization_attempts === "number" && Number.isFinite(data.resume_optimization_attempts)
       ? data.resume_optimization_attempts
       : null;
-  const dimensionScores =
-    data?.dimension_scores && typeof data.dimension_scores === "object"
-      ? data.dimension_scores
-      : null;
-  const experienceFit =
-    data?.experience_fit && typeof data.experience_fit === "object"
-      ? data.experience_fit
-      : null;
-  const matchedKeywords = cleanStringList(data?.matched_keywords);
-  const partialMatches = cleanStringList(data?.partial_matches);
-  const missingKeywords = cleanStringList(data?.missing_keywords);
-  const missingMandatory = cleanStringList(data?.missing_mandatory);
-  const criticalBlockers = cleanStringList(data?.critical_blockers);
-  const appliedCaps = cleanStringList(data?.applied_caps);
-  const gapAnalysis =
-    data?.gap_analysis && typeof data.gap_analysis === "object"
-      ? data.gap_analysis
-      : null;
-  const rejectionReasons = cleanStringList(data?.rejection_reasons);
-  const resumeImprovements = cleanStringList(data?.resume_improvements);
 
   return {
     coreSkills,
@@ -170,23 +124,9 @@ export function getStructuredJobSections(data: ParsedJobData | null): Structured
     eligibilityReason,
     matchedRole,
     resumeMatchScore,
-    selectionProbability,
-    baselineMatchScore,
-    baselineSelectionProbability,
     shortlistingChances,
     resumeMatchSummary,
     resumeOptimizationAttempts,
-    dimensionScores,
-    experienceFit,
-    matchedKeywords,
-    partialMatches,
-    missingKeywords,
-    missingMandatory,
-    criticalBlockers,
-    appliedCaps,
-    gapAnalysis,
-    rejectionReasons,
-    resumeImprovements,
   };
 }
 

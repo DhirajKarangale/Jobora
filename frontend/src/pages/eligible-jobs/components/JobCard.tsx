@@ -35,12 +35,6 @@ export function JobCard({
       : typeof parsed.data?.resume_match_score === "number"
         ? parsed.data.resume_match_score
         : null;
-  const selectionProbability =
-    typeof job.selectionProbability === "number"
-      ? job.selectionProbability
-      : typeof parsed.data?.selection_probability === "number"
-        ? parsed.data.selection_probability
-        : null;
   const shortlistingChances =
     job.shortlistingChances ||
     (typeof parsed.data?.shortlisting_chances === "string" ? parsed.data.shortlisting_chances : null);
@@ -108,7 +102,7 @@ export function JobCard({
           {displayTitle}
         </CardTitle>
 
-        {(matchedRole || matchScore !== null || selectionProbability !== null) && (
+        {(matchedRole || matchScore !== null) && (
           <div className="flex flex-col items-center gap-1 w-full">
             {matchedRole && (
               <span
@@ -118,24 +112,14 @@ export function JobCard({
                 Matched: {matchedRole}
               </span>
             )}
-            <div className="flex items-center justify-center gap-1 flex-wrap">
-              {matchScore !== null && (
-                <Badge
-                  variant="outline"
-                  className="bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25 font-semibold text-[9px] uppercase tracking-wider px-2 py-0 rounded-full"
-                >
-                  {Math.round(matchScore)}% JD Match
-                </Badge>
-              )}
-              {selectionProbability !== null && (
-                <Badge
-                  variant="outline"
-                  className="bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25 font-semibold text-[9px] uppercase tracking-wider px-2 py-0 rounded-full"
-                >
-                  {Math.round(selectionProbability)}% Select{shortlistingChances ? ` · ${shortlistingChances.replace(/_/g, " ")}` : ""}
-                </Badge>
-              )}
-            </div>
+            {matchScore !== null && (
+              <Badge
+                variant="outline"
+                className="bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25 font-semibold text-[9px] uppercase tracking-wider px-2 py-0 rounded-full"
+              >
+                {Math.round(matchScore)}% Match{shortlistingChances ? ` · ${shortlistingChances.replace(/_/g, " ")}` : ""}
+              </Badge>
+            )}
           </div>
         )}
 
