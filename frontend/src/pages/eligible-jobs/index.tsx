@@ -20,6 +20,10 @@ export function JobGrid() {
     toggleApplied({ jobId, targetState });
   };
 
+  const activeSelectedJob = selectedJob
+    ? (jobs?.find((j) => j.id === selectedJob.id) ?? selectedJob)
+    : null;
+
   return (
     <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5 sm:p-6 rounded-2xl bg-gradient-to-r from-indigo-500/10 via-purple-500/10 to-pink-500/10 border border-indigo-500/20 backdrop-blur-md shadow-xs">
@@ -108,7 +112,7 @@ export function JobGrid() {
       )}
 
       <JobDetailModal
-        job={selectedJob}
+        job={activeSelectedJob}
         open={modalOpen}
         onOpenChange={setModalOpen}
       />

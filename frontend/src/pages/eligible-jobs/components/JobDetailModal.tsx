@@ -59,7 +59,10 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
     if (job.id && !isPending) {
       const targetState = !isAppliedState;
       setIsAppliedState(targetState);
-      toggleApplied({ jobId: job.id, targetState });
+      toggleApplied(
+        { jobId: job.id, targetState },
+        { onError: () => setIsAppliedState(!targetState) }
+      );
     }
   };
 
@@ -70,7 +73,10 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
     if (job.id && !isPendingExpired) {
       const targetState = !isExpiredState;
       setIsExpiredState(targetState);
-      toggleExpired({ jobId: job.id, targetState });
+      toggleExpired(
+        { jobId: job.id, targetState },
+        { onError: () => setIsExpiredState(!targetState) }
+      );
     }
   };
 
@@ -333,8 +339,8 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
           </div>
         )}
 
-        <DialogFooter className="flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-border/50 mt-2">
-          <div className="flex items-center gap-2 mr-auto text-xs">
+        <DialogFooter className="mx-0 mb-0 px-0 pb-0 pt-4 bg-transparent rounded-none flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-t border-border/50 mt-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 text-xs">
             <Badge variant="secondary" className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 font-semibold px-2 py-0.5 text-[11px]">
               <Globe className="w-3 h-3 mr-1 inline" />
               {job.sourceName || "LinkedIn"}
@@ -342,7 +348,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
             {/* <span className="text-muted-foreground font-mono text-[11px]">ID: {job.id}</span> */}
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 ml-auto sm:ml-0">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
             <ExpiredStatusButton
               isExpired={isExpiredState}
               isPending={isPendingExpired}
@@ -370,7 +376,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
                 <Button
                   size="sm"
                   variant="outline"
-                  className="bg-indigo-50/50 hover:bg-indigo-100/50 text-indigo-700 dark:bg-indigo-950/30 dark:hover:bg-indigo-900/50 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 font-semibold text-xs h-8"
+                  className="bg-indigo-50/50 hover:bg-indigo-100/50 text-indigo-700 dark:bg-indigo-950/30 dark:hover:bg-indigo-900/50 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 font-semibold text-xs h-8 px-2.5 whitespace-nowrap shrink-0"
                 >
                   Portal Link
                   <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
@@ -382,7 +388,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
                 variant="outline"
                 disabled
                 title="No portal link available for this job"
-                className="font-semibold text-xs h-8 opacity-60"
+                className="font-semibold text-xs h-8 px-2.5 whitespace-nowrap shrink-0 opacity-60"
               >
                 Portal Link
                 <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
@@ -393,7 +399,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
               <a href={job.link} target="_blank" rel="noopener noreferrer">
                 <Button
                   size="sm"
-                  className="bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-semibold shadow-xs hover:shadow-indigo-500/20 text-xs h-8"
+                  className="bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-semibold shadow-xs hover:shadow-indigo-500/20 text-xs h-8 px-2.5 whitespace-nowrap shrink-0"
                 >
                   Apply Now
                   <ExternalLink className="w-3.5 h-3.5 ml-1.5" />

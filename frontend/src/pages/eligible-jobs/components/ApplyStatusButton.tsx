@@ -30,10 +30,11 @@ export function ApplyStatusButton({
   if (variant === "button") {
     return (
       <Button
+        size="sm"
         variant="outline"
         onClick={handleClick}
         disabled={isPending}
-        className={`border text-xs h-8 transition-all ${isPending
+        className={`border text-xs h-8 px-2.5 whitespace-nowrap shrink-0 transition-all ${isPending
           ? targetIsApply
             ? "opacity-80 bg-indigo-500/10 text-indigo-600 border-indigo-500/30"
             : "bg-destructive/15 text-destructive border-destructive/40 font-bold"

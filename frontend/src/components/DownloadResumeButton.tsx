@@ -142,7 +142,7 @@ export function DownloadResumeButton({
       onClick={handleDownload}
       disabled={status === "loading"}
       title={status === "success" ? message : status === "error" ? message : "Download DhirajKarangale.pdf to Downloads"}
-      className={`text-xs h-8 font-semibold transition-all ${
+      className={`text-xs h-8 px-2.5 whitespace-nowrap shrink-0 font-semibold transition-all ${
         status === "error"
           ? "bg-destructive/10 hover:bg-destructive/15 text-destructive border-destructive/30"
           : status === "success"
