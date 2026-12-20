@@ -227,6 +227,7 @@ def get_resume_slot_optimization_prompt(
     attempt: int = 1,
     project_catalog: Optional[List[Dict[str, Any]]] = None,
     rules_text: Optional[str] = None,
+    attempt_notes: Optional[List[str]] = None,
 ) -> str:
     full_rules = (rules_text or load_resume_creation_rules()).strip()
     job_payload = _build_full_job_payload(job_info)
@@ -235,6 +236,7 @@ def get_resume_slot_optimization_prompt(
         if project_catalog is not None
         else build_project_catalog_prompt_payload()
     )
+    gap_dict = evaluation.gap_analysis or {}
 
     eval_feedback = {
         "current_score": evaluation.matching_score,
@@ -247,16 +249,21 @@ def get_resume_slot_optimization_prompt(
         "partial_matches": evaluation.partial_matches,
         "missing_mandatory": evaluation.missing_mandatory,
         "missing_keywords": evaluation.missing_keywords,
+        "skills_without_bullet_proof": gap_dict.get("skills_without_bullet_proof", []),
+        "missing_preferred_skills": gap_dict.get("missing_preferred_skills", []),
+        "missing_concepts": gap_dict.get("missing_concepts", []),
         "critical_blockers": evaluation.critical_blockers,
         "strengths": evaluation.strengths,
         "gaps": evaluation.gaps,
         "improvement_suggestions": evaluation.improvement_suggestions,
         "summary": evaluation.summary,
+        "attempt_notes": list(attempt_notes or []),
     }
     attempt_guidance = (
         f"\nITERATIVE REFINEMENT (Attempt {attempt}): Build on CURRENT_TEMPLATE_SLOTS, keep every already-matched keyword, "
-        "and specifically incorporate every remaining item in missing_mandatory, missing_keywords, partial_matches, "
-        "critical_blockers, gaps, and any dimension_scores below 97 smoothly into cohesive work experience, project, summary, achievement, and skill statements."
+        "resolve every issue noted in attempt_notes, move skills_without_bullet_proof from SKILLS-only into concrete "
+        "WORK EXPERIENCE/PROJECTS Action -> Tech -> Impact bullets, and weave every remaining missing_mandatory, "
+        "missing_preferred_skills, missing_concepts, partial_matches, and weak dimension_scores (<97) smoothly into the resume."
         if attempt > 1
         else ""
     )
@@ -280,13 +287,13 @@ SLOT-FILLING INSTRUCTIONS (ALL OTHER LAYOUT/PREAMBLE/CONTACT/EDUCATION LOCKED OU
 3. `experience`: EXACT same company (`Infosys`, dates locked).
    - `role`: You MAY tailor the specialization suffix inside `Specialist Programmer (<Role>)` (e.g. `Specialist Programmer (AI/GenAI Engineer)`), keeping `Specialist Programmer` base title.
    - `summary`: 1 line, MUST start with `Summary: `, max 145 visible chars INCLUDING `Summary: `, end with `.`. Mirror target JD role, domain, and stack.
-   - `bullets`: Rewrite bullets (`<= 12`) to incorporate JD responsibilities, domain context, workflows, and exact JD technologies. Keep 1 visual line each (`95-120` visible chars, max 121), unique opening verbs, Action -> Tech -> Metric/Impact, end with `.`, selective `**bold**`.
-4. `achievements`: Return 5 tailored single-line bullets (`<= 121` chars each, end with `.`) prioritizing role-relevant honors, certs, ratings, and open-source metrics while keeping verified metrics and preserving exact link phrases (`LeetCode Knight`, `open-source npm libraries`, `satyamark-react`) when referenced.
-5. `projects`: Choose `2-3` DISTINCT projects from PROJECT_CATALOG (most relevant first; base uses `2` of `4-5` bullets; you may modify existing projects, swap/reorder, or add/remove projects within 1-page fit).
+   - `bullets`: Rewrite bullets (`<= 12`) to incorporate JD responsibilities, domain context, workflows, and exact JD technologies. Aim for `88-112` visible chars (hard max 120) so every bullet stays 1 visual line, unique opening verbs, Action -> Tech -> Metric/Impact, end with `.`, selective `**bold**`.
+4. `achievements`: Return 5 tailored single-line bullets (`<= 120` chars each, end with `.`) prioritizing role-relevant honors, certs, ratings, and open-source metrics while keeping verified metrics and preserving exact link phrases (`LeetCode Knight`, `open-source npm libraries`, `satyamark-react`) when referenced.
+5. `projects`: To guarantee strict 1-page fit, choose either `2` projects with `4-5` bullets each OR `3` concise projects with `3` bullets each from PROJECT_CATALOG (most relevant first; you may modify existing projects or swap/reorder).
    - `title`: Exact `title` from PROJECT_CATALOG (preserves verified URLs and inline links).
    - `tech_stack`: Exact JD-relevant stack/tools, 1 line, max 90 chars, visible header `<title> (<year>) - <tech_stack>` max 105 chars.
    - `summary`: 1 line, MUST start with `Summary: `, max 145 visible chars, end with `.`.
-   - `bullets`: `3-5` single-line bullets per project (`95-120` visible chars, max 121), unique opening verbs, end with `.`, preserve any inline link names (`satyamark-react`, `pdf-ppt-export-react`) when referenced.
+   - `bullets`: `3-5` single-line bullets per project (`88-112` visible chars, hard max 120), unique opening verbs, end with `.`, preserve any inline link names (`satyamark-react`, `pdf-ppt-export-react`) when referenced.
 
 CRITICAL CHARACTER SAFETY RULES (FOR JSON CONTENT):
 - Plain ASCII text ONLY plus `**double asterisks**` strictly for selective bolding (the renderer converts `**...**` to `\\textbf{{...}}` and escapes `&`/`%` to `\\&`/`\\%` automatically).

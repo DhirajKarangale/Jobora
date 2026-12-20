@@ -35,6 +35,7 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
   const jobTitle = job.role || parsed.title || "Software Engineer Generic";
   const matchedRole = job.matchedRole || sections.matchedRole;
   const resumeMatchScore = typeof job.resumeMatchScore === "number" ? job.resumeMatchScore : sections.resumeMatchScore;
+  const selectionProbability = typeof job.selectionProbability === "number" ? job.selectionProbability : sections.selectionProbability;
   const shortlistingChances = job.shortlistingChances || sections.shortlistingChances;
 
   return (
@@ -78,24 +79,30 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
                   {sections.secondaryResume ? ` (Alt: ${sections.secondaryResume})` : ""}
                 </Badge>
               )}
-              {sections.matchTier === "STRETCH" && (
-                <Badge variant="outline" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 font-semibold px-2 py-0.5 text-xs">
-                  Stretch Match
-                </Badge>
-              )}
-              {sections.matchTier === "HIGH" && (
+              {sections.matchTier === "HIGH" && resumeMatchScore === null && (
                 <Badge variant="outline" className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20 font-semibold px-2 py-0.5 text-xs">
                   High Match
                 </Badge>
               )}
               {resumeMatchScore !== null && (
                 <Badge variant="outline" className="bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25 font-semibold px-2 py-0.5 text-xs">
-                  Match: {Math.round(resumeMatchScore)}%{shortlistingChances ? ` · ${shortlistingChances.replace(/_/g, " ")}` : ""}
+                  Match: {Math.round(resumeMatchScore)}%
+                </Badge>
+              )}
+              {(selectionProbability !== null || shortlistingChances) && (
+                <Badge variant="outline" className="bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25 font-semibold px-2 py-0.5 text-xs">
+                  Selection Chances: {selectionProbability !== null ? `${Math.round(selectionProbability)}%` : ""}
+                  {selectionProbability !== null && shortlistingChances ? " · " : ""}
+                  {shortlistingChances ? shortlistingChances.replace(/_/g, " ") : ""}
                 </Badge>
               )}
               {matchedRole && (
-                <Badge variant="outline" className="bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25 font-semibold px-2 py-0.5 text-xs">
-                  Matched Role: {matchedRole}
+                <Badge
+                  variant="outline"
+                  className="bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25 font-semibold px-2 py-0.5 text-xs max-w-full shrink"
+                  title={`Matched Role: ${matchedRole}`}
+                >
+                  <span className="truncate">Matched Role: {matchedRole}</span>
                 </Badge>
               )}
 
@@ -105,10 +112,14 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
                   resumePath={job.resumePath}
                   variant="button"
                 />
-                {job.portal_link && (
+                {job.portal_link ? (
                   <a href={job.portal_link} target="_blank" rel="noreferrer" className="text-xs font-semibold bg-muted hover:bg-muted/80 text-foreground px-2.5 py-1 rounded-full transition-colors flex items-center gap-1">
                     <Globe className="w-3.5 h-3.5" /> Portal Link
                   </a>
+                ) : (
+                  <span title="No portal link available for this job" className="text-xs font-semibold bg-muted/50 text-muted-foreground/60 px-2.5 py-1 rounded-full flex items-center gap-1 cursor-not-allowed">
+                    <Globe className="w-3.5 h-3.5" /> Portal Link
+                  </span>
                 )}
                 {job.link && (
                   <a href={job.link} target="_blank" rel="noreferrer" className="text-xs font-semibold bg-emerald-500 hover:bg-emerald-600 text-white px-2.5 py-1 rounded-full transition-colors flex items-center gap-1">
@@ -141,7 +152,7 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
           </div>
         </DialogHeader>
 
-        <div className="p-6 overflow-y-auto custom-scrollbar flex-1">
+        <div className="p-6 overflow-y-auto overflow-x-hidden custom-scrollbar flex-1">
           {parsed.isJson && data ? (
             <div className="space-y-6 text-sm">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-muted/30 p-5 rounded-2xl border border-border/40">

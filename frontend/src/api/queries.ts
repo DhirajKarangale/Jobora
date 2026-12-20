@@ -38,6 +38,7 @@ export interface StructuredJobSections {
   eligibilityReason: string | null;
   matchedRole: string | null;
   resumeMatchScore: number | null;
+  selectionProbability: number | null;
   shortlistingChances: string | null;
   resumeMatchSummary: string | null;
   resumeOptimizationAttempts: number | null;
@@ -98,6 +99,10 @@ export function getStructuredJobSections(data: ParsedJobData | null): Structured
     typeof data?.resume_match_score === "number" && Number.isFinite(data.resume_match_score)
       ? data.resume_match_score
       : null;
+  const selectionProbability =
+    typeof data?.selection_probability === "number" && Number.isFinite(data.selection_probability)
+      ? data.selection_probability
+      : null;
   const shortlistingChances =
     typeof data?.shortlisting_chances === "string" && data.shortlisting_chances.trim()
       ? data.shortlisting_chances.trim().toUpperCase()
@@ -124,6 +129,7 @@ export function getStructuredJobSections(data: ParsedJobData | null): Structured
     eligibilityReason,
     matchedRole,
     resumeMatchScore,
+    selectionProbability,
     shortlistingChances,
     resumeMatchSummary,
     resumeOptimizationAttempts,

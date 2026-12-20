@@ -196,6 +196,92 @@ def _shorten_summary_to_limit(text: str, max_len: int = 145) -> str:
     return (trimmed + ".") if trimmed else clean[: max_len - 1] + "."
 
 
+_DANGLING_CONNECTORS: Set[str] = {
+    "and", "or", "with", "for", "via", "using", "through", "to", "of", "in",
+    "on", "from", "across", "into", "by", "as", "at", "that", "which", "while",
+    "&", ",", ";", ":", "-", "+", "/",
+}
+
+
+def _trim_comma_list_to_limit(text: str, max_len: int) -> str:
+    """Trim a comma-separated SKILLS value cleanly before max_len without breaking parentheticals."""
+    cleaned = re.sub(r"\s+", " ", str(text or "")).strip().rstrip(".,; ")
+    if len(cleaned) <= max_len:
+        return cleaned
+    parts: List[str] = []
+    buf: List[str] = []
+    depth = 0
+    for ch in cleaned:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            item = "".join(buf).strip()
+            if item:
+                parts.append(item)
+            buf = []
+            continue
+        buf.append(ch)
+    if buf:
+        item = "".join(buf).strip()
+        if item:
+            parts.append(item)
+
+    kept: List[str] = []
+    cur_len = 0
+    for p in parts:
+        add_len = len(p) + (2 if kept else 0)
+        if kept and cur_len + add_len > max_len:
+            break
+        if len(p) > max_len and not kept:
+            break
+        kept.append(p)
+        cur_len += add_len
+    if kept:
+        return ", ".join(kept).rstrip(".,; ")
+    return cleaned[:max_len].rsplit(" ", 1)[0].rstrip(".,; ")
+
+
+def _smart_trim_bullet_to_limit(bullet_text: str, max_plain_len: int = 120) -> str:
+    """Cleanly trim an over-length bullet to <= max_plain_len preserving **bold** pairs & trailing period."""
+    raw = _ensure_trailing_period(re.sub(r"\s+", " ", str(bullet_text or "")).strip())
+    if len(re.sub(r"\*\*", "", raw)) <= max_plain_len:
+        return raw
+
+    tokens = re.findall(r"(?:\*\*[^*]+\*\*|\S)+", raw)
+    if not tokens:
+        return raw
+
+    kept: List[str] = []
+    cur_plain = 0
+    limit = max(20, max_plain_len - 1)  # reserve 1 char for '.'
+    for tok in tokens:
+        tok_plain = re.sub(r"\*\*", "", tok)
+        add_len = len(tok_plain) + (1 if kept else 0)
+        if kept and cur_plain + add_len > limit:
+            break
+        kept.append(tok)
+        cur_plain += add_len
+
+    while len(kept) > 3:
+        last_plain = re.sub(r"\*\*", "", kept[-1]).strip(".,;: ").lower()
+        if last_plain in _DANGLING_CONNECTORS or not last_plain:
+            kept.pop()
+        else:
+            break
+
+    joined = " ".join(kept).strip()
+    joined = re.sub(r"[,;:\-+&/]+$", "", joined).strip()
+    trimmed = _ensure_trailing_period(joined.rstrip("."))
+    if len(re.sub(r"\*\*", "", trimmed)) > max_plain_len and len(kept) > 3:
+        kept.pop()
+        while len(kept) > 3 and re.sub(r"\*\*", "", kept[-1]).strip(".,;: ").lower() in _DANGLING_CONNECTORS:
+            kept.pop()
+        trimmed = _ensure_trailing_period(re.sub(r"[,;:\-+&/]+$", "", " ".join(kept).strip()).rstrip("."))
+    return trimmed
+
+
 def _format_summary_with_prefix(raw_text: str, max_len: int = 145) -> str:
     """Format a summary string with mandatory 'Summary: ' prefix within max_len chars."""
     clean = re.sub(r"\*\*", "", str(raw_text or "")).strip()
@@ -212,14 +298,21 @@ def _coerce_prefixed_summary(
     *,
     shrink_mode: bool = False,
 ) -> str:
-    """Coerce an LLM summary slot with mandatory 'Summary: ' prefix, period, and length guard."""
+    """Coerce an LLM summary slot with mandatory 'Summary: ' prefix, period, and smart length guard."""
     raw_clean = re.sub(r"\*\*", "", _extract_clean_slot_text(raw_summary)).strip()
     body = re.sub(r"^summary:\s*", "", raw_clean, flags=re.IGNORECASE).strip()
     if not body:
         return default_summary
     cand_clean = _ensure_trailing_period(f"Summary: {body}")
-    max_len = len(default_summary) if shrink_mode and default_summary else 145
-    if len(cand_clean) > 145 or (shrink_mode and default_summary and len(cand_clean) > len(default_summary)):
+    max_len = min(145, len(default_summary)) if shrink_mode and default_summary else 145
+    if len(cand_clean) > max_len:
+        shortened = _shorten_summary_to_limit(cand_clean, max_len)
+        if shortened and len(shortened) >= 45 and shortened.lower().startswith("summary: "):
+            logger.info(
+                "Trimmed over-length %s summary (%d -> %d chars, max=%d).",
+                label, len(cand_clean), len(shortened), max_len,
+            )
+            return shortened
         logger.warning(
             "Reverted out-of-range %s summary (len=%d, max=%d).",
             label, len(cand_clean), max_len,
@@ -322,6 +415,14 @@ def _coerce_slots_strictly(
             else min(max(int(len(orig.value) * (1.35 if allow_length_overflow else 1.25)) + 45, 230), rule_max_val)
         )
         min_len = max(60, int(len(orig.value) * 0.60))
+        if val_clean and len(val_clean) > max_len:
+            trimmed_val = _trim_comma_list_to_limit(val_clean, max_len)
+            if trimmed_val and len(trimmed_val) >= min_len:
+                logger.info(
+                    "Trimmed over-length SKILLS row %d '%s' (%d -> %d chars).",
+                    idx + 1, chosen_label, len(val_clean), len(trimmed_val),
+                )
+                val_clean = trimmed_val
         if not val_clean or len(val_clean) < min_len or len(val_clean) > max_len:
             if val_clean:
                 logger.warning(
@@ -373,7 +474,17 @@ def _coerce_slots_strictly(
             cand_b = _ensure_trailing_period(cand_b)
             plain_len = len(re.sub(r"\*\*", "", cand_b))
             max_b_len = min(target_len, 120) if shrink_mode else 120
-            min_b_len = max(75, int(target_len * 0.65)) if not shrink_mode else 55
+            min_b_len = 50 if shrink_mode else 55
+            if not allow_length_overflow and plain_len > max_b_len and plain_len <= 165:
+                trimmed_b = _smart_trim_bullet_to_limit(cand_b, max_b_len)
+                trimmed_len = len(re.sub(r"\*\*", "", trimmed_b))
+                if min_b_len <= trimmed_len <= max_b_len:
+                    logger.info(
+                        "Trimmed over-length %s bullet %d (%d -> %d chars).",
+                        orig_exp.company_hint, b_idx + 1, plain_len, trimmed_len,
+                    )
+                    cand_b = trimmed_b
+                    plain_len = trimmed_len
             if not allow_length_overflow and (plain_len > max_b_len or plain_len < min_b_len):
                 logger.warning(
                     "Reverted out-of-range %s bullet %d (len=%d, target=%d, bounds=%d..%d).",
@@ -411,6 +522,12 @@ def _coerce_slots_strictly(
             if txt:
                 txt = _ensure_trailing_period(txt)
                 plain_len = len(re.sub(r"\*\*", "", txt))
+                if 121 < plain_len <= 160:
+                    trimmed_a = _smart_trim_bullet_to_limit(txt, 120)
+                    trimmed_len = len(re.sub(r"\*\*", "", trimmed_a))
+                    if 25 <= trimmed_len <= 121:
+                        txt = trimmed_a
+                        plain_len = trimmed_len
                 if 25 <= plain_len <= 121:
                     cand_ach_texts.append(txt)
                     valid_any = True
@@ -619,7 +736,17 @@ def _coerce_slots_strictly(
             cand_b = _ensure_trailing_period(cand_b)
             plain_len = len(re.sub(r"\*\*", "", cand_b))
             max_b_len = min(target_len, 120) if shrink_mode else 120
-            min_b_len = max(75, int(target_len * 0.65)) if not shrink_mode else 55
+            min_b_len = 50 if shrink_mode else 55
+            if not allow_length_overflow and plain_len > max_b_len and plain_len <= 165:
+                trimmed_b = _smart_trim_bullet_to_limit(cand_b, max_b_len)
+                trimmed_len = len(re.sub(r"\*\*", "", trimmed_b))
+                if min_b_len <= trimmed_len <= max_b_len:
+                    logger.info(
+                        "Trimmed over-length %s project bullet %d (%d -> %d chars).",
+                        selected_title, b_idx + 1, plain_len, trimmed_len,
+                    )
+                    cand_b = trimmed_b
+                    plain_len = trimmed_len
             if not allow_length_overflow and (plain_len > max_b_len or plain_len < min_b_len):
                 logger.warning(
                     "Reverted out-of-range %s project bullet %d (len=%d, target=%d, bounds=%d..%d).",
@@ -849,6 +976,7 @@ def optimize_resume_latex(
     evaluation: ResumeMatchEvaluation,
     attempt: int = 1,
     candidate_profile_truth: str = "",
+    attempt_notes: Optional[List[str]] = None,
 ) -> str:
     """Dynamically tailor resume content obeying the complete Resume_Creation_Rules.md."""
     template = parse_resume_template(profile_name, latex_source)
@@ -865,6 +993,7 @@ def optimize_resume_latex(
         attempt=attempt,
         project_catalog=build_project_catalog_prompt_payload(),
         rules_text=rules_text,
+        attempt_notes=attempt_notes,
     )
 
     try:
@@ -875,6 +1004,108 @@ def optimize_resume_latex(
     coerced = _coerce_slots_strictly(template, raw_slots, allow_length_overflow=False)
     rendered = render_template_latex(template, coerced)
     return _validate_and_repair_rendered(rendered, latex_source, f"Optimization attempt {attempt}")
+
+
+def condense_latex_for_one_page(
+    latex_source: str,
+    job_keywords: Optional[Set[str]] = None,
+) -> Optional[str]:
+    """Deterministically perform one rule-compliant height reduction step toward a 1-page fit."""
+    template = parse_resume_template("Resume", latex_source)
+    kw_low = {str(k).strip().lower() for k in (job_keywords or set()) if str(k).strip()}
+
+    def _bullet_keep_score(bullet_text: str) -> Tuple[int, int, int]:
+        plain = re.sub(r"\*\*", "", bullet_text).strip()
+        low = plain.lower()
+        kw_hits = sum(1 for kw in kw_low if kw in low) if kw_low else 0
+        bold_cnt = bullet_text.count("**") // 2
+        # Prefer dropping longer, lower-keyword bullets first to maximize vertical space savings
+        return (kw_hits, bold_cnt, -len(plain))
+
+    exps = [list(e.bullets) for e in template.experiences]
+    exp_summaries = [_format_summary_with_prefix(e.summary, 145) if e.summary else "" for e in template.experiences]
+    exp_roles = [e.role_title for e in template.experiences]
+    projects = [
+        {
+            "header_prefix": p.header_prefix,
+            "tech_stack": p.tech_stack,
+            "summary": _format_summary_with_prefix(p.summary, 145) if p.summary else "",
+            "summary_prefix": p.summary_prefix,
+            "summary_suffix": p.summary_suffix,
+            "bullets": list(p.bullets),
+            "inline_links": dict(p.inline_links),
+        }
+        for p in template.projects
+    ]
+
+    reduced = False
+    # 1. Trim extra bullets (> 3) from the project with most bullets (ties -> last project)
+    over_proj_indices = [i for i, p in enumerate(projects) if len(p["bullets"]) > 3]
+    if over_proj_indices:
+        p_idx = max(over_proj_indices, key=lambda i: (len(projects[i]["bullets"]), i))
+        p_bullets = projects[p_idx]["bullets"]
+        drop_idx = min(range(len(p_bullets)), key=lambda j: _bullet_keep_score(p_bullets[j]))
+        p_bullets.pop(drop_idx)
+        reduced = True
+    # 2. Else if 3 projects remain (already at 3 bullets each), drop lowest-relevance non-first project
+    elif len(projects) > 2:
+        drop_p_idx = min(
+            range(1, len(projects)),
+            key=lambda i: (
+                sum(_bullet_keep_score(b)[0] for b in projects[i]["bullets"]),
+                -i,
+            ),
+        )
+        projects.pop(drop_p_idx)
+        reduced = True
+    # 3. Else trim excess WORK EXPERIENCE bullets (> 8), keeping the top 2 anchor bullets when > 8
+    elif exps and len(exps[0]) > 8:
+        cand_range = range(2, len(exps[0])) if len(exps[0]) > 9 else range(len(exps[0]))
+        drop_idx = min(cand_range, key=lambda j: _bullet_keep_score(exps[0][j]))
+        exps[0].pop(drop_idx)
+        reduced = True
+    # 4. Else tighten the longest wrapping bullet (> 104 plain chars) to snap back onto 1 visual line
+    else:
+        longest_loc: Optional[Tuple[str, int, int, int]] = None
+        if exps:
+            for j, b in enumerate(exps[0]):
+                plen = len(re.sub(r"\*\*", "", b).strip())
+                if plen > 104 and (longest_loc is None or plen > longest_loc[3]):
+                    longest_loc = ("exp", 0, j, plen)
+        for pi, p in enumerate(projects):
+            for j, b in enumerate(p["bullets"]):
+                plen = len(re.sub(r"\*\*", "", b).strip())
+                if plen > 104 and (longest_loc is None or plen > longest_loc[3]):
+                    longest_loc = ("proj", pi, j, plen)
+        if longest_loc is not None:
+            kind, pi, j, _ = longest_loc
+            target_b = exps[0][j] if kind == "exp" else projects[pi]["bullets"][j]
+            snapped = _smart_trim_bullet_to_limit(target_b, 100)
+            if len(re.sub(r"\*\*", "", snapped)) < len(re.sub(r"\*\*", "", target_b)):
+                if kind == "exp":
+                    exps[0][j] = snapped
+                else:
+                    projects[pi]["bullets"][j] = snapped
+                reduced = True
+
+    if not reduced:
+        return None
+
+    slots = ResumeContentSlots(
+        headline=template.headline,
+        skills=[(s.label, s.value.rstrip(".")) for s in template.skills],
+        experiences=exps,
+        projects=projects,
+        experience_summaries=exp_summaries,
+        experience_roles=exp_roles,
+    )
+    rendered = render_template_latex(template, slots)
+    ok, _ = validate_latex_against_rules(
+        rendered,
+        reference_latex=latex_source,
+        allowed_urls=_get_allowed_catalog_urls(),
+    )
+    return rendered if ok else None
 
 
 def tighten_resume_latex_with_llm(latex_source: str, page_count: int) -> str:

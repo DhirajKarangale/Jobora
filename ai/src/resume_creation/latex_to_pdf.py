@@ -335,6 +335,7 @@ def compile_latex_to_pdf(
     verify_rules: bool = True,
     llm_repair_fn: Optional[Callable[[str, List[str]], str]] = None,
     allowed_urls: Optional[Iterable[str]] = None,
+    deterministic_condense_fn: Optional[Callable[[str], Optional[str]]] = None,
 ) -> PdfBuildResult:
     """Compile LaTeX source to PDF via PyTinyTeX and enforce:
     1. Strictly 1-page output (layout locked by default; condenses wording via `llm_tighten_fn`).
@@ -445,6 +446,29 @@ def compile_latex_to_pdf(
                     adjustments.append(f"llm_content_condense_round_{rnd}")
                     llm_base_latex = condensed_latex
                     current_latex = condensed_latex
+                    last_pdf_path = cand_pdf
+                    last_pages = cand_pages
+                    if cand_pages == 1 and cand_pdf:
+                        break
+
+            # Deterministic 1-page condensation fallback (trim extra project bullets / 3rd project, layout locked)
+            if last_pages != 1 and deterministic_condense_fn is not None:
+                for d_rnd in range(1, 9):
+                    try:
+                        det_condensed = deterministic_condense_fn(current_latex)
+                    except Exception as det_err:
+                        logger.warning("Deterministic 1-page condense round %d failed: %s", d_rnd, det_err)
+                        break
+                    if not det_condensed or det_condensed == current_latex:
+                        break
+                    ok, cand_pdf, cand_pages, cand_err = _compile_once(
+                        det_condensed, tmpdir, engine=engine, auto_install=auto_install
+                    )
+                    if not ok:
+                        logger.warning("Deterministic condensed LaTeX round %d failed to compile: %s", d_rnd, cand_err)
+                        break
+                    adjustments.append(f"deterministic_condense_round_{d_rnd}")
+                    current_latex = det_condensed
                     last_pdf_path = cand_pdf
                     last_pages = cand_pages
                     if cand_pages == 1 and cand_pdf:

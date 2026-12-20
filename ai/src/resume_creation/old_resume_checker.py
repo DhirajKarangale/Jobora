@@ -1,4 +1,5 @@
 import datetime
+import hashlib
 import logging
 import os
 import re
@@ -12,6 +13,7 @@ from resume_creation.manager import get_generated_resumes_dir
 from resume_creation.matching import (
     _ALL_KNOWN_TECH_TOKENS,
     _DATE_RANGE_RE,
+    _RESP_PROSE_FLUFF,
     _STOPWORDS,
     _STRICT_SYNONYMS,
     _build_structured_diagnostics,
@@ -23,6 +25,7 @@ from resume_creation.matching import (
     _extract_meaningful_terms,
     _is_concrete_tech_requirement,
     _parse_resume_sections,
+    _score_skill_expression,
     _strict_candidates_for_term,
     _term_present_in,
     compute_deterministic_keyword_overlap,
@@ -73,7 +76,7 @@ _BOILERPLATE_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 
-_NON_TECH_RESP_FLUFF: Set[str] = _STOPWORDS | {
+_NON_TECH_RESP_FLUFF: Set[str] = _STOPWORDS | _RESP_PROSE_FLUFF | {
     "ability", "across", "agile", "ambiguous", "articulate", "assist", "attitude",
     "autonomy", "business", "clean", "clear", "closely", "codebase", "collaborate",
     "collaboration", "communicate", "communication", "company", "complex", "constraints",
@@ -131,7 +134,35 @@ _TOKEN_CANONICAL_MAP: Dict[str, str] = {
 }
 
 _PDF_TEXT_CACHE: Dict[str, Tuple[Tuple[int, int], int, str]] = {}
+_RESUME_CTX_CACHE: Dict[str, Dict[str, Any]] = {}
 _MAX_PDF_CACHE_ENTRIES = 512
+
+
+def _get_cached_resume_context(resume_text: str) -> Dict[str, Any]:
+    """Return cached parsed sections and lowercase/raw slices for a normalized resume."""
+    text = resume_text or ""
+    key = hashlib.sha1(text.encode("utf-8", errors="ignore")).hexdigest()
+    cached = _RESUME_CTX_CACHE.get(key)
+    if cached is not None and cached.get("text_len") == len(text):
+        return cached
+
+    sections = _parse_resume_sections(text)
+    exp_proj_raw = f"{sections.get('experience', '')}\n{sections.get('projects', '')}\n{sections.get('achievements', '')}"
+    skills_raw = sections.get("skills", "")
+    ctx = {
+        "text_len": len(text),
+        "sections": sections,
+        "full_raw": text,
+        "full_lower": text.lower(),
+        "exp_proj_raw": exp_proj_raw,
+        "exp_proj_lower": exp_proj_raw.lower(),
+        "skills_raw": skills_raw,
+        "skills_lower": skills_raw.lower(),
+    }
+    if len(_RESUME_CTX_CACHE) >= _MAX_PDF_CACHE_ENTRIES:
+        _RESUME_CTX_CACHE.clear()
+    _RESUME_CTX_CACHE[key] = ctx
+    return ctx
 
 
 @dataclass
@@ -722,7 +753,7 @@ def _score_weighted_skill_list(
     adjacent_concrete: List[str] = []
 
     for kw in keywords:
-        status, adj_hits = _classify_skill_expression(
+        status, adj_hits, expr_credit = _score_skill_expression(
             kw,
             full_lower,
             exp_proj_lower,
@@ -739,7 +770,7 @@ def _score_weighted_skill_list(
         ):
             w += 0.5
 
-        credit = _status_credit(status)
+        credit = expr_credit if status != "MISSING" else _status_credit(status)
         total_w += w
         earned_w += w * credit
 
@@ -868,7 +899,10 @@ def _score_domain_and_role_alignment(
         if t not in {
             "software", "engineer", "engineering", "developer", "development",
             "senior", "junior", "associate", "lead", "staff", "principal",
-            "founding", "specialist", "analyst", "professional",
+            "founding", "specialist", "analyst", "professional", "architect",
+            "consultant", "manager", "coordinator", "executive", "officer",
+            "member", "technician", "intern", "trainee", "graduate", "fresher",
+            "systems", "solutions", "enterprise", "technical", "sage",
             "ii", "iii", "iv", "i", "full", "stack", "end",
         }
     ]
@@ -933,13 +967,14 @@ def score_resume_against_jd(
     jd_kw = extracted_jd or extract_jd_keywords(job_info)
     ref = reference_date or datetime.date.today()
 
-    sections = _parse_resume_sections(resume_text)
-    full_raw = resume_text or ""
-    exp_proj_raw = f"{sections.get('experience', '')}\n{sections.get('projects', '')}\n{sections.get('achievements', '')}"
-    skills_raw = sections.get("skills", "")
-    full_lower = full_raw.lower()
-    exp_proj_lower = exp_proj_raw.lower()
-    skills_lower = skills_raw.lower()
+    ctx = _get_cached_resume_context(resume_text)
+    sections = ctx["sections"]
+    full_raw = ctx["full_raw"]
+    exp_proj_raw = ctx["exp_proj_raw"]
+    skills_raw = ctx["skills_raw"]
+    full_lower = ctx["full_lower"]
+    exp_proj_lower = ctx["exp_proj_lower"]
+    skills_lower = ctx["skills_lower"]
 
     # Reuse `matching.py` telemetry for full requirement/experience breakdown
     augmented_job_info = dict(job_info)
@@ -983,8 +1018,14 @@ def score_resume_against_jd(
         general_weight=0.8,
     )
 
-    resp_score = _score_responsibilities_alignment(
+    raw_resp_score = _score_responsibilities_alignment(
         jd_kw, exp_proj_lower, exp_proj_raw, skills_lower, skills_raw
+    )
+    sem_sim = float(telemetry.get("semantic_similarity", raw_resp_score))
+    resp_score = (
+        0.55 * raw_resp_score + 0.45 * sem_sim
+        if (jd_kw.responsibility_terms or jd_kw.responsibility_phrases)
+        else max(raw_resp_score, sem_sim)
     )
     domain_score = _score_domain_and_role_alignment(
         jd_kw, sections, full_raw, domain_fit=telemetry.get("domain_fit")
@@ -1151,7 +1192,7 @@ def _build_direct_reuse_evaluation(
         llm_selection_prob=None,
         is_eligible=True,
     )
-    chances = "VERY_HIGH" if (score_rounded > 95.0 and sel_prob >= 85.0 and not missing_mand) else "HIGH"
+    chances = "VERY_HIGH" if (score_rounded >= 95.0 and sel_prob >= 85.0 and not missing_mand) else "HIGH"
     matched_role = best.headline[:80] if best.headline else _derive_default_matched_role(profile_name, job_info)
     gap_dict, gap_bullets, rejection_reasons, resume_improvements = _build_structured_diagnostics(
         telemetry,

@@ -1,4 +1,5 @@
 import datetime
+from functools import lru_cache
 import json
 import logging
 import math
@@ -146,7 +147,8 @@ _STRICT_SYNONYMS: Dict[str, Tuple[str, ...]] = {
     "vector database": ("vector database", "vector databases", "vector db", "vector dbs", "vector store", "vector stores"),
     "microservices": ("microservices", "microservice architecture", "microservices architecture"),
     "distributed systems": ("distributed systems", "distributed system", "distributed architecture"),
-    "serverless": ("serverless", "aws lambda", "cloud functions"),
+    "serverless": ("serverless", "aws lambda", "cloud functions", "cloud run", "gcp cloud run", "google cloud run"),
+    "observability": ("observability", "llm observability", "ai observability", "tracing", "opentelemetry", "otel"),
     "sql": ("sql", "t-sql", "pl/sql"),
     "nosql": ("nosql", "no-sql"),
     "prisma": ("prisma", "prisma orm"),
@@ -193,7 +195,7 @@ _ADJACENT_TECH_GROUPS: Tuple[Tuple[str, ...], ...] = (
     ("vector database", "qdrant", "faiss", "pgvector", "pinecone", "chroma", "chromadb", "weaviate", "milvus"),
     ("postgresql", "postgres", "mysql", "mssql", "sql server", "oracle", "sqlite", "mariadb"),
     ("mongodb", "dynamodb", "cassandra", "couchdb", "firestore"),
-    ("aws", "gcp", "azure", "google cloud"),
+    ("aws", "gcp", "azure", "google cloud", "oci", "oracle cloud", "oracle cloud infrastructure"),
     ("ci/cd", "jenkins", "github actions", "gitlab ci", "circleci", "azure devops"),
     ("langgraph", "langchain", "llamaindex", "crewai", "autogen", "semantic kernel", "google adk", "claude agent sdk"),
     ("langsmith", "langfuse", "ragas", "deepeval", "arize", "braintrust"),
@@ -297,9 +299,9 @@ _SEMANTIC_CONCEPT_CLUSTERS: Dict[str, Set[str]] = {
         "qdrant", "faiss", "pgvector", "pinecone",
     },
     "backend_api": {
-        "api", "apis", "rest", "restful", "fastapi", "spring boot", "express",
+        "api", "apis", "rest", "restful", "rest api", "fastapi", "spring boot", "express",
         "nestjs", "endpoint", "endpoints", "middleware", "pagination",
-        "idempotency", "rate limiting", "authentication", "authorization",
+        "idempotency", "rate limiting", "authentication", "authorization", "microservices",
     },
     "distributed_async": {
         "distributed", "kafka", "queue", "worker", "workers", "async", "asynchronous",
@@ -323,7 +325,8 @@ _SEMANTIC_CONCEPT_CLUSTERS: Dict[str, Set[str]] = {
     },
     "testing_quality": {
         "test", "tests", "testing", "unit", "integration", "pytest", "jest",
-        "junit", "playwright", "cypress", "e2e", "tdd", "qa", "verification",
+        "junit", "mockito", "wiremock", "testcontainers", "playwright", "cypress",
+        "e2e", "tdd", "qa", "verification", "evals", "ragas", "langsmith",
     },
     "ml_dl_training": {
         "pytorch", "tensorflow", "fine-tuning", "training", "inference", "vllm",
@@ -384,6 +387,59 @@ _PAIR_SPLIT_COMPOUNDS: Dict[str, Tuple[str, str]] = {
     "css/html": ("css", "html"),
 }
 
+_UMBRELLA_EVIDENCE_MAP: Dict[str, Tuple[str, ...]] = {
+    "backend development": ("spring boot", "fastapi", "node.js", "express.js", "nestjs", "microservices", "rest api"),
+    "backend engineering": ("spring boot", "fastapi", "node.js", "express.js", "nestjs", "microservices", "rest api"),
+    "server-side development": ("spring boot", "fastapi", "node.js", "express.js", "nestjs", "microservices", "rest api"),
+    "frontend development": ("react", "next.js", "vue.js", "angular", "typescript", "javascript", "mfe"),
+    "frontend engineering": ("react", "next.js", "vue.js", "angular", "typescript", "javascript", "mfe"),
+    "databases": ("postgresql", "mysql", "mssql", "mongodb", "sqlite", "cassandra", "redis", "qdrant", "faiss", "sql", "nosql"),
+    "database": ("postgresql", "mysql", "mssql", "mongodb", "sqlite", "cassandra", "redis", "qdrant", "faiss", "sql", "nosql"),
+    "rdbms": ("postgresql", "mysql", "mssql", "sqlite", "sql"),
+    "data stores": ("postgresql", "mysql", "mssql", "mongodb", "redis", "qdrant", "faiss"),
+    "apis": ("rest", "rest api", "graphql", "grpc", "fastapi", "openfeign", "endpoints"),
+    "api": ("rest", "rest api", "graphql", "grpc", "fastapi", "openfeign", "endpoints"),
+    "api development": ("rest", "rest api", "graphql", "grpc", "fastapi", "openfeign"),
+    "api integration": ("rest", "rest api", "graphql", "grpc", "openfeign", "webhooks"),
+    "web services": ("rest", "rest api", "graphql", "grpc", "spring boot", "fastapi"),
+    "asynchronous programming": ("asyncio", "async", "redis streams", "celery", "kafka", "rabbitmq", "websockets", "sse", "worker pools", "dlq"),
+    "async programming": ("asyncio", "async", "redis streams", "celery", "kafka", "rabbitmq", "websockets", "sse", "worker pools"),
+    "async processing": ("asyncio", "async", "redis streams", "celery", "kafka", "rabbitmq", "worker pools", "dlq"),
+    "cloud deployment": ("aws", "gcp", "azure", "cloud run", "docker", "kubernetes", "snowpark", "vercel"),
+    "cloud infrastructure": ("aws", "gcp", "azure", "cloud run", "docker", "kubernetes", "terraform"),
+    "cloud platforms": ("aws", "gcp", "azure", "cloud run", "snowpark"),
+    "cloud-native development": ("docker", "kubernetes", "microservices", "cloud run", "aws", "gcp", "azure"),
+    "security basics": ("rbac", "spring security", "jwt", "oauth", "prompt-injection defense", "guardrails", "sqlcipher", "api security"),
+    "application security": ("rbac", "spring security", "jwt", "oauth", "guardrails", "api security"),
+    "authentication": ("spring security", "jwt", "oauth", "oauth 2.0", "rbac", "http-only cookie sessions"),
+    "authorization": ("spring security", "jwt", "oauth", "oauth 2.0", "rbac"),
+    "authentication and authorization": ("spring security", "jwt", "oauth", "oauth 2.0", "rbac"),
+    "identity authentication and authorization": ("spring security", "jwt", "oauth", "oauth 2.0", "rbac"),
+    "security paradigms related to authentication and authorization": ("spring security", "jwt", "oauth", "oauth 2.0", "rbac", "api security"),
+    "web client and server architecture": ("react", "rest", "rest api", "spring boot", "node.js", "fastapi", "express.js", "bff", "microservices"),
+    "ai observability": ("langsmith", "langfuse", "ragas", "observability", "opentelemetry", "structured logging"),
+    "llm observability": ("langsmith", "langfuse", "ragas", "observability", "structured logging"),
+    "observability platforms": ("langsmith", "langfuse", "prometheus", "grafana", "datadog", "opentelemetry", "structured logging"),
+    "monitoring and observability": ("langsmith", "langfuse", "prometheus", "grafana", "datadog", "opentelemetry", "structured logging"),
+    "tracing frameworks": ("langsmith", "langfuse", "opentelemetry"),
+    "automated testing": ("junit", "mockito", "jest", "react testing library", "pytest", "playwright", "cypress", "wiremock", "testcontainers"),
+    "automated testing frameworks": ("junit", "mockito", "jest", "react testing library", "pytest", "playwright", "cypress", "wiremock", "testcontainers"),
+    "unit testing": ("junit", "mockito", "jest", "react testing library", "pytest"),
+    "ai-assisted development tools": ("cursor", "github copilot", "claude code", "copilot"),
+}
+
+_RESP_PROSE_FLUFF: Set[str] = {
+    "implement", "implementing", "follow", "following", "internal", "conventions",
+    "standard", "standards", "procedures", "decisions", "peers", "manager",
+    "project", "projects", "lead", "leading", "understand", "tasks", "review",
+    "reviews", "contribute", "contributing", "high-volume", "partner", "partnering",
+    "cross-functional", "business", "units", "conduct", "identify", "resolve",
+    "issues", "ceremonies", "discussions", "components", "enhancements",
+    "requirements", "functionality", "translate", "participate", "collaborate",
+    "deliver", "ensure", "maintain", "support", "agile", "sdlc", "best",
+    "practices", "clean", "reusable", "quality", "modern", "various", "needs",
+}
+
 
 def _compute_semantic_similarity(
     jd_text: str,
@@ -393,6 +449,7 @@ def _compute_semantic_similarity(
     """Deterministic concept-cluster + bigram/unigram TF cosine similarity (stdlib only)."""
     jd_clean = (jd_text or "").lower()
     ev_clean = (resume_exp_proj_text or resume_text or "").lower()
+    full_clean = (resume_text or "").lower()
 
     matched_concepts: List[str] = []
     missing_concepts: List[str] = []
@@ -405,21 +462,22 @@ def _compute_semantic_similarity(
             continue
         required_clusters += 1
         res_hits = sum(1 for t in terms if _contains_token(ev_clean, t))
+        full_hits = sum(1 for t in terms if _contains_token(full_clean, t)) if res_hits == 0 else res_hits
         if res_hits >= 2 or (jd_hits == 1 and res_hits >= 1):
             matched_concepts.append(name)
             matched_score += 1.0
-        elif res_hits >= 1:
+        elif res_hits >= 1 or full_hits >= 1:
             matched_concepts.append(f"{name} (partial)")
-            matched_score += 0.5
+            matched_score += 0.6
         else:
             missing_concepts.append(name)
 
-    concept_cov = (matched_score / required_clusters) if required_clusters > 0 else 0.5
+    concept_cov = (matched_score / required_clusters) if required_clusters > 0 else 0.70
 
     def _tokens_for_cos(text: str) -> Counter:
         words = [
             w for w in re.findall(r"[a-z][a-z0-9+#.-]{1,}", text)
-            if w.rstrip(".-") not in _STOPWORDS and len(w.rstrip(".-")) >= 2
+            if w.rstrip(".-") not in _STOPWORDS and w.rstrip(".-") not in _RESP_PROSE_FLUFF and len(w.rstrip(".-")) >= 2
         ]
         counts: Counter = Counter(words)
         for i in range(len(words) - 1):
@@ -427,20 +485,21 @@ def _compute_semantic_similarity(
         return counts
 
     v1 = _tokens_for_cos(jd_clean[:6000])
-    v2 = _tokens_for_cos(ev_clean[:6000])
+    v2 = _tokens_for_cos((ev_clean or full_clean)[:6000])
     if not v1 or not v2:
-        cos_sim = 0.0
+        cos_sim = 0.5 if required_clusters == 0 else 0.0
     else:
         dot = sum(cnt * v2[tok] for tok, cnt in v1.items() if tok in v2)
         n1 = math.sqrt(sum(c * c for c in v1.values()))
         n2 = math.sqrt(sum(c * c for c in v2.values()))
         cos_sim = (dot / (n1 * n2)) if (n1 > 0 and n2 > 0) else 0.0
 
-    blended = round(min(1.0, 0.55 * concept_cov + 0.45 * min(1.0, cos_sim * 1.45)), 3)
+    blended = round(min(1.0, 0.60 * concept_cov + 0.40 * min(1.0, cos_sim * 1.55)), 3)
     return {
         "similarity": blended,
         "concept_coverage": round(concept_cov, 3),
         "cosine_similarity": round(cos_sim, 3),
+        "required_clusters": required_clusters,
         "matched_concepts": matched_concepts,
         "missing_concepts": missing_concepts,
     }
@@ -1013,6 +1072,14 @@ def _term_present_in(text_lower: str, term: str, text_raw: str = "") -> bool:
         has_ml = any(_term_present_in(text_lower, ml_t, text_raw) for ml_t in ("machine learning", "deep learning", "pytorch", "tensorflow", "scikit-learn"))
         has_ai = any(_term_present_in(text_lower, ai_t, text_raw) for ai_t in ("genai", "llm", "agentic ai", "rag", "nlp"))
         return bool(has_explicit or (has_ml and (has_ai or _contains_token(text_lower, "ai"))))
+    if norm_t in _UMBRELLA_EVIDENCE_MAP:
+        if any(_contains_token(text_lower, cand) for cand in _UMBRELLA_EVIDENCE_MAP[norm_t]):
+            return True
+    if norm_t in ("full-stack development", "full stack development", "fullstack development", "full-stack", "full stack"):
+        has_fe = any(_contains_token(text_lower, cand) for cand in _UMBRELLA_EVIDENCE_MAP["frontend development"])
+        has_be = any(_contains_token(text_lower, cand) for cand in _UMBRELLA_EVIDENCE_MAP["backend development"])
+        if has_fe and has_be:
+            return True
 
     for cand in _strict_candidates_for_term(term):
         if cand == "go":
@@ -1127,7 +1194,16 @@ def _are_paren_items_same_family(items: List[str]) -> bool:
     return False
 
 
-def _classify_single_clause(
+_STATUS_CREDIT: Dict[str, float] = {
+    "MISSING": 0.0,
+    "ADJACENT": 0.30,
+    "PARTIAL": 0.45,
+    "EXACT_SKILLS": 0.60,
+    "EXACT_EXP": 1.0,
+}
+
+
+def _score_single_clause(
     clause: str,
     full_lower: str,
     exp_proj_lower: str,
@@ -1136,14 +1212,11 @@ def _classify_single_clause(
     exp_proj_raw: str = "",
     skills_raw: str = "",
     _allow_compound_split: bool = True,
-) -> Tuple[str, List[str]]:
-    """Classify one non-OR skill clause into:
-    'EXACT_EXP', 'EXACT_SKILLS', 'PARTIAL', 'ADJACENT', or 'MISSING'.
-    Returns (status, adjacent_hits).
-    """
+) -> Tuple[str, List[str], float]:
+    """Classify one non-OR skill clause and compute granular evidence credit in [0.0, 1.0]."""
     raw = re.sub(r"\s+", " ", (clause or "").strip().lower())
     if not raw:
-        return "MISSING", []
+        return "MISSING", [], 0.0
 
     # Check paired slash compounds ("html/css", "ai/ml") before decomposition
     if raw in _PAIR_SPLIT_COMPOUNDS:
@@ -1153,41 +1226,41 @@ def _classify_single_clause(
         s1 = e1 or _term_present_in(skills_lower, t1, skills_raw) or _term_present_in(full_lower, t1, full_raw)
         s2 = e2 or _term_present_in(skills_lower, t2, skills_raw) or _term_present_in(full_lower, t2, full_raw)
         if e1 and e2:
-            return "EXACT_EXP", []
+            return "EXACT_EXP", [], 1.0
         if s1 and s2:
-            return "EXACT_SKILLS", []
+            return "EXACT_SKILLS", [], (0.80 if (e1 or e2) else 0.60)
         if s1 or s2:
-            return "PARTIAL", []
-        return "MISSING", []
+            return "PARTIAL", [], (0.50 if (e1 or e2) else 0.35)
+        return "MISSING", [], 0.0
 
     if raw == "ai/ml":
         if _term_present_in(exp_proj_lower, "ai/ml", exp_proj_raw):
-            return "EXACT_EXP", []
+            return "EXACT_EXP", [], 1.0
         if _term_present_in(full_lower, "ai/ml", full_raw):
-            return "EXACT_SKILLS", []
+            return "EXACT_SKILLS", [], 0.60
         has_any_ai = any(_term_present_in(full_lower, t, full_raw) for t in ("genai", "llm", "agentic ai", "rag", "nlp", "machine learning", "pytorch", "tensorflow"))
         if has_any_ai:
-            return "PARTIAL", []
-        return "MISSING", []
+            return "PARTIAL", [], 0.50
+        return "MISSING", [], 0.0
 
     # Handle explicit version-lower conflicts like "Java 17+" vs "Java 8" -> PARTIAL
     ver_exp = _check_version_requirement(exp_proj_lower, raw, text_raw=exp_proj_raw)
     ver_full = _check_version_requirement(full_lower, raw, text_raw=full_raw)
     if ver_exp == "EXACT":
-        return "EXACT_EXP", []
+        return "EXACT_EXP", [], 1.0
     if ver_full == "EXACT":
-        return "EXACT_SKILLS", []
+        return "EXACT_SKILLS", [], 0.60
     if ver_full == "LOWER":
-        return "PARTIAL", []
+        return "PARTIAL", [], 0.45
 
     # Split top-level conjunctive clauses (e.g. "RESTful APIs and microservices",
-    # "Knowledge of distributed systems & Kafka", "Strong problem solving and React")
+    # "Knowledge of distributed systems & Kafka", "OCI, AWS, Azure, Google Cloud")
     if _allow_compound_split:
         stripped_raw = _strip_leading_qualifiers(raw)
         sub_clauses = _split_top_level_and_clauses(stripped_raw)
         if len(sub_clauses) > 1 or (len(sub_clauses) == 1 and sub_clauses[0] != raw and stripped_raw != raw):
             sub_results = [
-                _classify_single_clause(
+                _score_single_clause(
                     sc,
                     full_lower,
                     exp_proj_lower,
@@ -1199,17 +1272,33 @@ def _classify_single_clause(
                 )
                 for sc in sub_clauses
             ]
-            statuses = [st for st, _ in sub_results]
-            sub_adj = sorted({a for _, adjs in sub_results for a in adjs})[:4]
+            statuses = [st for st, _, _ in sub_results]
+            sub_credits = [cr for _, _, cr in sub_results]
+            avg_credit = sum(sub_credits) / len(sub_credits) if sub_credits else 0.0
+            sub_adj = sorted({a for _, adjs, _ in sub_results for a in adjs})[:4]
+
+            # Top-level comma lists of same-family technologies (e.g. "OCI, AWS, Azure, GCP") are disjunctive
+            if len(sub_clauses) > 1 and _are_paren_items_same_family(sub_clauses):
+                if "EXACT_EXP" in statuses:
+                    return "EXACT_EXP", [], 1.0
+                if "EXACT_SKILLS" in statuses:
+                    return "EXACT_SKILLS", [], 0.60
+                if "PARTIAL" in statuses:
+                    return "PARTIAL", sub_adj, round(max(sub_credits), 3)
+                if "ADJACENT" in statuses:
+                    return "ADJACENT", sub_adj, 0.30
+                return "MISSING", [], 0.0
+
             if all(st == "EXACT_EXP" for st in statuses):
-                return "EXACT_EXP", []
+                return "EXACT_EXP", [], 1.0
             if all(st in ("EXACT_EXP", "EXACT_SKILLS") for st in statuses):
-                return ("EXACT_SKILLS" if "EXACT_SKILLS" in statuses else "EXACT_EXP"), []
+                st_out = "EXACT_SKILLS" if "EXACT_SKILLS" in statuses else "EXACT_EXP"
+                return st_out, [], round(min(0.95, max(_STATUS_CREDIT[st_out], avg_credit)), 3)
             if any(st in ("EXACT_EXP", "EXACT_SKILLS", "PARTIAL", "ADJACENT") for st in statuses):
                 if all(st == "ADJACENT" for st in statuses):
-                    return "ADJACENT", sub_adj
-                return "PARTIAL", sub_adj
-            return "MISSING", []
+                    return "ADJACENT", sub_adj, 0.30
+                return "PARTIAL", sub_adj, round(min(0.92, max(0.35, avg_credit)), 3)
+            return "MISSING", [], 0.0
         raw = stripped_raw or raw
 
     outer = re.sub(r"\([^)]*\)", "", raw).strip()
@@ -1237,14 +1326,15 @@ def _classify_single_clause(
 
     if not parens:
         if outer_status != "MISSING":
-            return outer_status, []
+            return outer_status, [], _STATUS_CREDIT[outer_status]
         adj = _find_adjacent_hits(full_lower, outer or raw, full_raw)
-        return ("ADJACENT", adj) if adj else ("MISSING", [])
+        return ("ADJACENT", adj, 0.30) if adj else ("MISSING", [], 0.0)
 
     # Evaluate parenthetical items:
     # - Disjunctive examples ("e.g. Qdrant, FAISS, Pinecone" / "A or B" / "A / B" / same-family tools) -> 1 match suffices
-    # - Conjunctive sets ("AWS, Kubernetes, Terraform") -> partial if only a subset matches
+    # - Conjunctive sets ("AWS, Kubernetes, Terraform") -> granular partial credit
     paren_statuses: List[str] = []
+    paren_credits: List[float] = []
     paren_adj: List[str] = []
     exact_matched_cands: Set[str] = set()
     any_disjunctive = False
@@ -1282,42 +1372,117 @@ def _classify_single_clause(
         if is_disj:
             if item_hits_exp > 0:
                 paren_statuses.append("EXACT_EXP")
+                paren_credits.append(1.0)
             elif item_hits_sk > 0:
                 paren_statuses.append("EXACT_SKILLS")
+                paren_credits.append(0.60)
             elif item_adj_cnt > 0:
                 paren_statuses.append("ADJACENT")
+                paren_credits.append(0.30)
             else:
                 paren_statuses.append("MISSING")
+                paren_credits.append(0.0)
         else:
+            raw_c = (item_hits_exp * 1.0 + item_hits_sk * 0.60 + item_adj_cnt * 0.30) / len(items)
             if total_exact == len(items):
-                paren_statuses.append("EXACT_EXP" if item_hits_exp > 0 else "EXACT_SKILLS")
+                st_p = "EXACT_EXP" if item_hits_exp > 0 else "EXACT_SKILLS"
+                paren_statuses.append(st_p)
+                paren_credits.append(round(min(1.0, max(_STATUS_CREDIT[st_p], raw_c)), 3))
             elif total_exact > 0 or item_adj_cnt > 0:
                 paren_statuses.append("PARTIAL")
+                paren_credits.append(round(min(0.92, max(0.35, raw_c)), 3))
             else:
                 paren_statuses.append("MISSING")
+                paren_credits.append(0.0)
 
     if not paren_statuses:
         if outer_status != "MISSING":
-            return outer_status, []
+            return outer_status, [], _STATUS_CREDIT[outer_status]
         adj = _find_adjacent_hits(full_lower, outer or raw, full_raw)
-        return ("ADJACENT", adj) if adj else ("MISSING", [])
+        return ("ADJACENT", adj, 0.30) if adj else ("MISSING", [], 0.0)
 
+    paren_avg = sum(paren_credits) / len(paren_credits)
+    outer_c = _STATUS_CREDIT.get(outer_status, 0.0)
     # Never report an item as merely adjacent if it was itself already exact-matched in the list
     dedup_adj = sorted(a for a in set(paren_adj) if a not in exact_matched_cands)[:4]
     if all(st == "EXACT_EXP" for st in paren_statuses):
-        return "EXACT_EXP", []
+        return "EXACT_EXP", [], 1.0
     if all(st in ("EXACT_EXP", "EXACT_SKILLS") for st in paren_statuses):
-        return ("EXACT_EXP" if "EXACT_EXP" in paren_statuses else "EXACT_SKILLS"), []
+        st_out = "EXACT_EXP" if "EXACT_EXP" in paren_statuses else "EXACT_SKILLS"
+        cr_out = 1.0 if st_out == "EXACT_EXP" and paren_avg >= 0.99 else round(min(0.95, max(_STATUS_CREDIT[st_out], paren_avg)), 3)
+        return st_out, [], cr_out
     if any(st in ("EXACT_EXP", "EXACT_SKILLS", "PARTIAL") for st in paren_statuses):
-        return "PARTIAL", dedup_adj
+        blended = max(paren_avg, 0.35 * outer_c + 0.65 * paren_avg) if outer_c > 0 else paren_avg
+        return "PARTIAL", dedup_adj, round(min(0.92, max(0.35, blended)), 3)
     if any_disjunctive and outer_status != "MISSING":
-        return "PARTIAL", dedup_adj
+        return "PARTIAL", dedup_adj, round(max(0.45, 0.60 * outer_c + 0.40 * paren_avg), 3)
     if outer_status != "MISSING":
-        return "PARTIAL", dedup_adj
+        return "PARTIAL", dedup_adj, round(max(0.45, 0.60 * outer_c + 0.40 * paren_avg), 3)
     if dedup_adj:
-        return "ADJACENT", dedup_adj
+        return "ADJACENT", dedup_adj, 0.30
     adj = _find_adjacent_hits(full_lower, outer or raw, full_raw)
-    return ("ADJACENT", adj) if adj else ("MISSING", [])
+    return ("ADJACENT", adj, 0.30) if adj else ("MISSING", [], 0.0)
+
+
+def _classify_single_clause(
+    clause: str,
+    full_lower: str,
+    exp_proj_lower: str,
+    skills_lower: str,
+    full_raw: str = "",
+    exp_proj_raw: str = "",
+    skills_raw: str = "",
+    _allow_compound_split: bool = True,
+) -> Tuple[str, List[str]]:
+    status, adj, _ = _score_single_clause(
+        clause,
+        full_lower,
+        exp_proj_lower,
+        skills_lower,
+        full_raw=full_raw,
+        exp_proj_raw=exp_proj_raw,
+        skills_raw=skills_raw,
+        _allow_compound_split=_allow_compound_split,
+    )
+    return status, adj
+
+
+def _score_skill_expression(
+    skill_expr: str,
+    full_lower: str,
+    exp_proj_lower: str,
+    skills_lower: str,
+    full_raw: str = "",
+    exp_proj_raw: str = "",
+    skills_raw: str = "",
+) -> Tuple[str, List[str], float]:
+    expr_lower = re.sub(r"\s+", " ", str(skill_expr or "").strip().lower())
+    if not expr_lower:
+        return "MISSING", [], 0.0
+
+    rank = {"MISSING": 0, "ADJACENT": 1, "PARTIAL": 2, "EXACT_SKILLS": 3, "EXACT_EXP": 4}
+    best_status = "MISSING"
+    best_adj: List[str] = []
+    best_credit = 0.0
+
+    for alt in _split_or_alternatives(expr_lower):
+        status, adj, credit = _score_single_clause(
+            alt,
+            full_lower,
+            exp_proj_lower,
+            skills_lower,
+            full_raw=full_raw,
+            exp_proj_raw=exp_proj_raw,
+            skills_raw=skills_raw,
+        )
+        if (rank[status], credit) > (rank[best_status], best_credit):
+            best_status = status
+            best_adj = adj
+            best_credit = credit
+        if best_status == "EXACT_EXP" and best_credit >= 1.0:
+            break
+
+    return best_status, best_adj, round(best_credit, 3)
 
 
 def _classify_skill_expression(
@@ -1329,36 +1494,35 @@ def _classify_skill_expression(
     exp_proj_raw: str = "",
     skills_raw: str = "",
 ) -> Tuple[str, List[str]]:
-    expr_lower = re.sub(r"\s+", " ", str(skill_expr or "").strip().lower())
-    if not expr_lower:
-        return "MISSING", []
-
-    rank = {"MISSING": 0, "ADJACENT": 1, "PARTIAL": 2, "EXACT_SKILLS": 3, "EXACT_EXP": 4}
-    best_status = "MISSING"
-    best_adj: List[str] = []
-
-    for alt in _split_or_alternatives(expr_lower):
-        status, adj = _classify_single_clause(
-            alt,
-            full_lower,
-            exp_proj_lower,
-            skills_lower,
-            full_raw=full_raw,
-            exp_proj_raw=exp_proj_raw,
-            skills_raw=skills_raw,
-        )
-        if rank[status] > rank[best_status]:
-            best_status = status
-            best_adj = adj
-        if best_status == "EXACT_EXP":
-            break
-
-    return best_status, best_adj
+    status, adj, _ = _score_skill_expression(
+        skill_expr,
+        full_lower,
+        exp_proj_lower,
+        skills_lower,
+        full_raw=full_raw,
+        exp_proj_raw=exp_proj_raw,
+        skills_raw=skills_raw,
+    )
+    return status, adj
 
 
-def _is_concrete_tech_requirement(expr: str) -> bool:
-    """Return True if a skill expression names concrete technical skills/tools (not abstract soft fluff)."""
-    s = str(expr or "").strip()
+_NON_TECH_SOFT_ADMIN_RE = re.compile(
+    r"\b(?:"
+    r"attention\s+to\s+(?:detail|consistency|accuracy|quality)|"
+    r"contract\s+management|vendor\s+management|stakeholder\s+management|"
+    r"project\s+management|change\s+management|risk\s+management|account\s+management|"
+    r"customer\s+focus|client\s+(?:focus|facing|relationship|service)|"
+    r"operational\s+mindset|growth\s+mindset|business\s+acumen|"
+    r"time\s+management|organizational\s+skills|multitasking|self[\s-]*(?:driven|starter|motivated)|"
+    r"work\s+ethic|continuous\s+improvement|process\s+improvement|domain\s+expertise|"
+    r"analytical\s+thinking|critical\s+thinking|decision\s+making|verbal\s+and\s+written"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+@lru_cache(maxsize=4096)
+def _is_concrete_tech_requirement_cached(s: str) -> bool:
     if not s:
         return False
     # Strip soft-skill phrases first so hybrid expressions like "Strong problem solving and React" stay True
@@ -1370,11 +1534,18 @@ def _is_concrete_tech_requirement(expr: str) -> bool:
         return True
     if _SOFT_PHRASE_RE.search(s):
         return bool(re.search(r"[+#.]|\d|\b[A-Z]{2,}\b", scrubbed))
+    if _NON_TECH_SOFT_ADMIN_RE.search(low) and not re.search(r"[+#.]|\d", scrubbed):
+        return False
     if len(low.split()) <= 4:
         return True
     if re.search(r"[+#.]|\d|\b[A-Z]{2,}\b", s):
         return True
     return False
+
+
+def _is_concrete_tech_requirement(expr: str) -> bool:
+    """Return True if a skill expression names concrete technical skills/tools (not abstract soft fluff)."""
+    return _is_concrete_tech_requirement_cached(str(expr or "").strip())
 
 
 def _extract_meaningful_terms(text: str) -> List[str]:
@@ -1444,15 +1615,34 @@ def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], referen
 
     effective_years = cand["effective_years"]
 
-    # Estimate relevant domain/stack YOE directly evidenced in WORK EXPERIENCE bullets
+    # Estimate relevant domain/stack YOE evidenced in WORK EXPERIENCE (and weighted PROJECTS)
+    proj_text_raw = sections.get("projects", "")
+    proj_text_lower = proj_text_raw.lower()
     concrete_req = [s for s in (job_info.get("required_core_skills") or []) if _is_concrete_tech_requirement(s)]
-    if concrete_req and exp_text_lower:
-        exp_hits = sum(
-            1 for req in concrete_req
-            if _classify_skill_expression(req, exp_text_lower, exp_text_lower, "", exp_text_raw, exp_text_raw, "")[0] != "MISSING"
-        )
-        exp_stack_ratio = round(exp_hits / len(concrete_req), 3)
-        relevant_years = round(effective_years * min(1.0, max(0.20, exp_stack_ratio * 1.15)), 2)
+    if concrete_req and (exp_text_lower or proj_text_lower):
+        exp_credits: List[float] = []
+        combined_credits: List[float] = []
+        for req in concrete_req:
+            cr_exp = (
+                _score_skill_expression(
+                    req, exp_text_lower, exp_text_lower, "", exp_text_raw, exp_text_raw, ""
+                )[2]
+                if exp_text_lower
+                else 0.0
+            )
+            cr_proj = (
+                _score_skill_expression(
+                    req, proj_text_lower, proj_text_lower, "", proj_text_raw, proj_text_raw, ""
+                )[2]
+                if proj_text_lower
+                else 0.0
+            )
+            exp_credits.append(cr_exp)
+            combined_credits.append(max(cr_exp, 0.70 * cr_proj))
+        exp_stack_ratio = round(sum(exp_credits) / len(concrete_req), 3) if exp_text_lower else None
+        comb_ratio = sum(combined_credits) / len(concrete_req)
+        eff_stack_ratio = max(exp_stack_ratio or 0.0, 0.88 * comb_ratio)
+        relevant_years = round(effective_years * min(1.0, max(0.30, eff_stack_ratio * 1.15)), 2)
     else:
         exp_stack_ratio = None
         relevant_years = effective_years
@@ -1484,6 +1674,7 @@ def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], referen
         "candidate_effective_years": effective_years,
         "relevant_years_estimate": relevant_years,
         "work_exp_skill_ratio": exp_stack_ratio,
+        "concrete_req_count": len(concrete_req),
         "required_min_years": req_min,
         "required_max_years": req_max,
         "experience_source": exp_source or job_info.get("experience") or "",
@@ -1518,6 +1709,7 @@ def compute_deterministic_keyword_overlap(
         adjacent: List[Dict[str, Any]] = []
         missing: List[str] = []
         seen: Set[str] = set()
+        total_credit = 0.0
         concrete_total = 0
         concrete_score = 0.0
 
@@ -1527,7 +1719,7 @@ def compute_deterministic_keyword_overlap(
             if not s or key in seen:
                 continue
             seen.add(key)
-            status, adj_hits = _classify_skill_expression(
+            status, adj_hits, credit = _score_skill_expression(
                 s,
                 full_lower,
                 exp_proj_lower,
@@ -1536,35 +1728,25 @@ def compute_deterministic_keyword_overlap(
                 exp_proj_raw=exp_proj_raw,
                 skills_raw=skills_raw,
             )
+            total_credit += credit
             is_concrete = _is_concrete_tech_requirement(s)
             if is_concrete:
                 concrete_total += 1
+                concrete_score += credit
             if status == "EXACT_EXP":
                 in_exp.append(s)
-                if is_concrete:
-                    concrete_score += 1.0
             elif status == "EXACT_SKILLS":
                 skills_only.append(s)
-                if is_concrete:
-                    concrete_score += 0.60
             elif status == "PARTIAL":
                 partial.append(s)
-                if is_concrete:
-                    concrete_score += 0.45
             elif status == "ADJACENT":
                 adjacent.append({"required": s, "adjacent_found": adj_hits})
-                if is_concrete:
-                    concrete_score += 0.30
             else:
                 missing.append(s)
 
         exact_all = in_exp + skills_only
         total = len(exact_all) + len(partial) + len(adjacent) + len(missing)
-        ratio = (
-            (len(in_exp) * 1.0 + len(skills_only) * 0.60 + len(partial) * 0.45 + len(adjacent) * 0.30) / total
-            if total > 0
-            else None
-        )
+        ratio = (total_credit / total) if total > 0 else None
         concrete_ratio = (concrete_score / concrete_total) if concrete_total > 0 else None
         return {
             "in_exp": in_exp,
@@ -1589,7 +1771,7 @@ def compute_deterministic_keyword_overlap(
     else:
         resp_text = " ".join([str(job_info.get("role") or ""), str(job_info.get("description_text") or "")[:3000]])
 
-    resp_terms = _extract_meaningful_terms(resp_text)
+    resp_terms = [t for t in _extract_meaningful_terms(resp_text) if t not in _RESP_PROSE_FLUFF]
     resp_ratio = (
         sum(1 for t in resp_terms if _term_present_in(full_lower, t, full_raw)) / len(resp_terms)
         if resp_terms
@@ -1643,6 +1825,7 @@ def compute_deterministic_keyword_overlap(
         "weighted_keyword_ratio": round(weighted_ratio, 3),
         "responsibility_term_ratio": round(resp_ratio, 3),
         "semantic_similarity": semantic["similarity"],
+        "semantic_clusters_checked": semantic.get("required_clusters", 0),
         "is_incomplete_jd": is_incomplete_jd,
         "matched_concepts": semantic["matched_concepts"],
         "missing_concepts": semantic["missing_concepts"],
@@ -1761,6 +1944,14 @@ def _apply_experience_caps(
     req_min = exp_fit.get("required_min_years")
     cand_eff = exp_fit.get("candidate_effective_years")
     rel_ratio = exp_fit.get("relevant_exp_ratio")
+    work_ratio = exp_fit.get("work_exp_skill_ratio")
+    concrete_req_count = exp_fit.get("concrete_req_count", 0)
+    low_rel_trigger = (
+        concrete_req_count >= 3
+        and rel_ratio is not None
+        and rel_ratio < 0.40
+        and (work_ratio is None or work_ratio < 0.35)
+    )
 
     def _clamp_exp_dim(lo: float, hi: float) -> None:
         cur = dim_scores.get("experience_years", (lo + hi) / 2.0)
@@ -1770,16 +1961,16 @@ def _apply_experience_caps(
             dim_scores["experience_years"] = lo
 
     if exp_ratio is None or not req_min:
-        if rel_ratio is not None and rel_ratio < 0.45:
-            rel_cap = round(max(18.0, rel_ratio * 95.0), 1)
+        if low_rel_trigger:
+            rel_cap = round(max(25.0, float(rel_ratio) * 100.0), 1)
             if dim_scores.get("experience_years", 70.0) > rel_cap:
                 dim_scores["experience_years"] = rel_cap
                 applied_caps.append(f"low_relevant_exp({exp_fit.get('relevant_years_estimate')}y)")
         return None, "VERY_HIGH"
 
     if exp_ratio >= 1.0:
-        if rel_ratio is not None and rel_ratio < 0.45:
-            rel_cap = round(max(22.0, rel_ratio * 90.0), 1)
+        if low_rel_trigger:
+            rel_cap = round(max(25.0, float(rel_ratio) * 100.0), 1)
             if dim_scores.get("experience_years", 80.0) > rel_cap:
                 dim_scores["experience_years"] = rel_cap
                 applied_caps.append(f"low_relevant_exp({exp_fit.get('relevant_years_estimate')}y/{req_min}y)")
@@ -1901,9 +2092,12 @@ def _reconcile_tier_with_score(
     max_tier: str,
     llm_tier: str,
     selection_probability: Optional[float] = None,
+    has_blockers_or_missing_mand: bool = False,
 ) -> str:
     sel = selection_probability if selection_probability is not None else score
-    if score > 95.0 and sel >= 85.0:
+    if score >= 97.0 and sel >= 85.0 and not has_blockers_or_missing_mand:
+        base_tier = "VERY_HIGH"
+    elif score > 95.0 and sel >= 85.0:
         base_tier = "VERY_HIGH" if llm_tier == "VERY_HIGH" else "HIGH"
     elif score >= 80.0 and sel >= 65.0:
         base_tier = "HIGH"
@@ -1912,9 +2106,12 @@ def _reconcile_tier_with_score(
     else:
         base_tier = "LOW"
 
-    # Never upgrade a harsher, well-justified LLM tier (e.g. LLM says LOW on 63% wrong-domain role).
+    # Respect harsher LLM tier only when genuine blockers/gaps or borderline scores support it.
     if SHORTLISTING_RANK.get(llm_tier, 2) < SHORTLISTING_RANK.get(base_tier, 2):
-        base_tier = llm_tier
+        if has_blockers_or_missing_mand or score < 78.0 or sel < 60.0:
+            base_tier = llm_tier
+        elif score < 82.0 and base_tier == "HIGH":
+            base_tier = "MEDIUM"
     return _downgrade_tier(base_tier, max_tier)
 
 
@@ -2128,7 +2325,9 @@ def _build_deterministic_evaluation_from_telemetry(
     raw_proj = round(max(raw_mand * 0.85, raw_resp * 0.90), 1)
     raw_dom = round((domain_fit.get("domain_fit_ratio", 0.75)) * 100.0, 1)
     pref_ratio = telemetry.get("preferred_strict_ratio")
-    preferred_applicable = pref_ratio is not None or bool(job_info.get("preferred_skills") or job_info.get("secondary_skills"))
+    preferred_applicable = (telemetry.get("preferred_concrete_total", 0) > 0) or any(
+        _is_concrete_tech_requirement(s) for s in (job_info.get("secondary_skills") or [])
+    )
     raw_pref = round((pref_ratio if pref_ratio is not None else 0.5) * 100.0, 1)
     raw_qual = 90.0 if edu_fit.get("meets_education", True) else 25.0
 
@@ -2215,7 +2414,13 @@ def _build_deterministic_evaluation_from_telemetry(
     )
     if is_incomplete_jd:
         sel_prob = min(sel_prob, 28.0)
-    chances = _reconcile_tier_with_score(score, max_tier, max_tier, selection_probability=sel_prob)
+    chances = _reconcile_tier_with_score(
+        score,
+        max_tier,
+        max_tier,
+        selection_probability=sel_prob,
+        has_blockers_or_missing_mand=bool(critical_blockers or missing_mand),
+    )
     gap_analysis_dict, gap_bullets, rejection_reasons, resume_improvements = _build_structured_diagnostics(
         telemetry,
         score,
@@ -2303,8 +2508,11 @@ def evaluate_resume_match(
 
         mand_assess = _parse_requirement_assessment(llm_result.get("mandatory_requirements"))
         pref_applicable_flag = llm_result.get("preferred_applicable", True)
-        has_jd_preferred = bool(job_info.get("preferred_skills") or job_info.get("secondary_skills"))
-        preferred_applicable = bool(pref_applicable_flag) or has_jd_preferred
+        pref_items = list(job_info.get("preferred_skills") or []) + list(job_info.get("secondary_skills") or [])
+        has_concrete_jd_preferred = (telemetry.get("preferred_concrete_total", 0) > 0) or any(
+            _is_concrete_tech_requirement(s) for s in (job_info.get("secondary_skills") or [])
+        )
+        preferred_applicable = has_concrete_jd_preferred if pref_items else bool(pref_applicable_flag)
 
         dim_scores: Dict[str, float] = {}
         if has_structured_dims:
@@ -2350,11 +2558,11 @@ def evaluate_resume_match(
                 dim_scores["domain_knowledge"] = dom_cap
                 applied_caps.append(f"domain_cap({dom_cap})")
 
-        # Blend deterministic semantic similarity lightly into responsibilities_alignment to dampen single-run LLM noise
-        if has_structured_dims:
+        # Blend deterministic semantic similarity lightly when >=2 JD concept clusters exist
+        if has_structured_dims and telemetry.get("semantic_clusters_checked", 0) >= 2:
             sem_pct = round(telemetry.get("semantic_similarity", 0.5) * 100.0, 1)
             dim_scores["responsibilities_alignment"] = round(
-                0.80 * dim_scores["responsibilities_alignment"] + 0.20 * sem_pct,
+                0.85 * dim_scores["responsibilities_alignment"] + 0.15 * sem_pct,
                 1,
             )
 
@@ -2464,7 +2672,11 @@ def evaluate_resume_match(
         if is_incomplete_jd:
             selection_probability = min(selection_probability, 28.0)
         chances = _reconcile_tier_with_score(
-            score, max_tier, llm_tier, selection_probability=selection_probability
+            score,
+            max_tier,
+            llm_tier,
+            selection_probability=selection_probability,
+            has_blockers_or_missing_mand=bool(critical_blockers or missing_mandatory),
         )
 
         matched = _clean_str_list(llm_result.get("matched_keywords")) or (

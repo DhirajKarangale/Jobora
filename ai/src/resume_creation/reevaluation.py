@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from resume_creation.latex_to_pdf import compile_latex_to_pdf
 from resume_creation.matching import evaluate_resume_match, extract_resume_text_for_matching
@@ -11,6 +11,7 @@ from resume_creation.models import (
 )
 from resume_creation.optimizer import (
     _get_allowed_catalog_urls,
+    condense_latex_for_one_page,
     optimize_resume_latex,
     repair_resume_latex_with_llm,
     tighten_resume_latex_with_llm,
@@ -54,6 +55,7 @@ def build_baseline_candidate(
         verify_rules=True,
         llm_repair_fn=_repair_fn,
         allowed_urls=allowed_urls,
+        deterministic_condense_fn=condense_latex_for_one_page,
     )
     final_baseline_latex = baseline_pdf.latex_source or baseline_latex
     final_baseline_text = baseline_plain_text
@@ -100,9 +102,18 @@ def optimize_and_reevaluate(
     )
 
     allowed_urls = _get_allowed_catalog_urls()
+    job_kw_set: Set[str] = {
+        str(k).strip().lower()
+        for field in ("required_core_skills", "preferred_skills", "secondary_skills")
+        for k in (job_info.get(field) or [])
+        if str(k).strip()
+    }
 
     def _repair_fn(tex: str, violations: list) -> str:
         return repair_resume_latex_with_llm(tex, violations, reference_latex=baseline_latex)
+
+    def _condense_fn(tex: str) -> Optional[str]:
+        return condense_latex_for_one_page(tex, job_keywords=job_kw_set)
 
     best_candidate = baseline_candidate or build_baseline_candidate(
         profile_name=profile_name,
@@ -117,6 +128,7 @@ def optimize_and_reevaluate(
         return best_candidate, 0
 
     attempts_run = 0
+    attempt_notes: List[str] = []
     for attempt in range(1, max_attempts + 1):
         attempts_run = attempt
         logger.info(
@@ -135,6 +147,7 @@ def optimize_and_reevaluate(
                 job_info=job_info,
                 evaluation=best_candidate.evaluation,
                 attempt=attempt,
+                attempt_notes=attempt_notes,
             )
         except AllTokensExhaustedException:
             raise
@@ -146,6 +159,10 @@ def optimize_and_reevaluate(
                 job_info.get("role"),
                 opt_err,
             )
+            attempt_notes.append(
+                f"Attempt {attempt} validation/generation failed ({str(opt_err)[:180]}). "
+                "Keep bullets 88-112 chars, strictly ASCII safe characters, and 2 projects or 3 projects with 3 bullets each."
+            )
             continue
 
         opt_pdf = compile_latex_to_pdf(
@@ -156,6 +173,7 @@ def optimize_and_reevaluate(
             verify_rules=True,
             llm_repair_fn=_repair_fn,
             allowed_urls=allowed_urls,
+            deterministic_condense_fn=_condense_fn,
         )
         final_opt_latex = opt_pdf.latex_source or opt_latex
         opt_plain_text = extract_resume_text_for_matching(final_opt_latex)
@@ -166,6 +184,10 @@ def optimize_and_reevaluate(
                 attempt,
                 opt_pdf.page_count,
                 opt_pdf.error,
+            )
+            attempt_notes.append(
+                f"Attempt {attempt} PDF failed ({opt_pdf.page_count} page(s): {str(opt_pdf.error or 'overflow')[:140]}). "
+                "Use 2 projects (4 bullets each) or 3 concise projects (3 bullets each) and shorter 88-105 char bullets."
             )
 
         opt_eval = evaluate_resume_match(
@@ -193,6 +215,15 @@ def optimize_and_reevaluate(
 
         if is_better_candidate(candidate, best_candidate):
             best_candidate = candidate
+        if not (best_candidate.evaluation.meets_target() and best_candidate.is_valid_one_page_pdf):
+            weak_dims = [f"{k}={v:.0f}" for k, v in (opt_eval.dimension_scores or {}).items() if v < 95.0]
+            gaps_dict = opt_eval.gap_analysis or {}
+            unproven = gaps_dict.get("skills_without_bullet_proof") or []
+            missing_m = opt_eval.missing_mandatory or []
+            attempt_notes.append(
+                f"Attempt {attempt} scored {opt_eval.matching_score:.1f}% ({opt_eval.shortlisting_chances}, pages={opt_pdf.page_count}). "
+                f"Focus next attempt on: weak_dims={weak_dims[:4]}, unproven_in_bullets={unproven[:5]}, missing_mandatory={missing_m[:5]}."
+            )
 
         if best_candidate.evaluation.meets_target() and best_candidate.is_valid_one_page_pdf:
             logger.info("[ResumeCreation] Target reached on attempt %d (>=%d%% & VERY_HIGH, 1 page).", attempt, int(TARGET_MATCH_SCORE))

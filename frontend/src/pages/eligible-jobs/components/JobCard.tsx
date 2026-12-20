@@ -148,15 +148,38 @@ export function JobCard({
         </div>
       </CardContent>
 
-      <CardFooter className="pt-2 pb-4 px-4 w-full">
-        {job.link ? (
-          <a href={job.link} target="_blank" rel="noopener noreferrer" className="w-full">
+      <CardFooter className="pt-2 pb-4 px-4 w-full flex items-center gap-2">
+        {job.portal_link ? (
+          <a href={job.portal_link} target="_blank" rel="noopener noreferrer" className="flex-1 min-w-0">
             <Button
               size="sm"
-              className="w-full bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 hover:from-indigo-500 hover:to-purple-500 text-white font-bold rounded-lg shadow-xs hover:shadow-indigo-500/25 transition-all duration-200 text-xs h-9"
+              variant="outline"
+              className="w-full bg-indigo-50/50 hover:bg-indigo-100/50 text-indigo-700 dark:bg-indigo-950/30 dark:hover:bg-indigo-900/50 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 font-semibold rounded-lg text-xs h-9 whitespace-nowrap px-2.5"
+            >
+              Portal Link
+              <ExternalLink className="w-3.5 h-3.5 ml-1.5 shrink-0" />
+            </Button>
+          </a>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled
+            title="No portal link available for this job"
+            className="flex-1 min-w-0 font-semibold rounded-lg text-xs h-9 whitespace-nowrap px-2.5 opacity-60"
+          >
+            Portal Link
+            <ExternalLink className="w-3.5 h-3.5 ml-1.5 shrink-0" />
+          </Button>
+        )}
+        {job.link ? (
+          <a href={job.link} target="_blank" rel="noopener noreferrer" className="flex-1 min-w-0">
+            <Button
+              size="sm"
+              className="w-full bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 hover:from-indigo-500 hover:to-purple-500 text-white font-bold rounded-lg shadow-xs hover:shadow-indigo-500/25 transition-all duration-200 text-xs h-9 whitespace-nowrap px-2.5"
             >
               Apply
-              <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
+              <ExternalLink className="w-3.5 h-3.5 ml-1.5 shrink-0" />
             </Button>
           </a>
         ) : (
@@ -164,9 +187,9 @@ export function JobCard({
             variant="secondary"
             disabled
             size="sm"
-            className="w-full rounded-lg text-xs h-9"
+            className="flex-1 min-w-0 rounded-lg text-xs h-9 whitespace-nowrap px-2.5"
           >
-            No Link Available
+            No Link
           </Button>
         )}
       </CardFooter>

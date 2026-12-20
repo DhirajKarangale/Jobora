@@ -140,11 +140,39 @@ def _escape_latex_plain(text: str) -> str:
     return (text or "").replace("&", r"\&").replace("%", r"\%")
 
 
+def _sanitize_plain_segment(text: str, *, allow_pipe: bool = False) -> str:
+    """Deterministically normalize accidental forbidden characters emitted by LLMs."""
+    s = str(text or "")
+    if not s:
+        return ""
+    s = s.replace("->", " to ").replace("=>", " to ")
+    s = re.sub(r"\b([CcFf])\s*#", lambda m: f"{m.group(1)}Sharp", s)
+    s = re.sub(r"<\s*(\d+(?:\.\d+)?\s*ms)\b", r"sub-\1", s, flags=re.IGNORECASE)
+    s = re.sub(r"<=\s*", "up to ", s)
+    s = re.sub(r">=\s*", "over ", s)
+    s = re.sub(r"<\s*", "under ", s)
+    s = re.sub(r">\s*", "over ", s)
+    s = re.sub(r"~\s*", "approx. ", s)
+    s = s.replace("[", "(").replace("]", ")").replace("{", "(").replace("}", ")")
+    s = s.replace('"', "'").replace("`", "")
+    s = re.sub(r"\$\s*(\d)", r"USD \1", s)
+    s = s.replace("$", "").replace("^", "").replace("?", "").replace("!", "")
+    s = re.sub(r"\s*=\s*", " - ", s)
+    s = re.sub(r"#\s*", "", s)
+    s = s.replace("_", "-")
+    if not allow_pipe:
+        s = s.replace("|", "-")
+    s = re.sub(r"\\+", " ", s)
+    s = s.replace("*", "")
+    return re.sub(r" {2,}", " ", s)
+
+
 def markdown_inline_to_latex(
     text: str,
     restore_links: Optional[Dict[str, str]] = None,
     allow_bold: bool = True,
     mbox_terms: Optional[List[str]] = None,
+    allow_pipe: bool = False,
 ) -> str:
     """Deterministically convert plain text (with optional **bold** markers) into rule-compliant LuaLaTeX."""
     cleaned = str(text or "")
@@ -167,14 +195,18 @@ def markdown_inline_to_latex(
         rendered_parts: List[str] = []
         for seg in segments:
             if seg.startswith("**") and seg.endswith("**") and len(seg) > 4:
-                inner = seg[2:-2].strip()
+                inner = _sanitize_plain_segment(seg[2:-2], allow_pipe=allow_pipe).strip()
                 if inner:
                     rendered_parts.append(r"\textbf{" + _escape_latex_plain(inner) + "}")
             elif seg:
-                rendered_parts.append(_escape_latex_plain(seg.replace("**", "")))
-        latex = "".join(rendered_parts)
+                sanitized_seg = _sanitize_plain_segment(seg.replace("**", ""), allow_pipe=allow_pipe)
+                if sanitized_seg:
+                    rendered_parts.append(_escape_latex_plain(sanitized_seg))
+        latex = re.sub(r" {2,}", " ", "".join(rendered_parts)).strip()
     else:
-        latex = _escape_latex_plain(cleaned.replace("**", ""))
+        latex = _escape_latex_plain(
+            _sanitize_plain_segment(cleaned.replace("**", ""), allow_pipe=allow_pipe)
+        ).strip()
 
     # Re-apply original \mbox{...} sparingly for hyphenated terms in SKILLS
     if mbox_terms:
@@ -473,7 +505,7 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
         )
 
     headline_plain = (content.headline or template.headline).strip()
-    headline_tex = markdown_inline_to_latex(headline_plain, allow_bold=False)
+    headline_tex = markdown_inline_to_latex(headline_plain, allow_bold=False, allow_pipe=True)
 
     # Sync pdftitle in preamble with role headline (using ASCII '-' separators)
     title_core_tex = markdown_inline_to_latex(_pdftitle_core_from_headline(headline_plain), allow_bold=False)
@@ -493,7 +525,7 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
         label_clean = (new_label or orig_slot.label or "").strip()
         if label_clean and not label_clean.endswith(":"):
             label_clean += ":"
-        label_tex = _escape_latex_plain(label_clean) if label_clean else ""
+        label_tex = markdown_inline_to_latex(label_clean, allow_bold=False) if label_clean else ""
         val_clean = (new_val or orig_slot.value).strip().rstrip(".")
         val_tex = markdown_inline_to_latex(
             val_clean,

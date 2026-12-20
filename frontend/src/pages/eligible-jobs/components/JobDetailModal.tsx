@@ -49,6 +49,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
   const jobTitle = job.role || parsed.title || job.companyName || "Job Details";
   const matchedRole = job.matchedRole || sections.matchedRole;
   const resumeMatchScore = typeof job.resumeMatchScore === "number" ? job.resumeMatchScore : sections.resumeMatchScore;
+  const selectionProbability = typeof job.selectionProbability === "number" ? job.selectionProbability : sections.selectionProbability;
   const shortlistingChances = job.shortlistingChances || sections.shortlistingChances;
 
   const isPending = isToggling && toggleVariables?.jobId === job.id;
@@ -75,54 +76,64 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={`sm:max-w-[800px] max-h-[90vh] overflow-y-auto flex flex-col gap-6 p-6 transition-all duration-300 bg-background ${isAppliedState
+      <DialogContent className={`sm:max-w-[800px] max-h-[90vh] overflow-y-auto overflow-x-hidden flex flex-col gap-6 p-6 transition-all duration-300 bg-background ${isAppliedState
         ? "border-2 border-emerald-500/50 shadow-[0_0_20px_-3px_rgba(16,185,129,0.15)]"
         : isExpiredState
           ? "border-2 border-red-500/50 shadow-[0_0_20px_-3px_rgba(239,68,68,0.15)]"
           : "border border-border"
         }`}>
-        <DialogHeader>
+        <DialogHeader className="min-w-0">
           <DialogTitle className="text-xl sm:text-2xl font-bold text-foreground leading-snug pr-6">
             {jobTitle}
           </DialogTitle>
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-4 mt-1">
-            <DialogDescription className="text-xs sm:text-sm text-indigo-500 font-semibold flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1">
+            <DialogDescription className="text-xs sm:text-sm text-indigo-500 font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <Building2 className="w-4 h-4 shrink-0 text-indigo-500" />
               {job.companyName || "Unknown Company"}
             </DialogDescription>
             {job.addedDate && (
-              <div className="text-xs text-muted-foreground/80 font-medium">
+              <div className="text-xs text-muted-foreground/80 font-medium whitespace-nowrap shrink-0">
                 {new Date(job.addedDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}
               </div>
             )}
-            {job.fitResume && (
-              <Badge variant="outline" className="ml-0 sm:ml-2 mt-2 sm:mt-0 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 font-semibold px-2 py-0.5 text-[10px] uppercase">
-                <FileText className="w-3 h-3 mr-1 inline" />
-                Best Fit: {job.fitResume} Resume
-                {sections.secondaryResume ? ` (Alt: ${sections.secondaryResume})` : ""}
-              </Badge>
-            )}
-            {sections.matchTier === "STRETCH" && (
-              <Badge variant="outline" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 font-semibold px-2 py-0.5 text-[10px] uppercase">
-                Stretch Match
-              </Badge>
-            )}
-            {sections.matchTier === "HIGH" && (
-              <Badge variant="outline" className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20 font-semibold px-2 py-0.5 text-[10px] uppercase">
-                High Match
-              </Badge>
-            )}
-            {resumeMatchScore !== null && (
-              <Badge variant="outline" className="bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25 font-semibold px-2 py-0.5 text-[10px] uppercase">
-                Match: {Math.round(resumeMatchScore)}%{shortlistingChances ? ` · ${shortlistingChances.replace(/_/g, " ")}` : ""}
-              </Badge>
-            )}
-            {matchedRole && (
-              <Badge variant="outline" className="bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25 font-semibold px-2 py-0.5 text-[10px]">
-                Matched Role: {matchedRole}
-              </Badge>
-            )}
           </div>
+          {(job.fitResume || (sections.matchTier === "HIGH" && resumeMatchScore === null) || resumeMatchScore !== null || selectionProbability !== null || shortlistingChances || matchedRole) && (
+            <div className="flex flex-wrap items-center gap-2 mt-2 min-w-0">
+              {job.fitResume && (
+                <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 font-semibold px-2 py-0.5 text-[10px] uppercase">
+                  <FileText className="w-3 h-3 mr-1 inline" />
+                  Best Fit: {job.fitResume} Resume
+                  {sections.secondaryResume ? ` (Alt: ${sections.secondaryResume})` : ""}
+                </Badge>
+              )}
+              {sections.matchTier === "HIGH" && resumeMatchScore === null && (
+                <Badge variant="outline" className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20 font-semibold px-2 py-0.5 text-[10px] uppercase">
+                  High Match
+                </Badge>
+              )}
+              {resumeMatchScore !== null && (
+                <Badge variant="outline" className="bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25 font-semibold px-2 py-0.5 text-[10px] uppercase">
+                  Match: {Math.round(resumeMatchScore)}%
+                </Badge>
+              )}
+              {(selectionProbability !== null || shortlistingChances) && (
+                <Badge variant="outline" className="bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25 font-semibold px-2 py-0.5 text-[10px] uppercase">
+                  Selection Chances: {selectionProbability !== null ? `${Math.round(selectionProbability)}%` : ""}
+                  {selectionProbability !== null && shortlistingChances ? " · " : ""}
+                  {shortlistingChances ? shortlistingChances.replace(/_/g, " ") : ""}
+                </Badge>
+              )}
+              {matchedRole && (
+                <Badge
+                  variant="outline"
+                  className="bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25 font-semibold px-2 py-0.5 text-[10px] max-w-full shrink"
+                  title={`Matched Role: ${matchedRole}`}
+                >
+                  <span className="truncate">Matched Role: {matchedRole}</span>
+                </Badge>
+              )}
+            </div>
+          )}
         </DialogHeader>
 
         {parsed.isJson && data ? (
@@ -213,7 +224,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
                     <Badge
                       key={index}
                       variant="secondary"
-                      className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20 font-medium px-2.5 py-1 text-xs hover:bg-indigo-500/20 transition-colors"
+                      className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20 font-medium px-2.5 py-1 text-xs hover:bg-indigo-500/20 transition-colors h-auto whitespace-normal break-words max-w-full text-left"
                     >
                       {skill}
                     </Badge>
@@ -233,7 +244,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
                     <Badge
                       key={index}
                       variant="secondary"
-                      className="bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 font-medium px-2.5 py-1 text-xs"
+                      className="bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 font-medium px-2.5 py-1 text-xs h-auto whitespace-normal break-words max-w-full text-left"
                     >
                       {skill}
                     </Badge>
@@ -253,7 +264,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
                     <Badge
                       key={index}
                       variant="secondary"
-                      className="bg-muted/60 text-foreground/80 border border-border/60 font-medium px-2.5 py-1 text-xs"
+                      className="bg-muted/60 text-foreground/80 border border-border/60 font-medium px-2.5 py-1 text-xs h-auto whitespace-normal break-words max-w-full text-left"
                     >
                       {skill}
                     </Badge>
@@ -273,7 +284,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
                     <Badge
                       key={index}
                       variant="secondary"
-                      className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20 font-medium px-2.5 py-1 text-xs hover:bg-indigo-500/20 transition-colors"
+                      className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20 font-medium px-2.5 py-1 text-xs hover:bg-indigo-500/20 transition-colors h-auto whitespace-normal break-words max-w-full text-left"
                     >
                       {skill}
                     </Badge>
@@ -331,7 +342,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
             {/* <span className="text-muted-foreground font-mono text-[11px]">ID: {job.id}</span> */}
           </div>
 
-          <div className="flex items-center gap-2 ml-auto sm:ml-0">
+          <div className="flex flex-wrap items-center justify-end gap-2 ml-auto sm:ml-0">
             <ExpiredStatusButton
               isExpired={isExpiredState}
               isPending={isPendingExpired}
@@ -354,7 +365,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
               variant="button"
             />
 
-            {job.portal_link && (
+            {job.portal_link ? (
               <a href={job.portal_link} target="_blank" rel="noopener noreferrer">
                 <Button
                   size="sm"
@@ -365,6 +376,17 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
                   <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
                 </Button>
               </a>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled
+                title="No portal link available for this job"
+                className="font-semibold text-xs h-8 opacity-60"
+              >
+                Portal Link
+                <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
+              </Button>
             )}
 
             {job.link && (

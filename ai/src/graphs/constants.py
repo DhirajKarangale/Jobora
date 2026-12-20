@@ -1,3 +1,4 @@
+from functools import lru_cache
 import html
 import re
 import unicodedata
@@ -175,12 +176,16 @@ def _clean_string_list(val: Any) -> List[str]:
     return out
 
 
+@lru_cache(maxsize=8192)
+def _compile_token_pattern(token: str) -> re.Pattern:
+    return re.compile(r"(?<![a-z0-9+#.])" + re.escape(token) + r"(?![a-z0-9+#]|\.[a-z0-9])")
+
+
 def _contains_token(haystack: str, token: str) -> bool:
     """Check token presence with alphanumeric/+/#/. boundaries so 'java' != 'javascript' while allowing sentence-ending periods."""
     if not haystack or not token:
         return False
-    pattern = r"(?<![a-z0-9+#.])" + re.escape(token) + r"(?![a-z0-9+#]|\.[a-z0-9])"
-    return bool(re.search(pattern, haystack))
+    return bool(_compile_token_pattern(token).search(haystack))
 
 
 def _is_incompatible_domain(domain_str: str, rules_config: Dict[str, Any]) -> bool:

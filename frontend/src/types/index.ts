@@ -16,6 +16,7 @@ export interface Job {
   resumePath?: string | null;
   matchedRole?: string | null;
   resumeMatchScore?: number | null;
+  selectionProbability?: number | null;
   shortlistingChances?: string | null;
 }
 
@@ -41,6 +42,7 @@ export interface ParsedJobData {
   resume_profile?: string;
   matched_role?: string;
   resume_match_score?: number;
+  selection_probability?: number;
   shortlisting_chances?: "VERY_HIGH" | "HIGH" | "MEDIUM" | "LOW" | string;
   resume_optimization_attempts?: number;
   resume_best_attempt?: number;

@@ -514,6 +514,7 @@ def classify_job_role(
         " ",
         raw_title,
     )
+    cleaned_title = re.sub(r"_+", " ", cleaned_title)
     title_clean = _clean_text_for_classification(cleaned_title)
     domain_clean = _clean_text_for_classification(str(structured_data.get("domain") or ""))
 
@@ -789,8 +790,16 @@ def classify_job_role(
     )
 
     # Strong AI wins FIRST (highest priority) — unless it's clearly a pure Java/MERN role with only light/noise AI
+    heavy_java_no_deep_ai = (
+        (req_java_cnt >= 3 or (req_java_strict and title_is_java))
+        and req_deep_ai_cnt == 0
+        and resp_deep_ai_cnt == 0
+        and resp_ai_action_cnt == 0
+        and req_light_ai_cnt <= 1
+    )
     ai_wins = (
         not pure_non_ai_java_team
+        and not heavy_java_no_deep_ai
         and (
             (title_is_ai and not ((req_java_strict or title_is_java) and req_deep_ai_cnt == 0 and req_light_ai_cnt == 0 and resp_ai_action_cnt == 0))
             or req_deep_ai_cnt >= 1
