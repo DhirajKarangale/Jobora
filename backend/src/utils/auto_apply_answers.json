@@ -1,6 +1,6 @@
 [
   {
-    "pattern": "\\bhow\\s+many\\s+(?:years?|yrs?)(?:\\s*\\(s\\))?\\b",
+    "pattern": "\\bhow\\s*m(?:a?n|n?a)y\\s+(?:y(?:e+a+r+e*s{0,2}|e+r+a*s{0,2}|a+e+r+s{0,2}|r+e+a*s{0,2}|e+a+s|a+r+s{0,2})|yrs?)(?:\\s*\\(\\s*s\\s*\\)|\\/s)?(?=$|[^a-z0-9])",
     "numericValue": "2",
     "fallbackNumericValue": "2",
     "textValue": "2",
@@ -276,7 +276,7 @@
     ]
   },
   {
-    "pattern": "^(?!.*how\\s+many\\s+years).*\\b(?:do\\s+you\\s+have|have\\s+you|are\\s+you|can\\s+you|would\\s+you|confirm\\s+(?:that\\s+)?you\\s+have)\\b.*?(?:years?|yrs?)\\b.*experience",
+    "pattern": "^(?!.*\\bhow\\s*m(?:a?n|n?a)y\\b).*\\b(?:do\\s+you\\s+have|have\\s+you|are\\s+you|can\\s+you|would\\s+you|confirm\\s+(?:that\\s+)?you\\s+have)\\b.*?(?:years?|yrs?)\\b.*experience",
     "numericValue": "Yes",
     "textValue": "Yes",
     "dropdownValue": "Yes",
@@ -285,7 +285,7 @@
     ]
   },
   {
-    "pattern": "total.*professional.*experi[ae]nce|years?.*experi[ae]nce|experi[ae]nce.*years?|total\\s+exp\\b|relevant\\s+experi[ae]nce",
+    "pattern": "total.*professional.*(?:experi[ae]nce|expri[ae]nce|experince|expereince|expeirence|expirience|expreience)|\\b(?:y(?:e+a+r+e*s{0,2}|e+r+a*s{0,2}|a+e+r+s{0,2}|r+e+a*s{0,2}|e+a+s|a+r+s{0,2})|yrs?).*(?:experi[ae]nce|expri[ae]nce|experince|expereince|expeirence|expirience|expreience)|(?:experi[ae]nce|expri[ae]nce|experince|expereince|expeirence|expirience|expreience).*\\b(?:y(?:e+a+r+e*s{0,2}|e+r+a*s{0,2}|a+e+r+s{0,2}|r+e+a*s{0,2}|e+a+s|a+r+s{0,2})|yrs?)|total\\s+exp\\b|relevant\\s+(?:experi[ae]nce|expri[ae]nce|experince|expereince|expeirence|expirience|expreience)",
     "numericValue": "2",
     "fallbackNumericValue": "2",
     "textValue": "2",
@@ -936,7 +936,7 @@
     ]
   },
   {
-    "pattern": "^(?!.*(?:ever|convicted|felony|criminal)).*(?:do\\s+you\\s+have|have\\s+you\\s+(?:worked|used|developed|built|implemented|designed|deployed|managed|resolved|handled|integrated|configured)|are\\s+you\\s+(?:experienced|familiar|proficient|comfortable|currently|willing|ok|interested)|do\\s+you\\s+(?:know|possess)|is\\s+your\\s+(?:primary\\s+)?experience)",
+    "pattern": "^(?!.*(?:ever|convicted|felony|criminal|\\bhow\\s*m(?:a?n|n?a)y\\b)).*(?:do\\s+you\\s+have|have\\s+you\\s+(?:worked|used|developed|built|implemented|designed|deployed|managed|resolved|handled|integrated|configured)|are\\s+you\\s+(?:experienced|familiar|proficient|comfortable|currently|willing|ok|interested)|do\\s+you\\s+(?:know|possess)|is\\s+your\\s+(?:primary\\s+)?experience)",
     "numericValue": "Yes",
     "textValue": "Yes",
     "dropdownValue": "Yes",

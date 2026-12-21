@@ -3,6 +3,16 @@ import { setTimeout as delay } from "node:timers/promises";
 import answersConfig from "../../../utils/auto_apply_answers.json" with { type: "json" };
 import { WAIT_TIME_AUTO_APPLY } from "../../../utils/constants.ts";
 
+const DEFAULT_HOW_MANY_YEARS_PATTERN =
+  '\\bhow\\s*m(?:a?n|n?a)y\\s+(?:y(?:e+a+r+e*s{0,2}|e+r+a*s{0,2}|a+e+r+s{0,2}|r+e+a*s{0,2}|e+a+s|a+r+s{0,2})|yrs?)(?:\\s*\\(\\s*s\\s*\\)|\\/s)?(?=$|[^a-z0-9])';
+const HOW_MANY_YEARS_CONFIG = answersConfig.find(
+  c => c.numericValue === '2' && c.pattern.startsWith('\\bhow\\s')
+);
+const HOW_MANY_YEARS_RE = new RegExp(
+  HOW_MANY_YEARS_CONFIG?.pattern ?? DEFAULT_HOW_MANY_YEARS_PATTERN,
+  'i'
+);
+
 function resolveDynamicValue(value: string | undefined): string {
   if (!value) return '';
   if (value === 'DYNAMIC_DATE_30_DAYS') {
@@ -514,10 +524,10 @@ export async function handleQuestions(page: Page): Promise<boolean> {
       const isPreferredLocation =
         /(?:which\s+location.*applying|preferred.*location|work\s+location|select.*location|choose.*location|location.*prefer|office\s+location|job\s+location)/i.test(info.questionText) &&
         !/(?:authorized|eligible|legally|sponsorship|visa|require|able\s+to\s+work|willing\s+to\s+work|relocat|comfortable|open\s+to|commut|work\s+from|ok\s+with)/i.test(info.questionText);
-      const isHowManyYears = /\bhow\s+many\s+(?:years?|yrs?)(?:\s*\(s\))?\b/i.test(info.questionText);
+      const isHowManyYears = HOW_MANY_YEARS_RE.test(info.questionText);
       const matchedConfig = isHowManyYears
-        ? {
-            pattern: '\\bhow\\s+many\\s+(?:years?|yrs?)(?:\\s*\\(s\\))?\\b',
+        ? (HOW_MANY_YEARS_CONFIG ?? {
+            pattern: DEFAULT_HOW_MANY_YEARS_PATTERN,
             numericValue: '2',
             textValue: '2',
             dropdownValue: '2',
@@ -533,7 +543,7 @@ export async function handleQuestions(page: Page): Promise<boolean> {
               '1-3',
               '1 to 3'
             ]
-          }
+          })
         : answersConfig.find(c => new RegExp(c.pattern, 'i').test(info.questionText));
 
       if (matchedConfig) {
@@ -679,7 +689,7 @@ export async function handleQuestions(page: Page): Promise<boolean> {
 
             // Sanity check: Ensure "how many years", months, number of days, or scale ratings do not send non-numeric values
             const qLower = info.questionText.toLowerCase();
-            if (/\bhow\s+many\s+(?:years?|yrs?)(?:\s*\(s\))?\b/i.test(qLower)) {
+            if (HOW_MANY_YEARS_RE.test(qLower)) {
               valToType = '2';
             } else if (/\bhow\s+many\s+months\b/i.test(qLower)) {
               if (!/^\d+$/.test(valToType)) {
@@ -917,7 +927,7 @@ export async function handleQuestions(page: Page): Promise<boolean> {
           else if (/\b1\s*(?:[-–—]|to)\s*5\b/i.test(q)) fallbackVal = '4';
           else if (q.includes('ctc') || q.includes('salary') || q.includes('compensation') || q.includes('inr')) fallbackVal = '1048000';
           else if (q.includes('months')) fallbackVal = '24';
-          else if (q.includes('experience') || q.includes('years')) fallbackVal = '2';
+          else if (HOW_MANY_YEARS_RE.test(q) || q.includes('experience') || q.includes('years')) fallbackVal = '2';
           else if (q.includes('linkedin')) fallbackVal = 'https://www.linkedin.com/in/dhirajkarangale/';
           else if (q.includes('portfolio') || q.includes('url') || q.includes('website')) fallbackVal = 'https://dhirajkarangale.vercel.app';
           else if (q.includes('postal') || q.includes('zip') || q.includes('pin code') || q.includes('pincode')) fallbackVal = '411057';
