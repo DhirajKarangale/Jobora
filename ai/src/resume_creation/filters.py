@@ -2,6 +2,14 @@ import re
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
+# Portals whose apply links always bypass the entire resume creation module.
+IGNORED_RESUME_PORTAL_DOMAINS = (
+    "linkedin.com",
+    "lnkd.in",
+    "naukri.com",
+    "naukri.in",
+)
+
 # Known job portal domains whose job links are NOT direct company application links.
 JOB_PORTAL_DOMAINS = (
     "linkedin.com",
@@ -119,6 +127,45 @@ def _normalize_url_for_comparison(url: str) -> Tuple[str, str, Tuple[Tuple[str, 
                 kept_params.append((lk, lv))
     kept_params.sort()
     return host, path, tuple(kept_params)
+
+
+def _is_ignored_resume_portal_host(host: str) -> bool:
+    clean_host = host.lower().strip()
+    if clean_host.startswith("www."):
+        clean_host = clean_host[4:]
+    return any(
+        clean_host == domain or clean_host.endswith("." + domain)
+        for domain in IGNORED_RESUME_PORTAL_DOMAINS
+    )
+
+
+def check_ignored_resume_apply_link(job: Dict[str, Any]) -> Tuple[bool, str]:
+    """Return (should_ignore, reason) when apply_link points to LinkedIn or Naukri."""
+    raw_apply = str(job.get("apply_link") or job.get("link") or "").strip()
+    if not raw_apply:
+        return False, ""
+
+    candidate = _unwrap_redirect_url(raw_apply) or raw_apply
+    low_candidate = candidate.lower()
+    if low_candidate.startswith(("about:", "javascript:", "mailto:", "tel:", "data:")):
+        return False, ""
+
+    host = ""
+    try:
+        parsed = urlparse(candidate if "://" in candidate else f"https://{candidate}")
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        host = ""
+
+    if host:
+        if _is_ignored_resume_portal_host(host):
+            return True, f"apply_link points to ignored portal '{host}' (resume creation module skipped)."
+        return False, ""
+
+    for token in ("linkedin", "naukri", "lnkd.in"):
+        if token in low_candidate:
+            return True, f"apply_link contains '{token}' (resume creation module skipped)."
+    return False, ""
 
 
 def check_direct_company_apply_link(job: Dict[str, Any]) -> Tuple[bool, str]:

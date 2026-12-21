@@ -1,6 +1,8 @@
 from resume_creation.filters import (
+    IGNORED_RESUME_PORTAL_DOMAINS,
     JOB_PORTAL_DOMAINS,
     check_direct_company_apply_link,
+    check_ignored_resume_apply_link,
 )
 from resume_creation.latex_to_pdf import (
     apply_layout_tightening,
@@ -83,7 +85,9 @@ __all__ = [
     "TARGET_MATCH_SCORE",
     "MAX_OPTIMIZATION_ATTEMPTS",
     "DEFAULT_GENERATED_RESUMES_DIR",
+    "IGNORED_RESUME_PORTAL_DOMAINS",
     "JOB_PORTAL_DOMAINS",
+    "check_ignored_resume_apply_link",
     "check_direct_company_apply_link",
     "ResumeMatchEvaluation",
     "PdfBuildResult",

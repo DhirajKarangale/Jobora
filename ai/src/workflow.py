@@ -13,6 +13,7 @@ from graphs.graph import (
 from resume_creation import (
     ResumeCreationResult,
     check_direct_company_apply_link,
+    check_ignored_resume_apply_link,
     compute_deterministic_match_report,
     ensure_resume_path_column,
     run_resume_creation_pipeline,
@@ -105,6 +106,8 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
         selection_probability = None
         shortlisting_chances = None
 
+        is_ignored_resume_link, ignored_link_reason = check_ignored_resume_apply_link(job)
+
         def _attach_deterministic_diagnostics(target_profile: str, eligible_flag: bool) -> None:
             nonlocal matched_role, resume_match_score, selection_probability, shortlisting_chances
             report = compute_deterministic_match_report(
@@ -144,7 +147,15 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
             selection_probability = round(float(report.selection_probability or 0.0), 2)
             shortlisting_chances = report.shortlisting_chances or None
 
-        if is_eligible and fit_resume in VALID_RESUMES:
+        if is_ignored_resume_link:
+            logger.info(
+                "Skipping resume creation module for job %s (%s - %s): %s",
+                job_id,
+                job.get("company"),
+                job.get("role"),
+                ignored_link_reason,
+            )
+        elif is_eligible and fit_resume in VALID_RESUMES:
             enable_resume_creation = os.getenv("ENABLE_RESUME_CREATION", "true").strip().lower() not in (
                 "0", "false", "no", "off"
             )

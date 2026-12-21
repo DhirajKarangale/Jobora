@@ -3,7 +3,10 @@ import os
 from typing import Any, Dict, Optional
 
 from graphs.constants import VALID_RESUMES
-from resume_creation.filters import check_direct_company_apply_link
+from resume_creation.filters import (
+    check_direct_company_apply_link,
+    check_ignored_resume_apply_link,
+)
 from resume_creation.manager import persist_resume_metadata, save_generated_resume
 from resume_creation.matching import select_and_match_resume
 from resume_creation.models import MAX_OPTIMIZATION_ATTEMPTS, TARGET_MATCH_SCORE, ResumeCandidate, ResumeCreationResult, ResumeMatchEvaluation
@@ -152,6 +155,24 @@ def run_resume_creation_pipeline(
     company = str(job.get("company") or "company").strip()
     role = str(job.get("role") or (structured_data or {}).get("role") or "role").strip()
     job_id = str(job.get("id") or "")
+
+    # Always ignore LinkedIn and Naukri apply links across resume scoring, reuse, and creation.
+    is_ignored_link, ignored_reason = check_ignored_resume_apply_link(job)
+    if is_ignored_link:
+        logger.info(
+            "[ResumeCreation] Skipping job %s (%s - %s): %s",
+            job_id,
+            company,
+            role,
+            ignored_reason,
+        )
+        return ResumeCreationResult(
+            success=False,
+            profile_name=profile_name,
+            resume_path=None,
+            skipped=True,
+            error=ignored_reason,
+        )
 
     enforce_direct = (
         require_direct_link
