@@ -17,6 +17,7 @@ from graphs.constants import (
     _split_outside_parens_or_slash,
 )
 from graphs.experience import _extract_exp_years_range
+from graphs.role_classifier import evaluate_location_fit
 from resume_creation.models import (
     ResumeMatchEvaluation,
     SHORTLISTING_RANK,
@@ -27,7 +28,7 @@ from utils.db import get_job
 from utils.generic_llm import AllTokensExhaustedException, get_llm_response
 from utils.latex_cleaner import _strip_latex
 from utils.parser import extract_json
-from utils.profile_parser import PROFILE_DIR, get_verified_resume_files
+from utils.profile_parser import PROFILE_DIR, get_verified_resume_files, parse_candidate_profile
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +60,7 @@ _STRICT_SYNONYMS: Dict[str, Tuple[str, ...]] = {
         "rest", "rest api", "rest apis", "restful", "restful api",
         "restful apis", "restful web services",
     ),
-    "postgresql": ("postgresql", "postgres", "psql"),
+    "postgresql": ("postgresql", "postgres", "postgres sql", "psql"),
     "mysql": ("mysql",),
     "mssql": ("mssql", "sql server", "microsoft sql server"),
     "mongodb": ("mongodb", "mongo"),
@@ -147,13 +148,14 @@ _STRICT_SYNONYMS: Dict[str, Tuple[str, ...]] = {
     "vector database": ("vector database", "vector databases", "vector db", "vector dbs", "vector store", "vector stores"),
     "microservices": ("microservices", "microservice architecture", "microservices architecture"),
     "distributed systems": ("distributed systems", "distributed system", "distributed architecture"),
+    "event-driven": ("event-driven", "event driven", "event-driven architecture", "event driven architecture", "event-driven architectures", "event driven architectures"),
     "serverless": ("serverless", "aws lambda", "cloud functions", "cloud run", "gcp cloud run", "google cloud run"),
     "observability": ("observability", "llm observability", "ai observability", "tracing", "opentelemetry", "otel"),
     "llmops": ("llmops", "llm ops", "llm evaluation", "llm observability", "langsmith", "langfuse", "ragas", "llm gateway", "prompt caching"),
     "mlops": ("mlops", "ml ops", "mlflow", "kubeflow", "sagemaker", "model serving", "vllm", "docker", "kubernetes"),
     "distributed computing": ("distributed computing", "distributed systems", "multiprocessing", "worker pools", "redis streams", "microservices", "kafka"),
     "cloud-native": ("cloud-native", "cloud native", "docker", "kubernetes", "microservices", "cloud run", "serverless"),
-    "reasoning": ("reasoning", "reasoning techniques", "react", "react agents", "multi-agent", "langgraph", "chain-of-thought"),
+    "reasoning": ("reasoning", "reasoning techniques", "react agents", "multi-agent", "langgraph", "chain-of-thought"),
     "sql": ("sql", "t-sql", "pl/sql"),
     "nosql": ("nosql", "no-sql"),
     "prisma": ("prisma", "prisma orm"),
@@ -418,8 +420,11 @@ _UMBRELLA_EVIDENCE_MAP: Dict[str, Tuple[str, ...]] = {
     "cloud platforms": ("aws", "gcp", "azure", "cloud run", "snowpark"),
     "cloud-native development": ("docker", "kubernetes", "microservices", "cloud run", "aws", "gcp", "azure", "cloud-native"),
     "llm fundamentals": ("llm", "llms", "large language models", "genai", "prompt engineering", "rag", "langgraph"),
+    "llm apis": ("llm", "llms", "openai", "anthropic", "claude", "gemini", "bedrock", "vertex ai", "snowflake cortex"),
     "llm capabilities": ("llm", "llms", "large language models", "genai", "prompt engineering", "tool calling", "structured outputs"),
     "reasoning techniques": ("react", "multi-agent", "langgraph", "chain-of-thought", "agentic workflows", "reasoning"),
+    "agentic systems": ("agentic ai", "agentic workflows", "ai agents", "multi-agent", "langgraph", "langchain", "claude agent sdk", "google adk", "mcp"),
+    "agentic systems development": ("agentic ai", "agentic workflows", "ai agents", "multi-agent", "langgraph", "langchain", "claude agent sdk", "google adk", "mcp"),
     "machine learning fundamentals": ("machine learning", "pytorch", "tensorflow", "nlp", "embeddings", "reranking", "llm"),
     "security basics": ("rbac", "spring security", "jwt", "oauth", "prompt-injection defense", "guardrails", "sqlcipher", "api security"),
     "application security": ("rbac", "spring security", "jwt", "oauth", "guardrails", "api security"),
@@ -522,12 +527,17 @@ def _evaluate_domain_fit(
     resume_text: str,
     job_info: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Detect specialized industry/domain requirements in JD and verify explicit resume overlap."""
+    """Detect specialized industry/domain requirements strictly from role/domain/skills/responsibilities
+    (ignoring trailing benefits/EEO boilerplate so words like 'healthcare benefits' never skew scoring)."""
+    resp_list = [str(x) for x in (job_info.get("responsibilities") or []) if str(x).strip()]
+    core_list = [str(x) for x in (job_info.get("required_core_skills") or []) if str(x).strip()]
+    focused_jd = " ".join(resp_list) if resp_list else (jd_text or "")[:1200]
     jd_combined = " ".join([
         str(job_info.get("domain") or ""),
         str(job_info.get("role") or ""),
+        " ".join(core_list),
         " ".join(str(x) for x in (job_info.get("extra") or [])),
-        (jd_text or "")[:6000],
+        focused_jd,
     ]).lower()
     res_low = (resume_text or "").lower()
 
@@ -544,7 +554,7 @@ def _evaluate_domain_fit(
                 missing_domains.append(dom_name)
 
     if not required_domains:
-        ratio = 0.75
+        ratio = 0.50
     else:
         ratio = round(len(matched_domains) / len(required_domains), 3)
 
@@ -584,13 +594,17 @@ def _evaluate_education_fit(resume_text: str, job_info: Dict[str, Any]) -> Dict[
         sc = sent.strip()
         if not sc:
             continue
+        has_bachelor_in_sent = bool(
+            re.search(r"\b(?:bachelor'?s?|btech|be|bs|undergraduate)\b", sc)
+        )
         is_pref_or_equiv = bool(
             re.search(
                 r"\b(?:preferred|plus|bonus|desired|nice[\s-]*to[\s-]*have|or\s+bachelor|or\s+equivalent|"
-                r"bachelor'?s\s*/\s*master'?s|be/me|btech/mtech|bs/ms|b\.?s\.?\s*(?:/|or)\s*m\.?s\.?|"
-                r"bs\s+or\s+ms|bachelor'?s\s+or\s+master'?s|undergraduate\s+or\s+graduate)\b",
+                r"bachelor'?s?\s*/\s*master'?s?|be\s*/\s*me|btech\s*/\s*mtech|bs\s*/\s*ms|"
+                r"bs\s+or\s+ms|bachelor'?s?\s+or\s+master'?s?|undergraduate\s+or\s+graduate)\b",
                 sc,
             )
+            or (has_bachelor_in_sent and re.search(r"/|\bor\b", sc))
         )
         is_pure_edu_field_only = (bool(edu_field) and sc == edu_field and jd_mentions_bachelor_or_pref)
         has_mand_cue = (
@@ -1633,8 +1647,102 @@ def _extract_meaningful_terms(text: str) -> List[str]:
     return sorted(terms)
 
 
+def _get_verified_profile_corpus() -> Dict[str, Any]:
+    """Build factual candidate skill/experience corpus from Dhiraj_Karangale_Profile.md + base resumes."""
+    parsed = parse_candidate_profile()
+    profile_md = str(parsed.get("profile_text") or "")
+    exp_proj_parts: List[str] = []
+    skills_parts: List[str] = []
+
+    cur_sec = ""
+    for line in profile_md.splitlines():
+        ls = line.strip()
+        if ls.startswith("## "):
+            h = ls[3:].strip().lower()
+            if "experience" in h or "project" in h or "achievement" in h:
+                cur_sec = "exp_proj"
+            elif "skill" in h:
+                cur_sec = "skills"
+            else:
+                cur_sec = "other"
+            continue
+        if cur_sec == "exp_proj":
+            exp_proj_parts.append(ls)
+        elif cur_sec == "skills":
+            skills_parts.append(ls)
+
+    base_resumes_raw: List[str] = []
+    for _track, (filename, _desc) in get_verified_resume_files().items():
+        fp = os.path.join(PROFILE_DIR, filename)
+        if os.path.exists(fp):
+            try:
+                with open(fp, "r", encoding="utf-8") as f:
+                    rt = extract_resume_text_for_matching(f.read())
+                base_resumes_raw.append(rt)
+                secs = _parse_resume_sections(rt)
+                exp_proj_parts.append(f"{secs.get('experience', '')}\n{secs.get('projects', '')}\n{secs.get('achievements', '')}")
+                skills_parts.append(secs.get("skills", ""))
+            except OSError:
+                continue
+
+    exp_proj_raw = "\n".join(exp_proj_parts)
+    skills_raw = "\n".join(skills_parts)
+    full_raw = "\n".join([profile_md] + base_resumes_raw)
+    return {
+        "full_raw": full_raw,
+        "full_lower": full_raw.lower(),
+        "exp_proj_raw": exp_proj_raw,
+        "exp_proj_lower": exp_proj_raw.lower(),
+        "skills_raw": skills_raw,
+        "skills_lower": skills_raw.lower(),
+        "profile_md": profile_md,
+    }
+
+
+def _get_canonical_profile_experience_years(reference_date: datetime.date) -> Dict[str, Any]:
+    """Compute consistent candidate YOE across AI/MERN/Java from Dhiraj_Karangale_Profile.md."""
+    profile_md = str(parse_candidate_profile().get("profile_text") or "")
+    lines: List[str] = []
+    in_exp = False
+    for raw in profile_md.splitlines():
+        s = raw.strip()
+        if s.startswith("## "):
+            in_exp = "professional experience" in s.lower()
+            continue
+        if in_exp and (s.startswith("### ") or "duration:" in s.lower() or "employment:" in s.lower()):
+            lines.append(s.replace("**", ""))
+    # Format into header lines that estimate_resume_experience_years expects
+    pseudo_lines: List[str] = ["## Work Experience"]
+    cur_header = ""
+    for item in lines:
+        if item.startswith("### "):
+            if cur_header:
+                pseudo_lines.append(cur_header)
+            cur_header = item
+        elif "duration:" in item.lower():
+            dur = re.sub(r"^duration:\s*", "", item, flags=re.IGNORECASE).strip()
+            cur_header = f"{cur_header} | {dur}" if cur_header else dur
+        elif "employment:" in item.lower() and "intern" in item.lower():
+            cur_header = f"{cur_header} (Internship)"
+    if cur_header:
+        pseudo_lines.append(cur_header)
+    return estimate_resume_experience_years("\n".join(pseudo_lines), reference_date=reference_date)
+
+
 def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], reference_date: datetime.date) -> Dict[str, Any]:
     cand = estimate_resume_experience_years(resume_text, reference_date=reference_date)
+    # Keep candidate YOE consistent across AI/MERN/Java when a 1-page resume omits the Saral internship.
+    res_low_chk = (resume_text or "").lower()
+    if "infosys" in res_low_chk and any(tok in res_low_chk for tok in ("dhiraj karangale", "sppu", "sinhgad", "dakarangale02@gmail.com")):
+        canon = _get_canonical_profile_experience_years(reference_date)
+        if canon["effective_years"] > cand["effective_years"]:
+            cand = {
+                **cand,
+                "full_time_years": max(cand["full_time_years"], canon["full_time_years"]),
+                "internship_years": max(cand["internship_years"], canon["internship_years"]),
+                "total_years": max(cand["total_years"], canon["total_years"]),
+                "effective_years": canon["effective_years"],
+            }
     sections = _parse_resume_sections(resume_text)
     exp_text_lower = sections.get("experience", "").lower()
     exp_text_raw = sections.get("experience", "")
@@ -1766,6 +1874,8 @@ def compute_deterministic_keyword_overlap(
     full_lower = full_raw.lower()
     exp_proj_lower = exp_proj_raw.lower()
     skills_lower = skills_raw.lower()
+    is_candidate_resume = "infosys" in full_lower or "dhiraj karangale" in full_lower or "sinhgad" in full_lower
+    verified_corpus = _get_verified_profile_corpus() if is_candidate_resume else None
 
     def _partition(items: List[str]) -> Dict[str, Any]:
         in_exp: List[str] = []
@@ -1793,6 +1903,25 @@ def compute_deterministic_keyword_overlap(
                 exp_proj_raw=exp_proj_raw,
                 skills_raw=skills_raw,
             )
+            # Never award match credit for skills fabricated into a tailored resume that don't exist in the factual profile.
+            if verified_corpus is not None and status != "MISSING":
+                v_status, v_adj, v_credit = _score_skill_expression(
+                    s,
+                    verified_corpus["full_lower"],
+                    verified_corpus["exp_proj_lower"],
+                    verified_corpus["skills_lower"],
+                    full_raw=verified_corpus["full_raw"],
+                    exp_proj_raw=verified_corpus["exp_proj_raw"],
+                    skills_raw=verified_corpus["skills_raw"],
+                )
+                if v_status == "MISSING":
+                    status, adj_hits, credit = "MISSING", [], 0.0
+                elif v_status == "ADJACENT":
+                    status, adj_hits, credit = "ADJACENT", v_adj, min(credit, 0.30)
+                elif v_status == "PARTIAL":
+                    status, adj_hits, credit = "PARTIAL", v_adj or adj_hits, min(credit, v_credit)
+                elif v_status == "EXACT_SKILLS" and status == "EXACT_EXP":
+                    status, credit = "EXACT_SKILLS", min(credit, 0.80)
             total_credit += credit
             is_concrete = _is_concrete_tech_requirement(s)
             if is_concrete:
@@ -1857,7 +1986,7 @@ def compute_deterministic_keyword_overlap(
     if core["ratio"] is not None:
         weights.append(0.50)
         core_eff_ratio = core["concrete_ratio"] if (core["concrete_total"] >= 2 and core["concrete_ratio"] is not None) else core["ratio"]
-        scores.append(max(core["ratio"], core_eff_ratio))
+        scores.append(core_eff_ratio)
     pref_eff_ratio = pref["concrete_ratio"] if (pref["concrete_total"] >= 1 and pref["concrete_ratio"] is not None) else pref["ratio"]
     if pref_eff_ratio is not None:
         weights.append(0.10)
@@ -2043,20 +2172,19 @@ def _apply_experience_caps(
                 applied_caps.append(f"low_relevant_exp({exp_fit.get('relevant_years_estimate')}y/{req_min}y)")
         return None, "VERY_HIGH"
 
-    target_exp = round(min(92.0, max(15.0, exp_ratio * 92.0)), 1)
-    _clamp_exp_dim(max(10.0, round(target_exp - 8.0, 1)), min(94.0, round(target_exp + 8.0, 1)))
+    target_exp = round(min(96.0, max(10.0, exp_ratio * 96.0)), 1)
+    _clamp_exp_dim(max(10.0, round(target_exp - 6.0, 1)), min(98.0, round(target_exp + 6.0, 1)))
 
+    # Let the weighted 15% experience_years dimension carry most of the signal instead of
+    # hard-flattening wildly different roles to the same 60.9%. Apply only gentle ceilings.
     if exp_ratio < 0.55:
-        smooth_cap = round(min(74.0, max(38.0, 28.0 + 68.0 * exp_ratio)), 1)
         applied_caps.append(f"severe_exp_gap({cand_eff}y<{req_min}y)")
-        return smooth_cap, "LOW"
+        return 82.0, "MEDIUM"
     if exp_ratio < 0.75:
-        smooth_cap = round(min(89.0, max(62.0, 35.0 + 70.0 * exp_ratio)), 1)
         applied_caps.append(f"major_exp_gap({cand_eff}y<{req_min}y)")
-        return smooth_cap, "MEDIUM"
-    smooth_cap = round(min(97.0, 42.0 + 60.0 * exp_ratio), 1)
+        return 90.0, "HIGH"
     applied_caps.append(f"moderate_exp_gap({cand_eff}y<{req_min}y)")
-    return smooth_cap, "HIGH"
+    return 95.0, "HIGH"
 
 
 def _compute_weighted_score(
@@ -2086,69 +2214,106 @@ def _compute_selection_probability(
     effective_mand_ratio: Optional[float],
     llm_selection_prob: Optional[float] = None,
     is_eligible: bool = True,
+    job_info: Optional[Dict[str, Any]] = None,
 ) -> float:
-    """Compute realistic candidate shortlisting probability (0-100), distinct from JD requirement score."""
+    """Compute realistic recruiter shortlisting probability (0-88%), cleanly distinct from JD Match %.
+
+    Every hiring factor (experience gap, seniority title, mandatory gaps, bullet proof,
+    education, domain, location, employment type) is applied ONCE — no stacked 4x penalties
+    and no near-1:1 copying of matching_score at the top end.
+    """
+    # Smooth, realistic base shortlisting curve (100% match -> 86%, 90% -> 74.6%, 70% -> 53.7%, 50% -> 35.3%, 20% -> 12.2%)
+    base_from_match = matching_score * (0.55 + 0.31 * (matching_score / 100.0))
     if llm_selection_prob is not None:
-        sel = 0.68 * matching_score + 0.32 * min(matching_score + 3.0, llm_selection_prob)
+        capped_llm = min(88.0, max(2.0, llm_selection_prob))
+        sel = 0.78 * base_from_match + 0.22 * capped_llm
     else:
-        sel = matching_score
+        sel = base_from_match
 
+    # 1. Experience gap factor (applied ONCE)
     exp_ratio = exp_fit.get("exp_ratio")
-    if exp_ratio is not None and exp_ratio < 0.92:
-        if exp_ratio < 0.45:
-            sel *= 0.52
-        elif exp_ratio < 0.70:
-            sel *= 0.58 + 0.65 * (exp_ratio - 0.45)
+    cand_eff = float(exp_fit.get("candidate_effective_years") or 0.0)
+    req_max = exp_fit.get("required_max_years")
+    if exp_ratio is not None and exp_ratio < 0.95:
+        if exp_ratio < 0.55:
+            sel *= max(0.28, 0.25 + 0.67 * exp_ratio)
+        elif exp_ratio < 0.75:
+            sel *= 0.62 + 1.00 * (exp_ratio - 0.55)
         else:
-            sel *= 0.78 + 0.85 * (exp_ratio - 0.70)
-
-    rel_ratio = exp_fit.get("relevant_exp_ratio")
-    work_stack_ratio = exp_fit.get("work_exp_skill_ratio")
-    if rel_ratio is not None and rel_ratio < 0.30 and work_stack_ratio is not None and work_stack_ratio < 0.25:
-        sel *= 0.86
+            sel *= 0.82 + 0.90 * (exp_ratio - 0.75)
 
     if exp_fit.get("overqualified"):
-        sel *= 0.92
+        sel *= 0.90
 
+    # 2. Seniority title factor (e.g., Senior/Lead/Staff title vs ~2.7y candidate)
+    role_title = str((job_info or {}).get("role") or "").lower()
+    if role_title:
+        if re.search(r"\b(?:principal|director|vp|vice\s+president|head\s+of|manager)\b", role_title) and cand_eff < 5.0:
+            sel *= 0.60
+        elif re.search(r"\b(?:staff|architect|tech(?:nical)?\s+lead|team\s+lead|engineering\s+lead)\b", role_title) and cand_eff < 4.5:
+            sel *= 0.76
+        elif re.search(r"\b(?:senior|sr\.?|sde[\s-]*3|sde[\s-]*iii)\b", role_title) and cand_eff < 3.5:
+            # Skip discount when JD explicitly welcomes junior range (e.g. 0-2 or 1-3 yrs)
+            if req_max is None or req_max > 3.0:
+                sel *= 0.85
+
+    # 3. Missing mandatory skills (applied ONCE)
     if missing_mandatory:
-        sel -= min(22.0, len(missing_mandatory) * 4.5)
-    if effective_mand_ratio is not None and effective_mand_ratio < 0.70:
-        sel *= 0.62 + 0.50 * effective_mand_ratio
+        sel -= min(24.0, len(missing_mandatory) * 5.0)
+    if effective_mand_ratio is not None and effective_mand_ratio < 0.60:
+        sel *= 0.55 + 0.75 * effective_mand_ratio
 
+    # 4. Skills-only vs production WORK EXPERIENCE bullet proof
+    work_stack_ratio = exp_fit.get("work_exp_skill_ratio")
+    concrete_req_count = exp_fit.get("concrete_req_count", 0)
+    if work_stack_ratio is not None and concrete_req_count >= 3:
+        if work_stack_ratio < 0.30:
+            sel *= 0.82
+        elif work_stack_ratio < 0.60:
+            sel *= 0.92 + 0.26 * (work_stack_ratio - 0.30)
+
+    # 5. Education requirement (applied ONCE)
     if not education_fit.get("meets_education", True):
-        sel *= 0.62
+        sel *= 0.58
 
+    # 6. Specialized domain gap
     if domain_fit.get("missing_domains") and domain_fit.get("domain_fit_ratio", 1.0) < 0.40:
-        sel *= 0.85
+        sel *= 0.82
 
-    if len(critical_blockers) >= 2:
-        sel *= 0.60
-    elif len(critical_blockers) == 1:
-        sel *= 0.84
+    # 7. Location & employment-type friction (when job metadata is provided)
+    if job_info:
+        loc_val = str(job_info.get("location") or "")
+        extra_list = job_info.get("extra") if isinstance(job_info.get("extra"), list) else []
+        if loc_val and loc_val.lower() not in ("not provided", "none", "n/a"):
+            loc_eval = evaluate_location_fit(loc_val, category="MERN", extra=extra_list)
+            if loc_eval.get("is_restricted_non_india"):
+                sel *= 0.55
+        emp_text = f"{job_info.get('employment_type') or ''} {' '.join(str(x) for x in extra_list)}".lower()
+        if re.search(r"\b(?:intern|internship|trainee)\b", emp_text):
+            sel *= 0.50
+        elif re.search(r"\b(?:contract|freelance|freelancer|part[\s-]?time|temporary)\b", emp_text):
+            sel *= 0.88
+
+    # 8. Other critical blockers (deduplicate experience/education so they are NEVER double-counted)
+    other_blockers = [
+        b for b in (critical_blockers or [])
+        if not re.search(r"\b(?:experience|yoe|degree|master'?s|phd|doctorate)\b", str(b).lower())
+    ]
+    if len(other_blockers) >= 2:
+        sel *= 0.55
+    elif len(other_blockers) == 1:
+        sel *= 0.78
 
     if not is_eligible:
-        sel = min(sel * 0.58, max(5.0, round(matching_score * 0.62, 1)), 42.0)
+        sel = min(sel * 0.55, 30.0)
 
-    has_friction = bool(
-        missing_mandatory
-        or critical_blockers
-        or (exp_ratio is not None and exp_ratio < 0.90)
-        or not education_fit.get("meets_education", True)
-        or (bool(domain_fit.get("missing_domains")) and domain_fit.get("domain_fit_ratio", 1.0) < 0.55)
-        or not is_eligible
-    )
-    if (
-        not has_friction
-        and matching_score >= 94.0
-        and (exp_ratio is None or exp_ratio >= 0.92)
-    ):
-        sel = min(98.5, max(91.0, round(matching_score * 0.985, 1)))
-    elif has_friction:
-        sel = min(sel, max(3.0, round(matching_score - 2.5, 1)))
+    # Keep selection probability realistically below match score when match >= 40%.
+    if matching_score >= 40.0:
+        sel = min(sel, round(matching_score - 3.5, 1))
     else:
-        sel = min(96.5, round(sel * 0.98, 1))
+        sel = min(sel, round(matching_score, 1))
 
-    return max(2.0, min(98.5, round(sel, 1)))
+    return max(2.0, min(88.0, round(sel, 1)))
 
 
 def _reconcile_tier_with_score(
@@ -2159,22 +2324,22 @@ def _reconcile_tier_with_score(
     has_blockers_or_missing_mand: bool = False,
 ) -> str:
     sel = selection_probability if selection_probability is not None else score
-    if score >= 94.5 and sel >= 86.0 and not has_blockers_or_missing_mand:
+    if score >= 92.0 and sel >= 75.0 and not has_blockers_or_missing_mand:
         base_tier = "VERY_HIGH"
-    elif score > 94.5 and sel >= 85.0:
-        base_tier = "VERY_HIGH" if llm_tier == "VERY_HIGH" else "HIGH"
-    elif score >= 80.0 and sel >= 65.0:
+    elif score >= 78.0 and sel >= 58.0 and not has_blockers_or_missing_mand:
         base_tier = "HIGH"
-    elif score >= 60.0 and sel >= 40.0:
+    elif score >= 78.0 and sel >= 58.0:
+        base_tier = "HIGH" if llm_tier in ("HIGH", "VERY_HIGH") else "MEDIUM"
+    elif score >= 55.0 and sel >= 35.0:
         base_tier = "MEDIUM"
     else:
         base_tier = "LOW"
 
     # Respect harsher LLM tier only when genuine blockers/gaps or borderline scores support it.
     if SHORTLISTING_RANK.get(llm_tier, 2) < SHORTLISTING_RANK.get(base_tier, 2):
-        if has_blockers_or_missing_mand or score < 78.0 or sel < 60.0:
+        if has_blockers_or_missing_mand or score < 72.0 or sel < 50.0:
             base_tier = llm_tier
-        elif score < 82.0 and base_tier == "HIGH":
+        elif score < 80.0 and base_tier == "HIGH":
             base_tier = "MEDIUM"
     return _downgrade_tier(base_tier, max_tier)
 
@@ -2418,8 +2583,18 @@ def _build_deterministic_evaluation_from_telemetry(
     conc_total = telemetry["required_concrete_total"]
     conc_ratio = telemetry["required_concrete_ratio"]
     eff_mand_ratio = conc_ratio if (conc_total >= 3 and conc_ratio is not None) else telemetry.get("required_strict_ratio")
+
+    # Scale neutral defaults down when mandatory core stack barely matches (so 0% PHP/Laravel doesn't get 25%).
+    if eff_mand_ratio is not None and eff_mand_ratio < 0.35:
+        rel_scale = max(0.05, eff_mand_ratio / 0.35)
+        dim_scores["experience_years"] = round(dim_scores["experience_years"] * rel_scale, 1)
+        dim_scores["domain_knowledge"] = round(dim_scores["domain_knowledge"] * rel_scale, 1)
+        dim_scores["preferred_qualifications"] = round(dim_scores["preferred_qualifications"] * rel_scale, 1)
+        dim_scores["required_qualifications"] = round(dim_scores["required_qualifications"] * max(0.15, rel_scale), 1)
+        score = _compute_weighted_score(dim_scores, preferred_applicable=preferred_applicable)
+
     if eff_mand_ratio is not None and eff_mand_ratio < 0.90:
-        mand_cap = round(min(92.0, max(25.0, 22.0 + 75.0 * eff_mand_ratio)), 1)
+        mand_cap = round(min(92.0, max(8.0, 10.0 + 86.0 * eff_mand_ratio)), 1)
         if score > mand_cap:
             score = mand_cap
         if eff_mand_ratio < 0.40:
@@ -2430,7 +2605,7 @@ def _build_deterministic_evaluation_from_telemetry(
             applied_caps.append(f"moderate_mand_shortfall({eff_mand_ratio:.0%})")
 
     if conc_total >= 3 and conc_ratio is not None and conc_ratio == 0.0:
-        score = min(score, 35.0)
+        score = min(score, 12.0)
         max_tier = _downgrade_tier(max_tier, "LOW")
         applied_caps.append("zero_mandatory_overlap")
 
@@ -2475,6 +2650,7 @@ def _build_deterministic_evaluation_from_telemetry(
         eff_mand_ratio,
         llm_selection_prob=None,
         is_eligible=is_eligible,
+        job_info=job_info,
     )
     if is_incomplete_jd:
         sel_prob = min(sel_prob, 28.0)
@@ -2606,7 +2782,7 @@ def evaluate_resume_match(
         conc_total = telemetry["required_concrete_total"]
         conc_ratio = telemetry["required_concrete_ratio"]
         if has_structured_dims and conc_total >= 3 and conc_ratio is not None:
-            conc_dim_cap = round(min(100.0, conc_ratio * 100.0 + 12.0), 1)
+            conc_dim_cap = round(min(100.0, conc_ratio * 100.0 + 4.0), 1)
             if dim_scores["mandatory_skills"] > conc_dim_cap:
                 dim_scores["mandatory_skills"] = conc_dim_cap
                 applied_caps.append(f"concrete_tech_dim_cap({conc_dim_cap})")
@@ -2663,7 +2839,7 @@ def evaluate_resume_match(
         effective_mand_ratio = min(ratios) if ratios else None
 
         if effective_mand_ratio is not None and effective_mand_ratio < 0.90:
-            mand_cap = round(min(97.0, max(28.0, 28.0 + 76.0 * effective_mand_ratio)), 1)
+            mand_cap = round(min(97.0, max(8.0, 10.0 + 86.0 * effective_mand_ratio)), 1)
             if score > mand_cap:
                 score = mand_cap
             if effective_mand_ratio < 0.35:
@@ -2684,30 +2860,27 @@ def evaluate_resume_match(
             if not any("incomplete" in b.lower() or "insufficient" in b.lower() for b in critical_blockers):
                 critical_blockers.append("Incomplete JD: insufficient technical skills or responsibilities specified")
         if conc_total >= 3 and conc_ratio == 0.0:
-            score = min(score, 35.0)
+            score = min(score, 12.0)
             max_tier = _downgrade_tier(max_tier, "LOW")
             applied_caps.append("zero_mandatory_overlap")
             if not any("zero" in b.lower() or "stack" in b.lower() for b in critical_blockers):
                 critical_blockers.append("Zero concrete mandatory technical skill overlap with target JD")
-        if exp_fit.get("exp_ratio") is not None and exp_fit["exp_ratio"] < 0.50:
-            blocker_msg = (
-                f"Experience gap: {exp_fit['candidate_effective_years']}y evidenced vs {exp_fit['required_min_years']}y required"
-            )
-            if not any("experience" in b.lower() for b in critical_blockers):
-                critical_blockers.append(blocker_msg)
         if edu_fit.get("missing_requirement"):
             if not any("degree" in b.lower() or "master" in b.lower() or "phd" in b.lower() for b in critical_blockers):
                 critical_blockers.append(edu_fit["missing_requirement"])
 
-        if len(critical_blockers) >= 2:
+        # Only apply non-experience / non-education blocker caps so YOE and degree gaps are not double-penalized.
+        non_dup_blockers = [
+            b for b in critical_blockers
+            if not re.search(r"\b(?:experience|yoe|degree|master'?s|phd|doctorate)\b", str(b).lower())
+        ]
+        if len(non_dup_blockers) >= 2:
             score = min(score, 66.0)
             max_tier = _downgrade_tier(max_tier, "LOW" if score < 55.0 else "MEDIUM")
-            applied_caps.append(f"multiple_blockers({len(critical_blockers)})")
-        elif len(critical_blockers) == 1:
-            is_hard_blocker = bool(edu_fit.get("missing_requirement")) or (
-                exp_fit.get("exp_ratio") is not None and exp_fit["exp_ratio"] < 0.55
-            ) or (conc_total >= 3 and conc_ratio is not None and conc_ratio < 0.35)
-            cap_val = 78.0 if is_hard_blocker else 86.0
+            applied_caps.append(f"multiple_blockers({len(non_dup_blockers)})")
+        elif len(non_dup_blockers) == 1:
+            is_hard_blocker = conc_total >= 3 and conc_ratio is not None and conc_ratio < 0.35
+            cap_val = 70.0 if is_hard_blocker else 84.0
             score = min(score, cap_val)
             max_tier = _downgrade_tier(max_tier, "MEDIUM" if is_hard_blocker else "HIGH")
             applied_caps.append("single_blocker")
@@ -2721,7 +2894,7 @@ def evaluate_resume_match(
         )
         if missing_mandatory:
             max_tier = _downgrade_tier(max_tier, "HIGH")
-            mand_ceiling = 96.0 if len(missing_mandatory) == 1 else 93.5
+            mand_ceiling = 93.0 if len(missing_mandatory) == 1 else 88.0
             if score > mand_ceiling:
                 score = mand_ceiling
                 applied_caps.append("missing_mandatory_no_very_high")
@@ -2737,6 +2910,7 @@ def evaluate_resume_match(
             effective_mand_ratio,
             llm_selection_prob=llm_sel_prob,
             is_eligible=True,
+            job_info=job_info,
         )
         if is_incomplete_jd:
             selection_probability = min(selection_probability, 28.0)

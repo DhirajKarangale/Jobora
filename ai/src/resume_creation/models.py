@@ -55,13 +55,13 @@ class ResumeMatchEvaluation:
         if self.selection_probability is None:
             m = float(self.matching_score or 0.0)
             if self.shortlisting_chances == "VERY_HIGH":
-                self.selection_probability = round(min(99.0, max(86.0, m * 0.96)), 1)
+                self.selection_probability = round(min(88.0, max(75.0, m * 0.84)), 1)
             elif self.shortlisting_chances == "HIGH":
-                self.selection_probability = round(min(84.0, max(65.0, m * 0.85)), 1)
+                self.selection_probability = round(min(74.0, max(58.0, m * 0.74)), 1)
             elif self.shortlisting_chances == "MEDIUM":
-                self.selection_probability = round(min(64.0, max(35.0, m * 0.65)), 1)
+                self.selection_probability = round(min(57.0, max(35.0, m * 0.58)), 1)
             else:
-                self.selection_probability = round(min(34.0, max(5.0, m * 0.40)), 1)
+                self.selection_probability = round(min(34.0, max(2.0, m * 0.35)), 1)
         else:
             self.selection_probability = round(max(0.0, min(100.0, float(self.selection_probability))), 1)
         if not self.resume_improvements and self.improvement_suggestions:

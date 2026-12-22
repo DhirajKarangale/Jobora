@@ -55,7 +55,7 @@ JSON SCHEMA:
 8. "education" (String): Degree requirements, or "Not provided".
 9. "salary" (String): Exact salary range/currency (if foreign currency, add approximate INR LPA in brackets), or "Not provided".
 10. "location" (String): Job location(s), or "Not provided".
-11. "employment_type" (String): "Full-time", "Contract", "Intern", "Full-time (Implied)", or "Not provided".
+11. "employment_type" (String): "Full-time", "Part-time", "Contract", "Freelance", "Intern", "Full-time (Implied)", or "Not provided".
 12. "responsibilities" (Array of Strings): 5-8 key responsibilities describing day-to-day engineering work. [] if absent.
 13. "domain" (String): Most accurate primary discipline from:
     "Full-Stack Development", "Frontend Development", "Backend Development", "AI / LLM Engineering", "AI / ML Engineering", "Agentic AI Engineering", "Forward Deployed Engineering", "Machine Learning Engineering", "General Software Engineering", "Web Development", "Java Backend Engineering", "AI Platform Engineering", "Distributed Systems", "Mobile Development (iOS)", "Mobile Development (Android)", "Data Engineering", "DevOps / Infrastructure", "Cloud Engineering", "QA / Testing", "Security Engineering", "Game Development", "Embedded Systems", "Enterprise ERP/CRM", "IT Service Management", "Robotic Process Automation", "Systems Programming".
@@ -139,21 +139,25 @@ PRIORITY CLASSIFICATION & ANTI-FALSE-POSITIVE RULES:
   * Ignore `preferred_skills` / bonus tools when rejecting.
 
 TIERED ELIGIBILITY RULES (STRICTLY DIFFERENTIATED):
+- GLOBAL EMPLOYMENT TYPE RULE (ALL TRACKS): STRICT Full-Time only. ALWAYS REJECT Intern/Internship/Trainee/Apprentice/Co-op, Freelance/Freelancer, Part-time, Contract/Temporary/C2H/C2C roles across AI, MERN, and Java.
+
 1. "AI" (Priority 1 — FLEXIBLE):
-   - Experience: HIGH for 0-3.5 yrs min; STRETCH for 3.5-4.9 yrs min (e.g., 4+ or 4-6). NO for 5+ yrs min (or 4-8+/5-10+ senior ranges), Principal/Director/VP/Head of/Manager/Intern/Trainee.
+   - Experience: HIGH for 0-3.5 yrs min; STRETCH for 3.5-4.9 yrs min (e.g., 4+ or 4-6). NO for 5+ yrs min (or 4-8+/5-10+ senior ranges), Principal/Director/VP/Head of/Manager/Intern/Trainee/Freelance.
    - Location: FULLY FLEXIBLE — accept Remote (India/Worldwide), India on-site/hybrid, AND international/relocation/US/EU roles (mark non-India locations as STRETCH rather than rejecting).
+   - Employment Type: STRICT Full-Time only (reject Contract/Freelance/Part-time/Intern).
    - Skills: Require >= 40% mandatory core skill match. Allow at most 1 adjacent ML/Data/Infra tool (Databricks, Airflow, PySpark, C++, CUDA, Go, Kafka) as STRETCH when genuine AI/ML/LLM/Agentic fit exists. Reject specialized non-target primary disciplines (Unity/Unreal/Three.js/WebGL/3D avatar/WebRTC/LiveKit/ROS/Solidity/ERP).
-   - When torn between STRETCH and NO on a real AI/ML/Agentic/FDE role meeting experience & core stack floors, choose "STRETCH".
+   - When torn between STRETCH and NO on a real AI/ML/Agentic/FDE role meeting experience, full-time & core stack floors, choose "STRETCH".
 
 2. "MERN" (Priority 2 — MODERATE FLEXIBILITY):
-   - Experience: HIGH for 0-3.5 yrs min; STRETCH for 3.5-4.9 yrs min. NO for 5+ yrs min (or 4-8+ senior ranges), Staff/Principal/Director/VP/Head of/Manager/Tech Lead/Team Lead/SDE-3/Intern/Trainee.
+   - Experience: HIGH for 0-3.5 yrs min; STRETCH for 3.5-4.9 yrs min. NO for 5+ yrs min (or 4-8+ senior ranges), Staff/Principal/Director/VP/Head of/Manager/Tech Lead/Team Lead/SDE-3/Intern/Trainee/Freelance.
    - Location: Accept Remote (India/Worldwide/APAC) and all Indian cities. Reject explicit non-India on-site/hybrid or non-India-restricted remote (e.g. US-only, UK-only, EU-only).
+   - Employment Type: STRICT Full-Time only (reject Contract/Freelance/Part-time/Intern).
    - Skills: Require >= 45% mandatory core skill match. Allow 1 adjacent web tool (Angular/Vue alongside TS/Node, Prisma, Kafka, Django/Flask alongside Node) as STRETCH. Reject off-stack PHP/.NET/Ruby/Salesforce/Unity/Unreal/WebRTC/etc.
 
 3. "Java" (Priority 3 — STRICT):
-   - Experience: HIGH for 0-3 yrs min (or 0-4/1-3/2-4 ranges); STRETCH only for 3-4.9 yrs min (max < 7). NO for 5+ yrs min (or 4-7+ senior ranges), Staff/Principal/Director/VP/Head of/Manager/Technical Architect/Tech Lead/Team Lead/Engineering Lead/SDE-3/Intern/Trainee.
+   - Experience: HIGH for 0-3 yrs min (or 0-4/1-3/2-4 ranges); STRETCH only for 3-4.9 yrs min (max < 7). NO for 5+ yrs min (or 4-7+ senior ranges), Staff/Principal/Director/VP/Head of/Manager/Technical Architect/Tech Lead/Team Lead/Engineering Lead/SDE-3/Intern/Trainee/Freelance.
    - Location: Accept Remote (India/Worldwide) and Bangalore/Bengaluru/Pune/Hyderabad; mark other Indian cities as STRETCH; REJECT non-India on-site/hybrid or non-India-restricted remote.
-   - Employment Type: STRICT Full-Time only (reject Contract/Part-time/Intern).
+   - Employment Type: STRICT Full-Time only (reject Contract/Freelance/Part-time/Intern).
    - Skills: Require strong core Java/Spring Boot match (ratio >= 50%). Do NOT give free passes on incompatible primary stacks or seniority mismatches.
 
 4. "OTHER" (Priority 4 — IGNORE):

@@ -32,7 +32,7 @@
       "allow_non_india_location": true,
       "allow_other_india_cities": true,
       "other_india_city_is_stretch": false,
-      "allow_contract": true,
+      "allow_contract": false,
       "allow_stretch_seniority_titles": true,
       "flexible_adjacent_stacks": [
         "pyspark",
@@ -68,7 +68,7 @@
       "allow_non_india_location": false,
       "allow_other_india_cities": true,
       "other_india_city_is_stretch": false,
-      "allow_contract": true,
+      "allow_contract": false,
       "allow_stretch_seniority_titles": false,
       "flexible_adjacent_stacks": [],
       "flexible_domains": []
@@ -123,7 +123,15 @@
     "sde-iii",
     "intern",
     "internship",
-    "trainee"
+    "trainee",
+    "apprentice",
+    "apprenticeship",
+    "co-op",
+    "freelance",
+    "freelancer",
+    "contractor",
+    "part-time",
+    "part time"
   ],
   "compatible_domains": [
     "Full-Stack Development",

@@ -62,7 +62,7 @@ def _get_tier_config(rules_config: Dict[str, Any], role_category: str) -> Dict[s
         "allow_non_india_location": role_category == "AI",
         "allow_other_india_cities": True,
         "other_india_city_is_stretch": role_category == "Java",
-        "allow_contract": role_category in ("AI", "MERN"),
+        "allow_contract": False,
         "allow_stretch_seniority_titles": role_category == "AI",
         "flexible_adjacent_stacks": [],
         "flexible_domains": [],
@@ -301,32 +301,35 @@ def apply_hard_filters(
                 f"evaluate as STRETCH under {role_category} policy."
             )
 
-    # 5. Employment Type Check (strict full-time for Java; moderate for MERN; flexible for AI)
+    # 5. Employment Type Check (STRICT full-time only across AI, MERN, and Java)
     emp_type_raw = str(structured_data.get("employment_type") or "").strip().lower()
     extra_notes_raw = " ".join(str(x) for x in (structured_data.get("extra") or []) if x).lower()
     emp_check_text = emp_type_raw if (emp_type_raw and emp_type_raw not in ("not provided", "none", "null", "n/a")) else ""
-    if emp_check_text or extra_notes_raw:
-        if re.search(r"\b(?:intern|internship|trainee)\b", f"{emp_check_text} {extra_notes_raw}"):
+    combined_emp_text = f"{emp_check_text} {extra_notes_raw}".strip()
+    if combined_emp_text:
+        m_intern = re.search(r"\b(?:intern|internship|trainee|apprentice|apprenticeship|co[\s-]?op|fellowship)\b", combined_emp_text)
+        if m_intern and not _is_negated_match(combined_emp_text, m_intern.start()):
             return {
                 "override": True,
                 "eligible": "NO",
                 "role_category": role_category,
                 "role_priority": role_priority,
-                "reason": f"Ineligible ({role_category}): employment type '{emp_check_text or extra_notes_raw}' is not full-time.",
+                "reason": f"Ineligible ({role_category}): full-time required; got '{emp_check_text or m_intern.group(0)}'.",
             }
-        if emp_check_text and re.search(r"\b(?:part[\s-]?time)\b", emp_check_text):
-            if role_category == "AI":
-                stretch_reasons.append(f"AI flexible policy: employment type '{emp_check_text}' noted for review.")
-            else:
-                return {
-                    "override": True,
-                    "eligible": "NO",
-                    "role_category": role_category,
-                    "role_priority": role_priority,
-                    "reason": f"Ineligible ({role_category}): employment type '{emp_check_text}' is excluded (full-time required).",
-                }
-        non_perm_match = re.search(r"\b(?:contract|freelance|freelancer|temporary)\b", f"{emp_check_text} {extra_notes_raw}")
-        if non_perm_match:
+        m_part = re.search(r"\b(?:part[\s-]?time)\b", combined_emp_text)
+        if m_part and not _is_negated_match(combined_emp_text, m_part.start()):
+            return {
+                "override": True,
+                "eligible": "NO",
+                "role_category": role_category,
+                "role_priority": role_priority,
+                "reason": f"Ineligible ({role_category}): full-time required; part-time roles are excluded ('{emp_check_text or m_part.group(0)}').",
+            }
+        non_perm_match = re.search(
+            r"\b(?:contract|contractor|contract[\s-]*to[\s-]*hire|c2h|c2c|freelance|freelancer|temporary|temp\s+role|gig|hourly)\b",
+            combined_emp_text,
+        )
+        if non_perm_match and not _is_negated_match(combined_emp_text, non_perm_match.start()):
             label_val = emp_check_text or non_perm_match.group(0)
             if not tier_cfg.get("allow_contract", False):
                 return {
@@ -334,7 +337,7 @@ def apply_hard_filters(
                     "eligible": "NO",
                     "role_category": role_category,
                     "role_priority": role_priority,
-                    "reason": f"Ineligible ({role_category}): strict policy requires full-time (got '{label_val}').",
+                    "reason": f"Ineligible ({role_category}): full-time required; contract/freelance roles are excluded ('{label_val}').",
                 }
             stretch_reasons.append(f"Employment type '{label_val}' is non-permanent; flagged as STRETCH.")
 
