@@ -205,6 +205,8 @@ _NON_TARGET_TITLE_PATTERNS: Tuple[Tuple[str, str], ...] = (
     ("rpa", r"\b(?:rpa|uipath|automation\s+anywhere|blue\s+prism)\b"),
     ("mobile-only", r"\b(?:flutter|dart|react\s+native|ios|swift|swiftui|objective-c|android|kotlin|xamarin|maui)\b"),
     ("embedded", r"\b(?:embedded|firmware|autosar|vhdl|verilog|fpga|pcb|iot\s+firmware)\b"),
+    ("game/3d/avatar", r"\b(?:unity(?:3d)?|unreal(?:\s+engine)?|godot|blender|three\.?js|webgl|webgpu|avatar|3d\s+(?:engineer|developer|artist|avatar|graphics|rendering|animation)|(?:game|graphics|xr|ar/vr|vr|ar)\s+(?:developer|engineer|programmer))\b"),
+    ("robotics/web3", r"\b(?:robotics\s+(?:engineer|developer)|ros2?|gazebo|blockchain\s+(?:developer|engineer)|solidity|web3)\b"),
     ("qa/testing", r"\b(?:qa\s+engineer|sdet|test\s+engineer|quality\s+assurance|manual\s+tester|automation\s+tester)\b"),
     ("non-eng-biz", r"\b(?:business\s+analyst|data\s+analyst|financial\s+analyst|product\s+owner|scrum\s+master|project\s+coordinator|technical\s+writer|content\s+writer|marketing|recruiter|talent\s+acquisition|hr\s+|sales\s+engineer|account\s+executive|customer\s+support|technical\s+support|helpdesk|network\s+engineer|system\s+administrator|sysadmin|database\s+administrator|\bdba\b)\b"),
     ("data-eng", r"\bdata\s+engineer(?:s|ing)?\b|\betl\s+developer\b|\bbi\s+developer\b"),
@@ -224,6 +226,30 @@ _OFF_TARGET_STACKS: Tuple[str, ...] = (
     "flutter", "dart", "react native", "xamarin", "maui",
     "autosar", "preevision", "vhdl", "verilog", "embedded c", "filemaker",
     "power bi", "tableau", "informatica", "talend", "ssis", "ssrs", "denodo",
+    "unity", "unity3d", "unreal", "unreal engine", "godot", "blender", "maya",
+    "three.js", "threejs", "webgl", "webgpu", "opengl", "vulkan", "directx",
+    "shader", "shaders", "hlsl", "glsl", "viseme", "visemes", "blendshape",
+    "blendshapes", "lip sync", "3d avatar", "real-time avatar", "talking avatar",
+    "avatar development", "3d rendering", "3d animation", "3d modeling", "rigging",
+    "motion capture", "mocap", "arkit", "arcore", "ar/vr", "mixed reality",
+    "metaverse", "spatial computing", "webrtc", "livekit", "agora", "mediasoup",
+    "janus", "gstreamer", "ros", "ros2", "gazebo", "lidar", "slam", "robotics",
+    "solidity", "smart contracts", "web3", "blockchain", "elixir", "phoenix",
+    "erlang", "cobol", "mainframe", "htmx", "teradata", "hadoop", "sap ecc",
+    "microsoft dynamics", "dynamics 365", "kingdee", "gainsight", "adobe analytics",
+)
+
+# Specialized disciplines/engines that make a role non-target EVEN IF paired with AI/LLM/STT/TTS keywords
+_HARD_DISCIPLINE_OVERRIDE_STACKS: Tuple[str, ...] = (
+    "unity", "unity3d", "unreal", "unreal engine", "godot", "blender", "maya",
+    "three.js", "threejs", "webgl", "webgpu", "opengl", "vulkan", "directx",
+    "shader", "shaders", "hlsl", "glsl", "viseme", "visemes", "blendshape",
+    "blendshapes", "lip sync", "3d avatar", "real-time avatar", "talking avatar",
+    "avatar development", "3d rendering", "3d animation", "3d modeling", "rigging",
+    "motion capture", "mocap", "arkit", "arcore", "ar/vr", "mixed reality",
+    "metaverse", "spatial computing", "webrtc", "livekit", "agora", "mediasoup",
+    "janus", "gstreamer", "ros", "ros2", "gazebo", "lidar", "slam",
+    "solidity", "smart contracts", "web3", "blockchain",
 )
 
 # Noise cleanup helpers so isolated English/domain words never trigger false positives
@@ -574,8 +600,8 @@ def classify_job_role(
             non_target_title_hit = (label, m.group(0))
             break
 
-    # "Salesforce AI Engineer" / "SAP AI" / "ServiceNow AI" must stay OTHER
-    if non_target_title_hit and non_target_title_hit[0] in {"enterprise-low-code", "rpa", "qa/testing", "non-eng-biz", "php/laravel", "dotnet/c#", "ruby", "embedded"}:
+    # "Salesforce AI Engineer" / "SAP AI" / "ServiceNow AI" / "Real-Time Avatar (3D)" / "Unity" must stay OTHER
+    if non_target_title_hit and non_target_title_hit[0] in {"enterprise-low-code", "rpa", "qa/testing", "non-eng-biz", "php/laravel", "dotnet/c#", "ruby", "embedded", "game/3d/avatar", "robotics/web3"}:
         return {
             "category": "OTHER",
             "priority": ROLE_CATEGORY_PRIORITY["OTHER"],
@@ -646,6 +672,33 @@ def classify_job_role(
         for g in req_groups
     )
 
+    # Also catch OR-groups where EVERY alternative is off-target (e.g. "Unity / Unreal Engine / Three.js", "WebRTC / LiveKit").
+    all_off_target_groups = [
+        " / ".join(g)
+        for g in req_groups
+        if g and all(_has_any(alt, _OFF_TARGET_STACKS) for alt in g)
+    ]
+    hard_discipline_hits = [
+        s for s in req_singles
+        if _has_any(s, _HARD_DISCIPLINE_OVERRIDE_STACKS)
+    ] + [
+        " / ".join(g)
+        for g in req_groups
+        if g and all(_has_any(alt, _HARD_DISCIPLINE_OVERRIDE_STACKS) for alt in g)
+    ]
+    if hard_discipline_hits:
+        return {
+            "category": "OTHER",
+            "priority": ROLE_CATEGORY_PRIORITY["OTHER"],
+            "secondary_category": None,
+            "confidence": "HIGH",
+            "signals": [f"hard_discipline_stack:{s}" for s in hard_discipline_hits[:4]],
+            "is_ai_team_only": title_ai_team_only,
+            "is_unrelated_hard_block": True,
+            "extraction_incomplete": extraction_incomplete,
+            "reason": f"Requires specialized non-target discipline/stack(s): {', '.join(hard_discipline_hits[:4])}.",
+        }
+
     # Check if mandatory core stacks are strictly off-target (PHP, .NET, Ruby, Salesforce, etc.)
     # Also ensure "react" doesn't rescue "react native"
     off_target_strict = [
@@ -653,7 +706,7 @@ def classify_job_role(
         if _has_any(s, _OFF_TARGET_STACKS)
         and not _has_any(s, _DEEP_AI_KW)
         and ("react native" in s or not _has_any(s, ("java", "spring boot", "node.js", "express.js", "nestjs")))
-    ]
+    ] + all_off_target_groups
     has_real_ai_evidence = (
         title_is_ai
         or domain_is_ai

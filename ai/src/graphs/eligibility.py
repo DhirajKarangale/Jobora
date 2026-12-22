@@ -303,36 +303,40 @@ def apply_hard_filters(
 
     # 5. Employment Type Check (strict full-time for Java; moderate for MERN; flexible for AI)
     emp_type_raw = str(structured_data.get("employment_type") or "").strip().lower()
-    if emp_type_raw and emp_type_raw not in ("not provided", "none", "null", "n/a"):
-        if re.search(r"\b(?:intern|internship|trainee)\b", emp_type_raw):
+    extra_notes_raw = " ".join(str(x) for x in (structured_data.get("extra") or []) if x).lower()
+    emp_check_text = emp_type_raw if (emp_type_raw and emp_type_raw not in ("not provided", "none", "null", "n/a")) else ""
+    if emp_check_text or extra_notes_raw:
+        if re.search(r"\b(?:intern|internship|trainee)\b", f"{emp_check_text} {extra_notes_raw}"):
             return {
                 "override": True,
                 "eligible": "NO",
                 "role_category": role_category,
                 "role_priority": role_priority,
-                "reason": f"Ineligible ({role_category}): employment type '{emp_type_raw}' is not full-time.",
+                "reason": f"Ineligible ({role_category}): employment type '{emp_check_text or extra_notes_raw}' is not full-time.",
             }
-        if re.search(r"\b(?:part[\s-]?time)\b", emp_type_raw):
+        if emp_check_text and re.search(r"\b(?:part[\s-]?time)\b", emp_check_text):
             if role_category == "AI":
-                stretch_reasons.append(f"AI flexible policy: employment type '{emp_type_raw}' noted for review.")
+                stretch_reasons.append(f"AI flexible policy: employment type '{emp_check_text}' noted for review.")
             else:
                 return {
                     "override": True,
                     "eligible": "NO",
                     "role_category": role_category,
                     "role_priority": role_priority,
-                    "reason": f"Ineligible ({role_category}): employment type '{emp_type_raw}' is excluded (full-time required).",
+                    "reason": f"Ineligible ({role_category}): employment type '{emp_check_text}' is excluded (full-time required).",
                 }
-        if re.search(r"\b(?:contract|freelance|temporary)\b", emp_type_raw):
+        non_perm_match = re.search(r"\b(?:contract|freelance|freelancer|temporary)\b", f"{emp_check_text} {extra_notes_raw}")
+        if non_perm_match:
+            label_val = emp_check_text or non_perm_match.group(0)
             if not tier_cfg.get("allow_contract", False):
                 return {
                     "override": True,
                     "eligible": "NO",
                     "role_category": role_category,
                     "role_priority": role_priority,
-                    "reason": f"Ineligible ({role_category}): strict policy requires full-time (got '{emp_type_raw}').",
+                    "reason": f"Ineligible ({role_category}): strict policy requires full-time (got '{label_val}').",
                 }
-            stretch_reasons.append(f"Employment type '{emp_type_raw}' is non-permanent; flagged as STRETCH.")
+            stretch_reasons.append(f"Employment type '{label_val}' is non-permanent; flagged as STRETCH.")
 
     # 6. Location Compatibility Check (tiered: AI flexible, MERN moderate, Java strict)
     location_check = evaluate_location_fit(
@@ -526,10 +530,13 @@ def check_core_skill_overlap(
 
     grouped_core = _group_interchangeable_core_skills(cleaned_core, raw_text=raw_text)
 
-    incompatible_stacks = {s.lower().strip() for s in rules_config.get("incompatible_primary_stacks", [])}
+    all_incompatible_stacks = {s.lower().strip() for s in rules_config.get("incompatible_primary_stacks", [])}
     flexible_adjacent = {s.lower().strip() for s in tier_cfg.get("flexible_adjacent_stacks", [])}
-    if role_category == "AI":
-        incompatible_stacks = incompatible_stacks.difference(flexible_adjacent)
+    incompatible_stacks = (
+        all_incompatible_stacks.difference(flexible_adjacent)
+        if role_category == "AI"
+        else all_incompatible_stacks
+    )
 
     generic_skills = {s.lower().strip() for s in rules_config.get("generic_supporting_skills", [])}
     min_ratio = float(tier_cfg.get("core_skill_match_min_ratio", rules_config.get("core_skill_match_min_ratio", 0.35)))
@@ -538,6 +545,7 @@ def check_core_skill_overlap(
     matched: List[str] = []
     unmatched: List[str] = []
     incompatible_missing: List[str] = []
+    adjacent_missing: List[str] = []
 
     for cs in grouped_core:
         if _matches_any_skill(cs, allowed_skills):
@@ -546,12 +554,14 @@ def check_core_skill_overlap(
             unmatched.append(cs)
             if _is_incompatible_skill(cs, incompatible_stacks):
                 incompatible_missing.append(cs)
+            elif role_category == "AI" and _is_incompatible_skill(cs, flexible_adjacent):
+                adjacent_missing.append(cs)
 
     match_ratio = len(matched) / len(grouped_core)
     non_generic_matched = [m for m in matched if m not in generic_skills]
     non_mobile_incompat = [s for s in incompatible_missing if s not in {"android", "ios"}]
 
-    # Guard 1: 2+ distinct incompatible primary stacks required
+    # Guard 1: 2+ distinct hard-incompatible primary stacks required
     if len(non_mobile_incompat) >= 2:
         return {
             "override": True,
@@ -564,7 +574,7 @@ def check_core_skill_overlap(
             "grouped_core": grouped_core,
         }
 
-    # Guard 2: 1 incompatible primary stack AND either ratio below tier threshold or ONLY generic basics matched
+    # Guard 2: 1 hard-incompatible primary stack AND either weak overlap or ONLY generic basics matched
     if len(non_mobile_incompat) == 1 and (match_ratio < single_incompat_min_ratio or not non_generic_matched):
         return {
             "override": True,
@@ -581,8 +591,24 @@ def check_core_skill_overlap(
             "grouped_core": grouped_core,
         }
 
-    # Guard 3: Off-stack / weak overlap (strict for Java; moderate for MERN; flexible for AI)
-    if len(grouped_core) >= 3 and match_ratio < min_ratio and (role_category == "Java" or not non_generic_matched):
+    # Guard 2b: AI roles requiring 2+ missing adjacent stacks (e.g. Go + Spark + Databricks) with weak core overlap
+    if role_category == "AI" and len(adjacent_missing) >= 2 and match_ratio < 0.55:
+        return {
+            "override": True,
+            "eligible": "NO",
+            "reason": (
+                f"Ineligible (AI): Role requires multiple unowned adjacent stacks ({', '.join(adjacent_missing)}) "
+                f"with weak core overlap ({len(matched)}/{len(grouped_core)} = {match_ratio:.0%})."
+            ),
+            "match_ratio": match_ratio,
+            "matched": matched,
+            "unmatched": unmatched,
+            "incompatible_flags": non_mobile_incompat + adjacent_missing,
+            "grouped_core": grouped_core,
+        }
+
+    # Guard 3: Weak core skill overlap across ALL tracks (tiered thresholds: AI 40%, MERN 45%, Java 50%)
+    if len(grouped_core) >= 3 and match_ratio < min_ratio:
         return {
             "override": True,
             "eligible": "NO",
@@ -593,7 +619,7 @@ def check_core_skill_overlap(
             "match_ratio": match_ratio,
             "matched": matched,
             "unmatched": unmatched,
-            "incompatible_flags": non_mobile_incompat,
+            "incompatible_flags": non_mobile_incompat + adjacent_missing,
             "grouped_core": grouped_core,
         }
 
@@ -602,7 +628,7 @@ def check_core_skill_overlap(
         "match_ratio": match_ratio,
         "matched": matched,
         "unmatched": unmatched,
-        "incompatible_flags": non_mobile_incompat,
+        "incompatible_flags": non_mobile_incompat + adjacent_missing,
         "grouped_core": grouped_core,
     }
 
@@ -754,9 +780,9 @@ def validate_llm_eligibility(
                 hard_rejection_reasons.append(
                     f"Missing incompatible primary stack '{bad_missing[0]}' with no non-generic match."
                 )
-            elif final_category == "Java" and ratio_val is not None and ratio_val < single_incompat_min_ratio:
+            elif ratio_val is not None and ratio_val < single_incompat_min_ratio:
                 hard_rejection_reasons.append(
-                    f"Java strict check: missing incompatible stack '{bad_missing[0]}' with ratio {ratio_val:.0%} < {single_incompat_min_ratio:.0%}."
+                    f"{final_category} check: missing incompatible stack '{bad_missing[0]}' with ratio {ratio_val:.0%} < {single_incompat_min_ratio:.0%}."
                 )
             else:
                 downgrade_reasons.append(f"Includes adjacent/unowned stack '{bad_missing[0]}'.")
@@ -765,12 +791,9 @@ def validate_llm_eligibility(
     if not hard_rejection_reasons:
         if ratio_val is not None and len(effective_missing) == len(missing_core if isinstance(missing_core, list) else []):
             if ratio_val < min_ratio:
-                if final_category == "Java":
-                    hard_rejection_reasons.append(
-                        f"Java strict check: core skill match ratio ({ratio_val:.0%}) is below {min_ratio:.0%}."
-                    )
-                else:
-                    downgrade_reasons.append(f"Core skill match ratio ({ratio_val:.0%}) is below {min_ratio:.0%}.")
+                hard_rejection_reasons.append(
+                    f"{final_category} check: core skill match ratio ({ratio_val:.0%}) is below minimum {min_ratio:.0%}."
+                )
 
         if seniority_compatible is False:
             if min_req_exp is not None and min_req_exp >= exp_hard_ceiling:

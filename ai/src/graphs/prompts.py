@@ -117,7 +117,7 @@ CANDIDATE PROFILE SUMMARY:
 {notes_block}
 CANDIDATE'S THREE VERIFIED TRACKS (~2.8 years total: 2+ yrs full-time at Infosys + 6 mo internship):
 1. "AI" — AI / Agentic AI / ML / Applied AI / Forward Deployed Engineer (FDE) / GenAI / LLM:
-   - Python (AsyncIO), FastAPI, GenAI/LLMs, Multi-Agent Orchestration, LangGraph, LangChain, ReAct, MCP, Claude Agent SDK, Google ADK, A2A, Function Calling, Agent Memory, LLM Gateway, Hybrid RAG (Qdrant, FAISS, BM25, TF-IDF, Cross-Encoder Reranking), VLMs, OCR/IDP, Voice AI (Faster-Whisper), Prompt/Context Engineering, Structured Outputs (Pydantic), Caching, Evals (LangSmith, Langfuse, Ragas, LLM-as-a-Judge), Guardrails, PyTorch, Hugging Face, AWS Bedrock, GCP Vertex AI/Cloud Run, Snowflake Cortex/SPCS, paired with React & Node.js.
+   - Python (AsyncIO), FastAPI, GenAI/LLMs, Multi-Agent Orchestration, LangGraph, LangChain, ReAct, MCP, Claude Agent SDK, Google ADK, A2A, Function Calling, Agent Memory, LLM Gateway, Hybrid RAG (Qdrant, FAISS, BM25, TF-IDF, Cross-Encoder Reranking), VLMs, OCR/IDP, Voice AI (Faster-Whisper STT, TTS), Prompt/Context Engineering, Structured Outputs (Pydantic), Caching, Evals (LangSmith, Langfuse, Ragas, LLM-as-a-Judge), Guardrails, PyTorch, Hugging Face, AWS Bedrock, GCP Vertex AI/Cloud Run, Snowflake Cortex/SPCS, paired with React & Node.js.
 2. "MERN" — React, Next.js, Node.js, Express.js, NestJS, GraphQL, SQL, MongoDB, Frontend & Full-Stack JS/TS Web Dev:
    - React 18/19, Next.js, TypeScript, JavaScript (ES6+), Redux Toolkit, Zustand, TanStack Query, React Router, Module Federation MFEs, Tailwind CSS, Vite, Jest, React Testing Library, Node.js, Express.js, NestJS, GraphQL, gRPC, WebSockets, SSE, Stripe API, PostgreSQL, MongoDB, Cassandra, MySQL, MSSQL, SQLite, Redis, Docker, Kubernetes, CI/CD, AWS, GCP.
 3. "Java" — Java / Spring / Spring Boot Backend & Java Full-Stack:
@@ -134,27 +134,27 @@ PRIORITY CLASSIFICATION & ANTI-FALSE-POSITIVE RULES:
   * Pure Python/Django/Flask backend with NO AI/ML/LLM/Agentic work and NO React/Node/Java.
   * Pure Go/Rust/Scala/Elixir/C++ backend, PHP/Laravel/WordPress, C#/.NET/ASP.NET, Ruby/Rails.
   * Native/cross-platform Mobile-only (Swift/iOS/Kotlin/Android/Flutter/React Native).
-  * Pure Data Engineering (ETL/PySpark/Spark/Databricks/Airflow/dbt without AI/ML engineering), pure DevOps/SRE/Infra, QA/SDET, Embedded/AUTOSAR, Game Dev, ERP/CRM/Low-Code (Salesforce/SAP/ServiceNow/Shopify/UiPath/Power BI/Copilot Studio), Sales/Support/Non-coding roles.
+  * Pure Data Engineering (ETL/PySpark/Spark/Databricks/Airflow/dbt without AI/ML engineering), pure DevOps/SRE/Infra, QA/SDET, Embedded/AUTOSAR, Game/3D/Avatar/XR Dev (Unity/Unreal Engine/Three.js/WebGL/Godot/Blender/visemes/blendshapes), real-time A/V media engines (WebRTC/LiveKit/Agora/GStreamer), Robotics (ROS/Gazebo/SLAM), Blockchain/Web3 (Solidity), ERP/CRM/Low-Code (Salesforce/SAP/ServiceNow/Shopify/UiPath/Power BI/Copilot Studio), Sales/Support/Non-coding roles — REJECT as OTHER even if the JD also mentions LLM/STT/TTS/AI.
   * Note: OR-alternatives like "Java / C++ / Python" or "React / Angular / Vue" satisfy the track if the candidate matches a listed option (Java, React, Node.js, TypeScript).
   * Ignore `preferred_skills` / bonus tools when rejecting.
 
 TIERED ELIGIBILITY RULES (STRICTLY DIFFERENTIATED):
 1. "AI" (Priority 1 — FLEXIBLE):
-   - Experience: HIGH for 0-4 yrs min; STRETCH for 4-7 yrs min (also allow IC Staff/Lead AI roles <8 yrs as STRETCH). NO only for 8+ yrs min (or 7-10+), Principal/Director/VP/Head of/Manager/Intern/Trainee.
+   - Experience: HIGH for 0-3.5 yrs min; STRETCH for 3.5-4.9 yrs min (e.g., 4+ or 4-6). NO for 5+ yrs min (or 4-8+/5-10+ senior ranges), Principal/Director/VP/Head of/Manager/Intern/Trainee.
    - Location: FULLY FLEXIBLE — accept Remote (India/Worldwide), India on-site/hybrid, AND international/relocation/US/EU roles (mark non-India locations as STRETCH rather than rejecting).
-   - Skills: Flexible — allow adjacent ML/Data/Infra tools (PyTorch, TensorFlow, Databricks, Airflow, PySpark, C++, CUDA, Go, Kafka, Docker/K8s) as STRETCH when genuine AI/ML/LLM/Agentic fit exists.
-   - When torn between STRETCH and NO on a real AI/ML/Agentic/FDE role, choose "STRETCH".
+   - Skills: Require >= 40% mandatory core skill match. Allow at most 1 adjacent ML/Data/Infra tool (Databricks, Airflow, PySpark, C++, CUDA, Go, Kafka) as STRETCH when genuine AI/ML/LLM/Agentic fit exists. Reject specialized non-target primary disciplines (Unity/Unreal/Three.js/WebGL/3D avatar/WebRTC/LiveKit/ROS/Solidity/ERP).
+   - When torn between STRETCH and NO on a real AI/ML/Agentic/FDE role meeting experience & core stack floors, choose "STRETCH".
 
 2. "MERN" (Priority 2 — MODERATE FLEXIBILITY):
-   - Experience: HIGH for 0-4 yrs min; STRETCH for 4-6 yrs min. NO for 7+ yrs min (or 6-9+), Staff/Principal/Director/VP/Head of/Manager/Tech Lead/Team Lead/SDE-3/Intern/Trainee.
+   - Experience: HIGH for 0-3.5 yrs min; STRETCH for 3.5-4.9 yrs min. NO for 5+ yrs min (or 4-8+ senior ranges), Staff/Principal/Director/VP/Head of/Manager/Tech Lead/Team Lead/SDE-3/Intern/Trainee.
    - Location: Accept Remote (India/Worldwide/APAC) and all Indian cities. Reject explicit non-India on-site/hybrid or non-India-restricted remote (e.g. US-only, UK-only, EU-only).
-   - Skills: Allow 1 adjacent web tool (Angular/Vue alongside TS/Node, Prisma, Kafka, Django/Flask alongside Node) as STRETCH. Reject off-stack PHP/.NET/Ruby/Salesforce/etc.
+   - Skills: Require >= 45% mandatory core skill match. Allow 1 adjacent web tool (Angular/Vue alongside TS/Node, Prisma, Kafka, Django/Flask alongside Node) as STRETCH. Reject off-stack PHP/.NET/Ruby/Salesforce/Unity/Unreal/WebRTC/etc.
 
 3. "Java" (Priority 3 — STRICT):
-   - Experience: HIGH for 0-3 yrs min (or 0-4/1-3/2-4 ranges); STRETCH only for 4-5 yrs min. NO for 6+ yrs min (or 5-8+), Staff/Principal/Director/VP/Head of/Manager/Technical Architect/Tech Lead/Team Lead/Engineering Lead/SDE-3/Intern/Trainee.
+   - Experience: HIGH for 0-3 yrs min (or 0-4/1-3/2-4 ranges); STRETCH only for 3-4.9 yrs min (max < 7). NO for 5+ yrs min (or 4-7+ senior ranges), Staff/Principal/Director/VP/Head of/Manager/Technical Architect/Tech Lead/Team Lead/Engineering Lead/SDE-3/Intern/Trainee.
    - Location: Accept Remote (India/Worldwide) and Bangalore/Bengaluru/Pune/Hyderabad; mark other Indian cities as STRETCH; REJECT non-India on-site/hybrid or non-India-restricted remote.
    - Employment Type: STRICT Full-Time only (reject Contract/Part-time/Intern).
-   - Skills: Require strong core Java/Spring Boot match (ratio >= 45%). Do NOT give free passes on incompatible primary stacks or seniority mismatches.
+   - Skills: Require strong core Java/Spring Boot match (ratio >= 50%). Do NOT give free passes on incompatible primary stacks or seniority mismatches.
 
 4. "OTHER" (Priority 4 — IGNORE):
    - ALWAYS return role_category="OTHER", eligible="NO", match_tier="NO".
