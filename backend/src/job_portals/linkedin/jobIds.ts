@@ -9,26 +9,61 @@ const MAX_RETRIES = 3;
 const JOB_SELECTOR = 'div[componentkey^="job-card-component-ref-"]';
 const NEXT_BUTTON_SELECTOR = '[data-testid="pagination-controls-next-button-visible"]';
 
-async function extractJobIds(page: Page): Promise<string[]> {
+interface ExtractedJobIds {
+  allIds: string[];
+  eligibleIds: string[];
+  ignoredCount: number;
+}
+
+async function extractJobIds(page: Page): Promise<ExtractedJobIds> {
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
       await page.waitForSelector(JOB_SELECTOR, { visible: true, timeout: 10000 });
 
-      const ids = await page.evaluate(selector => {
-        return [...document.querySelectorAll(selector)]
-          .map(el => el.getAttribute("componentkey"))
-          .map(key => key?.replace("job-card-component-ref-", ""))
-          .filter(Boolean);
+      const result = await page.evaluate(selector => {
+        const ignoredStatuses = new Set(["applied", "viewed"]);
+        const normalize = (value: string) => value.replace(/\s+/g, " ").trim().toLowerCase();
+        const isIgnoredCard = (card: Element): boolean => {
+          const nodes = card.querySelectorAll("p, span, div");
+          for (const node of nodes) {
+            if (node.tagName === "DIV" && node.children.length > 0) continue;
+            const text = normalize(node.textContent || "");
+            if (ignoredStatuses.has(text)) return true;
+          }
+          return false;
+        };
+
+        const allIdsSet = new Set<string>();
+        const ignoredIdsSet = new Set<string>();
+
+        for (const card of document.querySelectorAll(selector)) {
+          const id = card.getAttribute("componentkey")?.replace("job-card-component-ref-", "").trim();
+          if (!id) continue;
+
+          allIdsSet.add(id);
+          if (!ignoredIdsSet.has(id) && isIgnoredCard(card)) {
+            ignoredIdsSet.add(id);
+          }
+        }
+
+        const allIds = [...allIdsSet];
+        const eligibleIds = allIds.filter(id => !ignoredIdsSet.has(id));
+
+        return {
+          allIds,
+          eligibleIds,
+          ignoredCount: ignoredIdsSet.size,
+        };
       }, JOB_SELECTOR);
 
-      if (ids.length > 0) return ids as string[];
+      if (result.allIds.length > 0) return result;
     } catch {
     }
 
     await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
   }
 
-  return [];
+  return { allIds: [], eligibleIds: [], ignoredCount: 0 };
 }
 
 async function waitForNextPage(
@@ -38,9 +73,13 @@ async function waitForNextPage(
   try {
     await page.waitForFunction(
       (selector, previousIds) => {
-        const currentIds = [...document.querySelectorAll(selector)]
-          .map(el => el.getAttribute("componentkey")?.match(/\d+$/)?.[0])
-          .filter(Boolean);
+        const currentIds = [
+          ...new Set(
+            [...document.querySelectorAll(selector)]
+              .map(el => el.getAttribute("componentkey")?.replace("job-card-component-ref-", "").trim())
+              .filter(Boolean)
+          ),
+        ];
 
         if (currentIds.length === 0) return false;
 
@@ -74,11 +113,14 @@ export async function getJobIds(browser: ResilientBrowser, searchUrl: string) {
 
   while (pageCount-- > 0) {
     await delay(WAIT_TIME);
-    const currentJobIds = await extractJobIds(page);
+    const { allIds, eligibleIds, ignoredCount } = await extractJobIds(page);
     await delay(WAIT_TIME);
 
-    if (currentJobIds.length === 0) break;
-    currentJobIds.forEach(id => {
+    if (allIds.length === 0) break;
+    if (ignoredCount > 0) {
+      console.log(`[LinkedIn] Ignored ${ignoredCount} Applied/Viewed job(s) on current page.`);
+    }
+    eligibleIds.forEach(id => {
       if (id) jobIds.add(id.trim().toLowerCase());
     });
 
@@ -86,7 +128,7 @@ export async function getJobIds(browser: ResilientBrowser, searchUrl: string) {
     if (!exists) break;
     await page.click(NEXT_BUTTON_SELECTOR);
 
-    const pageChanged = await waitForNextPage(page, currentJobIds);
+    const pageChanged = await waitForNextPage(page, allIds);
     if (!pageChanged) break;
   }
 
