@@ -2,6 +2,7 @@ export const WAIT_TIME = 2000;
 export const WAIT_TIME_AUTO_APPLY = 1000;
 export const JOB_PORTAL_PAGINATATION = 3;
 export const MAX_CONCURRENT_PORTALS = 5;
+export const INSTAHYRE_APPLY_LIMIT = 50;
 
 export const LINKEDIN_URL_JOB = "https://www.linkedin.com/jobs/view/";
 export const LINKEDIN_URL_JOB_SEARCH = "https://www.linkedin.com/jobs/search-results/?currentJobId=4474248810&keywords=software%20engineer&origin=JOB_SEARCH_PAGE_JOB_FILTER&referralSearchId=P9wi13uwVf24uQsmGd0Y%2BA%3D%3D&f_TPR=86400";

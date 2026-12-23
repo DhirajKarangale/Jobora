@@ -18,7 +18,12 @@ import {
   resolveLinkedInApplyFlow,
   type LinkedInApplyFlowResult,
 } from "../linkedin/jobData.ts";
-import { INSTAHYRE_URL_JOB_SEARCH, WAIT_TIME, type DataJob } from "../../utils/constants.ts";
+import {
+  INSTAHYRE_APPLY_LIMIT,
+  INSTAHYRE_URL_JOB_SEARCH,
+  WAIT_TIME,
+  type DataJob,
+} from "../../utils/constants.ts";
 import { incrementJobsAutoApplied, incrementJobsScraped } from "../../utils/automationState.ts";
 import {
   trackAndClosePopups,
@@ -681,6 +686,21 @@ async function clickApplyButton(
   }
 }
 
+interface InstahyreSessionState {
+  appliedCount: number;
+}
+
+function hasReachedApplyLimit(sessionState: InstahyreSessionState): boolean {
+  return sessionState.appliedCount >= INSTAHYRE_APPLY_LIMIT;
+}
+
+function recordAutoApplied(sessionState: InstahyreSessionState): void {
+  sessionState.appliedCount++;
+  incrementJobsAutoApplied();
+  incrementJobsScraped();
+  console.log(`[Instahyre] Apply progress: ${sessionState.appliedCount}/${INSTAHYRE_APPLY_LIMIT}`);
+}
+
 async function handleInstahyreExternalApply(
   resilientBrowser: ResilientBrowser,
   instahyrePage: Page,
@@ -688,6 +708,7 @@ async function handleInstahyreExternalApply(
   cleanJobId: string,
   applyStatus: InstahyreApplyStatus,
   clickRes: InstahyreClickResult,
+  sessionState: InstahyreSessionState,
   claim?: ActiveJobClaim
 ): Promise<void> {
   const keptPagesToCleanup = new Set<Page>();
@@ -754,8 +775,7 @@ async function handleInstahyreExternalApply(
       if (autoApplySuccess) {
         jobData.link = flowResult.targetUrl || jobData.portal_link || jobData.link;
         await saveInstahyreAppliedJob(jobData);
-        incrementJobsAutoApplied();
-        incrementJobsScraped();
+        recordAutoApplied(sessionState);
       } else {
         const saved = await saveInstahyreExternalJob(
           jobData,
@@ -820,9 +840,19 @@ async function finishExternalApplyStep(
   companyName: string,
   applyStatus: InstahyreApplyStatus,
   clickRes: InstahyreClickResult,
+  sessionState: InstahyreSessionState,
   claim?: ActiveJobClaim
 ): Promise<"break" | "continue"> {
-  await handleInstahyreExternalApply(resilientBrowser, page, jobData, cleanJobId, applyStatus, clickRes, claim);
+  await handleInstahyreExternalApply(
+    resilientBrowser,
+    page,
+    jobData,
+    cleanJobId,
+    applyStatus,
+    clickRes,
+    sessionState,
+    claim
+  );
   await delay(WAIT_TIME);
 
   await dismissModalAndMoveAhead(page);
@@ -835,7 +865,7 @@ async function finishExternalApplyStep(
     await forceCloseModals(page);
     return "break";
   }
-  return "continue";
+  return hasReachedApplyLimit(sessionState) ? "break" : "continue";
 }
 
 async function dismissModalAndMoveAhead(page: Page): Promise<boolean> {
@@ -981,6 +1011,7 @@ async function handleAlreadyNotInterested(
 async function applyJobs(
   resilientBrowser: ResilientBrowser,
   page: Page,
+  sessionState: InstahyreSessionState,
   onRestartNeeded?: () => Promise<void>
 ): Promise<void> {
   let lastStuckCompany: string | null = null;
@@ -988,6 +1019,10 @@ async function applyJobs(
   const MAX_LOOPS_PER_MODAL = 4;
 
   while (loopCount++ < MAX_LOOPS_PER_MODAL) {
+    if (hasReachedApplyLimit(sessionState)) {
+      break;
+    }
+
     try {
       // 0. Dismiss any non-apply interfering modals (follow us, premium, feedback)
       await handleInterferingModals(page);
@@ -1150,6 +1185,7 @@ async function applyJobs(
               companyName,
               applyStatus,
               clickRes,
+              sessionState,
               claim
             );
           }
@@ -1173,6 +1209,7 @@ async function applyJobs(
               companyName,
               applyStatus,
               clickRes,
+              sessionState,
               claim
             );
           }
@@ -1183,10 +1220,9 @@ async function applyJobs(
           if (await isModalShowingApplied(page)) {
             console.log(`[Instahyre] Application confirmed for ${companyName}.`);
             await saveInstahyreAppliedJob(jobData);
-            incrementJobsAutoApplied();
-            incrementJobsScraped();
+            recordAutoApplied(sessionState);
             await dismissModalAndMoveAhead(page);
-            return "continue";
+            return hasReachedApplyLimit(sessionState) ? "break" : "continue";
           }
 
           if (await hasAlreadyNotInterestedBanner(page)) {
@@ -1218,15 +1254,14 @@ async function applyJobs(
 
           if (isSuccess) {
             await saveInstahyreAppliedJob(jobData);
-            incrementJobsAutoApplied();
-            incrementJobsScraped();
+            recordAutoApplied(sessionState);
+            return hasReachedApplyLimit(sessionState) ? "break" : "continue";
           } else {
             if (await isModalShowingApplied(page)) {
               await saveInstahyreAppliedJob(jobData);
-              incrementJobsAutoApplied();
-              incrementJobsScraped();
+              recordAutoApplied(sessionState);
               await dismissModalAndMoveAhead(page);
-              return "continue";
+              return hasReachedApplyLimit(sessionState) ? "break" : "continue";
             }
             if (clickRes.clicked) {
               const saved = await saveInstahyreExternalJob(jobData, jobData.portal_link || jobData.link);
@@ -1269,10 +1304,15 @@ async function applyJobs(
 async function processAllVisibleJobs(
   resilientBrowser: ResilientBrowser,
   page: Page,
+  sessionState: InstahyreSessionState,
   onRestartNeeded?: () => Promise<void>
 ) {
   let consecutiveNoJobs = 0;
   while (consecutiveNoJobs < 2) {
+    if (hasReachedApplyLimit(sessionState)) {
+      break;
+    }
+
     // 1. Dismiss any interfering modal before searching for job cards
     await handleInterferingModals(page);
 
@@ -1321,7 +1361,10 @@ async function processAllVisibleJobs(
     }
 
     if (modalOpened) {
-      await applyJobs(resilientBrowser, page, onRestartNeeded);
+      await applyJobs(resilientBrowser, page, sessionState, onRestartNeeded);
+      if (hasReachedApplyLimit(sessionState)) {
+        break;
+      }
     }
 
     // 4. Ensure no modal stays open before next iteration
@@ -1340,7 +1383,13 @@ async function processAllVisibleJobs(
 }
 
 export default async function instahyer(resilientBrowser: ResilientBrowser): Promise<void> {
+  if (INSTAHYRE_APPLY_LIMIT <= 0) {
+    console.log(`[Instahyre] Apply limit is ${INSTAHYRE_APPLY_LIMIT}. Skipping Instahyre session.`);
+    return;
+  }
+
   const MAX_RESTARTS = 3;
+  const sessionState: InstahyreSessionState = { appliedCount: 0 };
   let restarts = 0;
 
   while (restarts < MAX_RESTARTS) {
@@ -1359,9 +1408,14 @@ export default async function instahyer(resilientBrowser: ResilientBrowser): Pro
 
       // 1. Process visible jobs on root page
       try {
-        await processAllVisibleJobs(resilientBrowser, page, onRestartNeeded);
+        await processAllVisibleJobs(resilientBrowser, page, sessionState, onRestartNeeded);
       } catch (error) {
         console.error("[Instahyre] Failed to apply on root page", error);
+      }
+
+      if (hasReachedApplyLimit(sessionState)) {
+        console.log(`[Instahyre] Reached apply limit (${sessionState.appliedCount}/${INSTAHYRE_APPLY_LIMIT}). Stopping session.`);
+        break;
       }
 
       if (shouldRestart) {
@@ -1409,9 +1463,14 @@ export default async function instahyer(resilientBrowser: ResilientBrowser): Pro
         await delay(WAIT_TIME * 2);
 
         try {
-          await processAllVisibleJobs(resilientBrowser, page, onRestartNeeded);
+          await processAllVisibleJobs(resilientBrowser, page, sessionState, onRestartNeeded);
         } catch (e) {
           console.log("[Instahyre] No jobs found in dk search.");
+        }
+
+        if (hasReachedApplyLimit(sessionState)) {
+          console.log(`[Instahyre] Reached apply limit (${sessionState.appliedCount}/${INSTAHYRE_APPLY_LIMIT}). Stopping session.`);
+          break;
         }
 
         if (shouldRestart) {
@@ -1427,6 +1486,10 @@ export default async function instahyer(resilientBrowser: ResilientBrowser): Pro
       // Completed successfully without restart request
       break;
     } catch (err: any) {
+      if (hasReachedApplyLimit(sessionState)) {
+        console.log(`[Instahyre] Reached apply limit (${sessionState.appliedCount}/${INSTAHYRE_APPLY_LIMIT}). Stopping session.`);
+        break;
+      }
       console.error("[Instahyre] Error during session:", err?.message || err);
       restarts++;
       if (restarts < MAX_RESTARTS) {
