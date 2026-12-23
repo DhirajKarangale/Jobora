@@ -1,5 +1,6 @@
 import { type Browser, type Page } from "puppeteer-core";
 import { edge } from "./browserManager.ts";
+import { getProcessState } from "./automationState.ts";
 import { beginManagedPageCreation, endManagedPageCreation } from "./popupManager.ts";
 
 const NAME_POLYFILL_SCRIPT = `
@@ -62,15 +63,28 @@ export class ResilientBrowser {
 
   /** Opens a new page, restarting the browser first if needed. */
   async newPage(): Promise<Page> {
-    const browser = await this.getBrowser();
-    beginManagedPageCreation();
-    let page: Page;
-    try {
-      page = await browser.newPage();
-      endManagedPageCreation(page.target());
-    } catch (err) {
-      endManagedPageCreation(null);
-      throw err;
+    let page: Page | undefined;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const browser = await this.getBrowser();
+      beginManagedPageCreation();
+      try {
+        page = await browser.newPage();
+        endManagedPageCreation(page.target());
+        break;
+      } catch (err: any) {
+        endManagedPageCreation(null);
+        const isClosed =
+          !browser.connected ||
+          err?.name === "ConnectionClosedError" ||
+          /connection closed/i.test(err?.message || "");
+        if (attempt === 0 && isClosed && getProcessState().isRunning) {
+          continue;
+        }
+        throw err;
+      }
+    }
+    if (!page) {
+      throw new Error(`[${this.portalName}] Failed to open a new page.`);
     }
     await ensurePageNameHelper(page);
     return page;

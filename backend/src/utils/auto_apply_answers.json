@@ -44,6 +44,21 @@
     ]
   },
   {
+    "pattern": "^(?![\\s\\S]*(?:\\bhow\\s+(?:(?:very|really|well)\\s+)?(?:co(?:m|n)(?:f|p)(?:o|e|i|a)?r?t(?:a|e)?b(?:le|el|al|l)|co(?:m|n)(?:f|p)or?atble|co(?:m|n)(?:f|p)ort(?:a|e)?(?:bale|lbe)|co(?:m|n)(?:f|p)o?tr(?:a|e)?ble|co(?:m|n)(?:f|p)or?able|commfortable|cormfortable|cmfortable)\\b|\\bscale(?:\\s+of)?\\s*1\\s*(?:[-–—]|to)\\s*(?:5|10)\\b|\\bout\\s+of\\s+(?:5|10)\\b|(?<!\\d)1\\s*(?:[-–—]|to)\\s*(?:5|10)\\b(?!\\d|\\s*(?:years?|days?|months?|weeks?|hours?|hrs?|sentences?|words?))|\\b(?:convicted|felony|criminal)\\b))(?:[\\s\\S]*\\b(?:are|were|would|will|could|can|do|did)\\s+(?:(?:you|we)\\s+)?(?:(?:be|being|feel|feeling)\\s+)?(?:(?!not\\b)[a-z0-9'-]+[\\s/]+){0,3}(?:co(?:m|n)(?:f|p)(?:o|e|i|a)?r?t(?:a|e)?b(?:le|el|al|l)|co(?:m|n)(?:f|p)or?atble|co(?:m|n)(?:f|p)ort(?:a|e)?(?:bale|lbe)|co(?:m|n)(?:f|p)o?tr(?:a|e)?ble|co(?:m|n)(?:f|p)or?able|commfortable|cormfortable|cmfortable)\\b|[\\s\\S]*\\b(?:you(?:'re|\\s+are|\\s+feel|\\s+would\\s+be|\\s+will\\s+be))\\s+(?:(?!not\\b)[a-z0-9'-]+[\\s/]+){0,3}(?:co(?:m|n)(?:f|p)(?:o|e|i|a)?r?t(?:a|e)?b(?:le|el|al|l)|co(?:m|n)(?:f|p)or?atble|co(?:m|n)(?:f|p)ort(?:a|e)?(?:bale|lbe)|co(?:m|n)(?:f|p)o?tr(?:a|e)?ble|co(?:m|n)(?:f|p)or?able|commfortable|cormfortable|cmfortable)\\b|^\\s*(?:\\d+[.)]\\s*)?(?:still\\s+)?(?:co(?:m|n)(?:f|p)(?:o|e|i|a)?r?t(?:a|e)?b(?:le|el|al|l)|co(?:m|n)(?:f|p)or?atble|co(?:m|n)(?:f|p)ort(?:a|e)?(?:bale|lbe)|co(?:m|n)(?:f|p)o?tr(?:a|e)?ble|co(?:m|n)(?:f|p)or?able|commfortable|cormfortable|cmfortable)\\s+(?:with|working|in|to|for|using|on|at|about|relocat|commut|travel|remote|hybrid|on-?site|onsite|shift|night|weekend|full-?time|part-?time|contract|joining|starting|under|handling|managing|building|developing|taking|doing|traveling|travelling|moving|attending|reporting|covering|supporting|participating|operating|learning|adopting|adapting|wearing|following)\\b)",
+    "numericValue": "Yes",
+    "textValue": "Yes",
+    "dropdownValue": "Yes",
+    "preferredOptions": [
+      "Yes",
+      "Yes, I am comfortable",
+      "Yes, I am willing",
+      "Yes, I can",
+      "Yes, I agree",
+      "I agree",
+      "Agree"
+    ]
+  },
+  {
     "pattern": "date\\s+of\\s+birth|\\bdob\\b",
     "numericValue": "04/24/2002",
     "textValue": "04/24/2002",
@@ -90,6 +105,37 @@
       "No, I am not",
       "Not an ex-employee",
       "Never"
+    ]
+  },
+  {
+    "pattern": "^(?![\\s\\S]*(?:\\b(?:which|what|where|when|who|why|how\\s+(?:long|many|much|often|well))\\b[^.?!]{0,45}\\b(?:have|did)\\s+you\\b|\\bscale(?:\\s+of)?\\s*1\\s*(?:[-–—]|to)\\s*(?:5|10)\\b|\\bout\\s+of\\s+(?:5|10)\\b|(?<!\\d)1\\s*(?:[-–—]|to)\\s*(?:5|10)\\b(?!\\d|\\s*(?:years?|days?|months?|weeks?|hours?|hrs?|sentences?|words?))|\\b(?:convicted|felony|criminal|embargoed|sanctioned)\\b|\\b(?:worked|wokred|wroked|workd|work)\\s+(?:with|in)\\s+(?:us|(?:this|our|the)\\s+(?:company|organization|organisation|firm|employer))\\b))(?:[\\s\\S]*\\bhave\\s+you\\s+(?:(?!not\\b)[a-z0-9'-]+[\\s/]+){0,3}(?:worked|wokred|wroked|workd)\\s+(?:on|with|in|using|upon|around|across)\\b|[\\s\\S]*\\bdid\\s+you\\s+(?:(?!not\\b)[a-z0-9'-]+[\\s/]+){0,3}work\\s+(?:on|with|in|using|upon|around|across)\\b|^\\s*(?:\\d+[.)]\\s*)?(?:ever\\s+)?(?:worked|wokred|wroked|workd)\\s+(?:on|with|in|using|upon|around|across)\\b)",
+    "numericValue": "Yes",
+    "textValue": "Yes",
+    "dropdownValue": "Yes",
+    "preferredOptions": [
+      "Yes",
+      "Yes, I have",
+      "Yes, I have worked on it",
+      "Yes, I agree",
+      "I agree",
+      "Agree"
+    ]
+  },
+  {
+    "pattern": "^(?![\\s\\S]*(?:\\b(?:which|what|where|when|who|why|how)\\b[^.?!]{0,45}\\b(?:do|are|have|did)\\s+you\\b|\\bscale(?:\\s+of)?\\s*1\\s*(?:[-–—]|to)\\s*(?:5|10)\\b|\\bout\\s+of\\s+(?:5|10)\\b|(?<!\\d)1\\s*(?:[-–—]|to)\\s*(?:5|10)\\b(?!\\d|\\s*(?:years?|days?|months?|weeks?|hours?|hrs?|sentences?|words?))|\\b(?:convicted|felony|criminal)\\b))(?:[\\s\\S]*\\b(?:do|are|have|did)\\s+you\\s+(?:(?!not\\b)[a-z0-9'-]+[\\s/]+){0,3}(?:use|using|used|leverage|leveraging|utilize|utilizing)\\b[^.?!]{0,60}\\b(?:ai[\\s-]+(?:agents?|assistants?|copilots?|co-?pilots?|tools?|coding[\\s-]+(?:agents?|assistants?|tools?)|workflows?)|agentic[\\s-]+ai|gen(?:erative)?[\\s-]*ai|llms?)\\b|^\\s*(?:\\d+[.)]\\s*)?(?:currently\\s+)?(?:use|using)\\s+(?:any\\s+)?(?:ai[\\s-]+(?:agents?|assistants?|copilots?|co-?pilots?|tools?|coding[\\s-]+(?:agents?|assistants?|tools?)|workflows?)|agentic[\\s-]+ai|gen(?:erative)?[\\s-]*ai|llms?)\\b)",
+    "numericValue": "Yes",
+    "textValue": "Yes",
+    "dropdownValue": "Yes",
+    "preferredOptions": [
+      "Yes",
+      "Yes, I do",
+      "Yes, I am",
+      "Yes, I use AI agents",
+      "Yes, daily",
+      "Yes, regularly",
+      "Daily",
+      "Regularly",
+      "Always"
     ]
   },
   {
@@ -188,7 +234,7 @@
     "dropdownValue": "No"
   },
   {
-    "pattern": "^(?!.*(?:how\\s+many\\s+days|number\\s+of\\s+days|\\bin\\s+days\\b|notice\\s+period\\s*\\(?(?:in\\s+)?days|\\blast\\s+working\\b|\\blwd\\b|\\bstart\\s+date\\b)).*(?:(?:\\b(?:im(?:me|mi|e|m)?d(?:i|e)?at(?:e|ely)?|urgent(?:ly)?|early)\\b|\\basap\\b|right\\s+away|short\\s+notice).*?(?:join(?:er|ing)?|start|availab|onboard|relocat|notice)|(?:join(?:er|ing)?|start|availab|onboard|can\\s+you\\s+join|will\\s+you.*?\\bjoin|would\\s+you.*?\\bjoin|are\\s+you\\s+able\\s+to\\s+join|ready\\s+to\\s+join).*?(?:\\b(?:im(?:me|mi|e|m)?d(?:i|e)?at(?:e|ely)?|urgent(?:ly)?|early)\\b|\\basap\\b|right\\s+away|short\\s+notice)|\\b(?:im(?:me|mi|e|m)?d(?:i|e)?at(?:e|ely)?|urgent)\\s+joiner\\b|^(?:can\\s+you|are\\s+you\\s+able\\s+to|will\\s+you|would\\s+you)\\s+(?:be\\s+able\\s+to\\s+)?join(?:\\s+within\\s+(?:\\d+|one|two|\\w+)\\s*(?:weeks?|days?|months?))?\\s*\\??\\*?$)",
+    "pattern": "^(?!.*(?:how\\s+many\\s+days|number\\s+of\\s+days|\\bin\\s+days\\b|notice\\s+period\\s*\\(?(?:in\\s+)?days|\\blast\\s+working\\b|\\blwd\\b|\\bstart\\s+date\\b)).*(?:(?:\\b(?:im{1,2}(?:e|i)?d(?:i|e)?a?t(?:e|ely|ly|ley|y)?|urgent(?:ly)?|early)\\b|\\basap\\b|right\\s+away|short\\s+notice).*?(?:\\bjoin(?:er|ing|ng|g)?\\b|start|availab|onboard|relocat|notice)|(?:\\bjoin(?:er|ing|ng|g)?\\b|start|availab|onboard|can\\s+you\\s+join|will\\s+you.*?\\bjoin|would\\s+you.*?\\bjoin|are\\s+you\\s+able\\s+to\\s+join|ready\\s+to\\s+join).*?(?:\\b(?:im{1,2}(?:e|i)?d(?:i|e)?a?t(?:e|ely|ly|ley|y)?|urgent(?:ly)?|early)\\b|\\basap\\b|right\\s+away|short\\s+notice)|\\b(?:im{1,2}(?:e|i)?d(?:i|e)?a?t(?:e|ely|ly|ley|y)?|urgent)\\s+join(?:er|ing|ng|g)?\\b|^(?:can\\s+you|are\\s+you\\s+able\\s+to|will\\s+you|would\\s+you)\\s+(?:be\\s+able\\s+to\\s+)?join(?:\\s+within\\s+(?:\\d+|one|two|\\w+)\\s*(?:weeks?|days?|months?))?\\s*\\??\\*?$)",
     "numericValue": "Yes",
     "textValue": "Yes",
     "dropdownValue": "Yes",
@@ -206,6 +252,20 @@
       "0 days",
       "0-15 days",
       "Less than 15 days"
+    ]
+  },
+  {
+    "pattern": "^(?![\\s\\S]*(?:\\b(?:how\\s+many|number\\s+of|what\\s+(?:is|are)|mention|enter|provide|specify|last\\s+working|lwd)\\b|(?<!<)\\s*>\\s*\\d|\\b(?:more|greater|longer|higher|over|above)\\s+than\\b|\\bexceed(?:s|ing)?\\b))[\\s\\S]*(?:\\b(?:is|was)\\s+(?:your\\s+|the\\s+|current\\s+)?notice\\s*period\\s+(?:(?:is|of|under|within|up\\s*to|less\\s+than|at\\s+most|equal\\s+to|or\\s+less|not\\s+more\\s+than|no\\s+more\\s+than|negotiable|buy-?out)\\b|(?:<=|=<|≤)|\\d+\\s*(?:[-–—]|to\\s+)?\\d*\\s*(?:days?|weeks?|months?)\\b)|(?:(?:<=|=<|≤)|\\b(?:less\\s+than|under|within|up\\s*to|at\\s+most|not\\s+more\\s+than|no\\s+more\\s+than))\\s*\\d+\\s*(?:days?|weeks?|months?)?\\s*(?:of\\s+)?notice\\s*period\\b|\\bnotice\\s*period\\s*(?:is\\s+)?(?:of\\s+)?(?:(?:<=|=<|≤)|\\d+\\s*(?:days?|weeks?|months?)\\s+or\\s+less\\b|\\b(?:less\\s+than|under|within|up\\s*to|at\\s+most|not\\s+more\\s+than|no\\s+more\\s+than)\\s*(?:or\\s+equal\\s+to\\s*)?\\d+\\s*(?:days?|weeks?|months?)\\b)|\\b(?:do\\s+you\\s+have|have\\s+you\\s+got)\\s+(?:a\\s+)?notice\\s*period\\s+(?:of\\s+)?(?:(?:<=|=<|≤)|\\b(?:less\\s+than|under|within|up\\s*to)\\b|\\d+\\s*(?:days?|weeks?|months?)\\s+or\\s+less\\b)|\\b(?:can|could|are|will|would)\\s+(?:you\\s+)?(?:be\\s+able\\s+to\\s+)?join(?:er|ing|ng|g)?\\s+(?:in|within)\\s+(?:\\d+|one|two|three|four|fifteen|thirty|a)\\s*(?:weeks?|days?|months?)\\b)",
+    "numericValue": "Yes",
+    "textValue": "Yes",
+    "dropdownValue": "Yes",
+    "preferredOptions": [
+      "Yes",
+      "Yes, 30 days or less",
+      "30 days or less",
+      "Less than 30 days",
+      "1 Month",
+      "30 days"
     ]
   },
   {
@@ -306,7 +366,7 @@
     ]
   },
   {
-    "pattern": "(?:comfortable|ok|okay|fine|willing|open|agree|within|acceptable|match).*?(?:budgeted|salary\\s+range|compensation\\s+range|pay\\s+range|ctc\\s+range)|budgeted\\s+range",
+    "pattern": "(?:comfortable|ok|okay|fine|willing|open|agree|within|acceptable|match).*?(?:budgeted|salary\\s+range|compensation\\s+range|pay\\s+range|ctc\\s+range|\\bincome\\b\\s+range)|budgeted\\s+range",
     "numericValue": "Yes",
     "textValue": "Yes",
     "dropdownValue": "Yes",
@@ -315,54 +375,54 @@
     ]
   },
   {
-    "pattern": "(?:details|breakdown)\\s+of.*(?:ctc|package|salary|compensation)|(?:ctc|package|salary|compensation).*breakdown|(?:ctc|package|salary|compensation)\\s+structure|(?:fixed|variable).*component",
+    "pattern": "(?:details|breakdown)\\s+of.*(?:ctc|package|salary|compensation|\\bincome\\b)|(?:ctc|package|salary|compensation|\\bincome\\b).*breakdown|(?:ctc|package|salary|compensation|\\bincome\\b)\\s+structure|(?:fixed|variable).*component",
     "numericValue": "Total CTC: ₹10.48 LPA | Fixed: ₹8.02 LPA | Variable: ₹2.46 LPA",
     "textValue": "Total CTC: ₹10.48 LPA | Fixed: ₹8.02 LPA | Variable: ₹2.46 LPA",
     "dropdownValue": "Total CTC: ₹10.48 LPA | Fixed: ₹8.02 LPA | Variable: ₹2.46 LPA"
   },
   {
-    "pattern": "current\\s+and\\s+expected|(?:current|present).*?(?:ctc|salary|package|compensation).*\\band\\b.*?(?:expected|desired)|(?:expected|desired).*?(?:ctc|salary|package|compensation).*\\band\\b.*?(?:current|present)",
+    "pattern": "current\\s+and\\s+expected|(?:current|present).*?(?:ctc|salary|package|compensation|\\bincome\\b).*\\band\\b.*?(?:expected|desired)|(?:expected|desired).*?(?:ctc|salary|package|compensation|\\bincome\\b).*\\band\\b.*?(?:current|present)",
     "numericValue": "Current: 10.48 LPA, Expected: 20 LPA",
     "textValue": "Current: 10.48 LPA, Expected: 20 LPA",
     "dropdownValue": "Current: 10.48 LPA, Expected: 20 LPA"
   },
   {
-    "pattern": "monthly\\s+(?:expected|desired).*?(?:salary|ctc|pay)|(?:expected|desired).*?monthly\\s+(?:salary|ctc|pay)|expected.*per\\s+month",
+    "pattern": "monthly\\s+(?:expected|desired).*?(?:salary|ctc|pay|\\bincome\\b)|(?:expected|desired).*?monthly\\s+(?:salary|ctc|pay|\\bincome\\b)|monthly\\s+(?:salary|ctc|pay|\\bincome\\b).*?(?:expect|expectations?|desired|target)|expected.*per\\s+month",
     "numericValue": "110000",
     "fallbackNumericValue": "110000",
     "textValue": "110000",
     "fallbackTextValue": "110000"
   },
   {
-    "pattern": "monthly\\s+(?:take-home|in-hand|take\\s*home)\\s+salary|take-home.*salary|monthly.*(?:salary|ctc)(?!.*expect)",
+    "pattern": "monthly\\s+(?:take-home|in-hand|take\\s*home)\\s+(?:salary|\\bincome\\b)|take-home.*(?:salary|\\bincome\\b)|monthly.*(?:salary|ctc|\\bincome\\b)(?!.*expect)",
     "numericValue": "69000",
     "fallbackNumericValue": "69000",
     "textValue": "69000",
     "fallbackTextValue": "69000"
   },
   {
-    "pattern": "^(?!.*(?:expected|desired|target|expect)).*(?:(?:current|present|last\\s+drawn).*(?:package|compensation|ctc|salary|drawn).*?(?:lpa|lakhs?|in\\s+lac)|\\bctc\\b.*?(?:lpa|lakhs?))",
+    "pattern": "^(?!.*(?:expected|desired|target|expect)).*(?:(?:current|present|last\\s+drawn).*(?:package|compensation|ctc|salary|\\bincome\\b|drawn).*?(?:lpa|lakhs?|in\\s+lac)|\\bctc\\b.*?(?:lpa|lakhs?))",
     "numericValue": "10.48",
     "fallbackNumericValue": "10.48",
     "textValue": "10.48",
     "fallbackTextValue": "10.48"
   },
   {
-    "pattern": "^(?!.*(?:expected|desired|target|expect)).*(?:current.*(?:package|compensation|ctc|salary|drawn)|^ctc\\s*\\*?$|\\bctc\\b|(?:package|compensation|ctc|salary).*current)",
+    "pattern": "^(?!.*(?:expected|desired|target|expect)).*(?:current.*(?:package|compensation|ctc|salary|\\bincome\\b|drawn)|^ctc\\s*\\*?$|\\bctc\\b|(?:package|compensation|ctc|salary|\\bincome\\b).*current)",
     "numericValue": "1048000",
     "fallbackNumericValue": "1048000",
     "textValue": "1048000",
     "fallbackTextValue": "1048000"
   },
   {
-    "pattern": "(?:expected|desired|target).*(?:package|compensation|ctc|salary|pay).*?(?:lpa|lakhs?|in\\s+lac)|\\bectc\\b.*?(?:lpa|lakhs?)",
+    "pattern": "(?:expected|desired|target).*(?:package|compensation|ctc|salary|pay|\\bincome\\b).*?(?:lpa|lakhs?|in\\s+lac)|(?:package|compensation|ctc|salary|pay|\\bincome\\b).*(?:expect|expectations?|desired|target).*?(?:lpa|lakhs?|in\\s+lac)|\\bectc\\b.*?(?:lpa|lakhs?)",
     "numericValue": "20",
     "fallbackNumericValue": "20",
     "textValue": "20",
     "fallbackTextValue": "20"
   },
   {
-    "pattern": "^ectc\\s*\\*?$|\\bectc\\b|(?:expected|desired|target).*(?:package|compensation|ctc|salary|pay)|(?:package|compensation|ctc|salary|pay).*(?:expect|expectations?|desired|target)",
+    "pattern": "^ectc\\s*\\*?$|\\bectc\\b|(?:expected|desired|target).*(?:package|compensation|ctc|salary|pay|\\bincome\\b)|(?:package|compensation|ctc|salary|pay|\\bincome\\b).*(?:expect|expectations?|desired|target)",
     "numericValue": "2000000",
     "fallbackNumericValue": "2000000",
     "textValue": "2000000",

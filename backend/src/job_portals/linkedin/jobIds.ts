@@ -4,6 +4,7 @@ import { filterExistingJobIds } from "../../cloud/db/index.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { WAIT_TIME } from "../../utils/constants.ts";
 import { JOB_PORTAL_PAGINATATION } from "../../utils/constants.ts";
+import { safeClosePage } from "../../utils/popupManager.ts";
 
 const MAX_RETRIES = 3;
 const JOB_SELECTOR = 'div[componentkey^="job-card-component-ref-"]';
@@ -15,8 +16,21 @@ interface ExtractedJobIds {
   ignoredCount: number;
 }
 
+function isConnectionClosedError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { name?: string; message?: string };
+  return (
+    e.name === "ConnectionClosedError" ||
+    /connection closed|session closed|target closed/i.test(e.message || "")
+  );
+}
+
 async function extractJobIds(page: Page): Promise<ExtractedJobIds> {
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    if (!page.browser().connected || page.isClosed()) {
+      return { allIds: [], eligibleIds: [], ignoredCount: 0 };
+    }
+
     try {
       await page.waitForSelector(JOB_SELECTOR, { visible: true, timeout: 10000 });
 
@@ -57,7 +71,14 @@ async function extractJobIds(page: Page): Promise<ExtractedJobIds> {
       }, JOB_SELECTOR);
 
       if (result.allIds.length > 0) return result;
-    } catch {
+    } catch (err) {
+      if (!page.browser().connected || page.isClosed() || isConnectionClosedError(err)) {
+        return { allIds: [], eligibleIds: [], ignoredCount: 0 };
+      }
+    }
+
+    if (!page.browser().connected || page.isClosed()) {
+      return { allIds: [], eligibleIds: [], ignoredCount: 0 };
     }
 
     await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
@@ -100,39 +121,63 @@ async function waitForNextPage(
 
 export async function getJobIds(browser: ResilientBrowser, searchUrl: string) {
   const page = await browser.newPage();
-  try {
-    await page.goto(searchUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
-  } catch (error) {
-    console.error("[LinkedIn] Search page navigation timeout.");
-    await page.close();
-    return [];
-  }
-
-  let pageCount = JOB_PORTAL_PAGINATATION;
   const jobIds = new Set<string>();
 
-  while (pageCount-- > 0) {
-    await delay(WAIT_TIME);
-    const { allIds, eligibleIds, ignoredCount } = await extractJobIds(page);
-    await delay(WAIT_TIME);
-
-    if (allIds.length === 0) break;
-    if (ignoredCount > 0) {
-      console.log(`[LinkedIn] Ignored ${ignoredCount} Applied/Viewed job(s) on current page.`);
+  try {
+    try {
+      await page.goto(searchUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
+    } catch (error) {
+      if (!page.browser().connected || page.isClosed() || isConnectionClosedError(error)) {
+        console.error("[LinkedIn] Browser disconnected while loading search page.");
+      } else {
+        console.error("[LinkedIn] Search page navigation failed:", error);
+      }
+      return [];
     }
-    eligibleIds.forEach(id => {
-      if (id) jobIds.add(id.trim().toLowerCase());
-    });
 
-    const exists = await page.$(NEXT_BUTTON_SELECTOR);
-    if (!exists) break;
-    await page.click(NEXT_BUTTON_SELECTOR);
+    let pageCount = JOB_PORTAL_PAGINATATION;
 
-    const pageChanged = await waitForNextPage(page, allIds);
-    if (!pageChanged) break;
+    while (pageCount-- > 0) {
+      await delay(WAIT_TIME);
+      if (!page.browser().connected || page.isClosed()) {
+        console.error("[LinkedIn] Browser disconnected while extracting job IDs.");
+        break;
+      }
+
+      const { allIds, eligibleIds, ignoredCount } = await extractJobIds(page);
+      await delay(WAIT_TIME);
+
+      if (!page.browser().connected || page.isClosed()) {
+        console.error("[LinkedIn] Browser disconnected while extracting job IDs.");
+        break;
+      }
+
+      if (allIds.length === 0) break;
+      if (ignoredCount > 0) {
+        console.log(`[LinkedIn] Ignored ${ignoredCount} Applied/Viewed job(s) on current page.`);
+      }
+      eligibleIds.forEach(id => {
+        if (id) jobIds.add(id.trim().toLowerCase());
+      });
+
+      const exists = await page.$(NEXT_BUTTON_SELECTOR);
+      if (!exists) break;
+      await page.click(NEXT_BUTTON_SELECTOR);
+
+      const pageChanged = await waitForNextPage(page, allIds);
+      if (!pageChanged) break;
+    }
+  } catch (err) {
+    if (!page.browser().connected || page.isClosed() || isConnectionClosedError(err)) {
+      console.error("[LinkedIn] Browser disconnected while extracting job IDs.");
+    } else {
+      throw err;
+    }
+  } finally {
+    await safeClosePage(page);
   }
 
-  await page.close();
+  if (jobIds.size === 0) return [];
   const uniqueJobIds = await filterExistingJobIds(jobIds);
   return uniqueJobIds;
 }

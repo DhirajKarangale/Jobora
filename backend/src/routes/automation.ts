@@ -64,10 +64,10 @@ export async function startAutomationProcess(_req: Request, res: Response): Prom
 
       const portals = [
         async () => { try { await linkedin(resilientBrowser); } catch (e) { console.error("LinkedIn error:", e); } },
-        async () => { try { await instahyre(resilientBrowser); } catch (e) { console.error("Instahyre error:", e); } },
-        async () => { try { await wellfound(resilientBrowser); } catch (e) { console.error("Wellfound error:", e); } },
-        async () => { try { await cutshort(resilientBrowser); } catch (e) { console.error("Cutshort error:", e); } },
-        async () => { try { await naukri(resilientBrowser); } catch (e) { console.error("Naukri error:", e); } },
+        // async () => { try { await instahyre(resilientBrowser); } catch (e) { console.error("Instahyre error:", e); } },
+        // async () => { try { await wellfound(resilientBrowser); } catch (e) { console.error("Wellfound error:", e); } },
+        // async () => { try { await cutshort(resilientBrowser); } catch (e) { console.error("Cutshort error:", e); } },
+        // async () => { try { await naukri(resilientBrowser); } catch (e) { console.error("Naukri error:", e); } },
       ];
       await runWithConcurrency(portals, MAX_CONCURRENT_PORTALS);
     } catch (error) {
@@ -76,7 +76,11 @@ export async function startAutomationProcess(_req: Request, res: Response): Prom
       resetInFlightJobTracking();
       setProcessStarted(false);
       if (globalBrowser) {
-        await globalBrowser.close();
+        try {
+          await globalBrowser.close();
+        } catch {
+          // ignore already-closed browser errors
+        }
         globalBrowser = null;
       }
     }

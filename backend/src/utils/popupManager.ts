@@ -196,7 +196,8 @@ export async function safeClosePage(page: Page | null | undefined): Promise<void
       !err?.message?.includes("detached") &&
       !err?.message?.includes("Target closed") &&
       !err?.message?.includes("No target with given id found") &&
-      !err?.message?.includes("Session closed")
+      !err?.message?.includes("Session closed") &&
+      !err?.message?.includes("Connection closed")
     ) {
       console.warn("[PopupManager] safeClosePage error:", err.message);
     }

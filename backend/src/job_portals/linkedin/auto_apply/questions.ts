@@ -13,6 +13,28 @@ const HOW_MANY_YEARS_RE = new RegExp(
   'i'
 );
 
+const COMFORT_WORD_PATTERN =
+  '(?:co(?:m|n)(?:f|p)(?:o|e|i|a)?r?t(?:a|e)?b(?:le|el|al|l)|co(?:m|n)(?:f|p)or?atble|co(?:m|n)(?:f|p)ort(?:a|e)?(?:bale|lbe)|co(?:m|n)(?:f|p)o?tr(?:a|e)?ble|co(?:m|n)(?:f|p)or?able|commfortable|cormfortable|cmfortable)';
+const DEFAULT_COMFORTABLE_PATTERN =
+  `^(?![\\s\\S]*(?:\\bhow\\s+(?:(?:very|really|well)\\s+)?${COMFORT_WORD_PATTERN}\\b|\\bscale(?:\\s+of)?\\s*1\\s*(?:[-–—]|to)\\s*(?:5|10)\\b|\\bout\\s+of\\s+(?:5|10)\\b|(?<!\\d)1\\s*(?:[-–—]|to)\\s*(?:5|10)\\b(?!\\d|\\s*(?:years?|days?|months?|weeks?|hours?|hrs?|sentences?|words?))|\\b(?:convicted|felony|criminal)\\b))(?:[\\s\\S]*\\b(?:are|were|would|will|could|can|do|did)\\s+(?:(?:you|we)\\s+)?(?:(?:be|being|feel|feeling)\\s+)?(?:(?!not\\b)[a-z0-9'-]+[\\s/]+){0,3}${COMFORT_WORD_PATTERN}\\b|[\\s\\S]*\\b(?:you(?:'re|\\s+are|\\s+feel|\\s+would\\s+be|\\s+will\\s+be))\\s+(?:(?!not\\b)[a-z0-9'-]+[\\s/]+){0,3}${COMFORT_WORD_PATTERN}\\b|^\\s*(?:\\d+[.)]\\s*)?(?:still\\s+)?${COMFORT_WORD_PATTERN}\\s+(?:with|working|in|to|for|using|on|at|about|relocat|commut|travel|remote|hybrid|on-?site|onsite|shift|night|weekend|full-?time|part-?time|contract|joining|starting|under|handling|managing|building|developing|taking|doing|traveling|travelling|moving|attending|reporting|covering|supporting|participating|operating|learning|adopting|adapting|wearing|following)\\b)`;
+const COMFORTABLE_CONFIG = answersConfig.find(
+  c => c.textValue === 'Yes' && c.pattern.includes('commfortable')
+);
+const COMFORTABLE_RE = new RegExp(
+  COMFORTABLE_CONFIG?.pattern ?? DEFAULT_COMFORTABLE_PATTERN,
+  'i'
+);
+
+const DEFAULT_WORKED_ON_PATTERN =
+  "^(?![\\s\\S]*(?:\\b(?:which|what|where|when|who|why|how\\s+(?:long|many|much|often|well))\\b[^.?!]{0,45}\\b(?:have|did)\\s+you\\b|\\bscale(?:\\s+of)?\\s*1\\s*(?:[-–—]|to)\\s*(?:5|10)\\b|\\bout\\s+of\\s+(?:5|10)\\b|(?<!\\d)1\\s*(?:[-–—]|to)\\s*(?:5|10)\\b(?!\\d|\\s*(?:years?|days?|months?|weeks?|hours?|hrs?|sentences?|words?))|\\b(?:convicted|felony|criminal|embargoed|sanctioned)\\b|\\b(?:worked|wokred|wroked|workd|work)\\s+(?:with|in)\\s+(?:us|(?:this|our|the)\\s+(?:company|organization|organisation|firm|employer))\\b))(?:[\\s\\S]*\\bhave\\s+you\\s+(?:(?!not\\b)[a-z0-9'-]+[\\s/]+){0,3}(?:worked|wokred|wroked|workd)\\s+(?:on|with|in|using|upon|around|across)\\b|[\\s\\S]*\\bdid\\s+you\\s+(?:(?!not\\b)[a-z0-9'-]+[\\s/]+){0,3}work\\s+(?:on|with|in|using|upon|around|across)\\b|^\\s*(?:\\d+[.)]\\s*)?(?:ever\\s+)?(?:worked|wokred|wroked|workd)\\s+(?:on|with|in|using|upon|around|across)\\b)";
+const WORKED_ON_CONFIG = answersConfig.find(
+  c => c.textValue === 'Yes' && c.pattern.includes('wokred')
+);
+const WORKED_ON_RE = new RegExp(
+  WORKED_ON_CONFIG?.pattern ?? DEFAULT_WORKED_ON_PATTERN,
+  'i'
+);
+
 function resolveDynamicValue(value: string | undefined): string {
   if (!value) return '';
   if (value === 'DYNAMIC_DATE_30_DAYS') {
@@ -521,9 +543,6 @@ export async function handleQuestions(page: Page): Promise<boolean> {
       }
 
       // Rule 2: Match against answersConfig
-      const isPreferredLocation =
-        /(?:which\s+location.*applying|preferred.*location|work\s+location|select.*location|choose.*location|location.*prefer|office\s+location|job\s+location)/i.test(info.questionText) &&
-        !/(?:authorized|eligible|legally|sponsorship|visa|require|able\s+to\s+work|willing\s+to\s+work|relocat|comfortable|open\s+to|commut|work\s+from|ok\s+with)/i.test(info.questionText);
       const isHowManyYears = HOW_MANY_YEARS_RE.test(info.questionText);
       const matchedConfig = isHowManyYears
         ? (HOW_MANY_YEARS_CONFIG ?? {
@@ -545,6 +564,13 @@ export async function handleQuestions(page: Page): Promise<boolean> {
             ]
           })
         : answersConfig.find(c => new RegExp(c.pattern, 'i').test(info.questionText));
+      const isYesAnswerOverride =
+        !isHowManyYears &&
+        Boolean(matchedConfig && (matchedConfig === COMFORTABLE_CONFIG || matchedConfig === WORKED_ON_CONFIG));
+      const isPreferredLocation =
+        !isYesAnswerOverride &&
+        /(?:which\s+location.*applying|preferred.*location|work\s+location|select.*location|choose.*location|location.*prefer|office\s+location|job\s+location)/i.test(info.questionText) &&
+        !/(?:authorized|eligible|legally|sponsorship|visa|require|able\s+to\s+work|willing\s+to\s+work|relocat|comfortable|open\s+to|commut|work\s+from|ok\s+with)/i.test(info.questionText);
 
       if (matchedConfig) {
         if (!info.isFieldsetOrGroup) {
@@ -651,6 +677,14 @@ export async function handleQuestions(page: Page): Promise<boolean> {
               }, field, selectedVal);
               await delay(WAIT_TIME_AUTO_APPLY);
             }
+          } else if (info.isCustomDropdown) {
+            await selectCustomDropdownOption(
+              page,
+              field,
+              matchedConfig.textValue,
+              (matchedConfig as any).dropdownValue,
+              (matchedConfig as any).preferredOptions
+            );
           } else if (['text', 'tel', 'number', 'email', 'url', 'date', ''].includes(info.type) || info.tagName === 'textarea') {
             let valToType = resolveDynamicValue(
               (info.id.toLowerCase().includes('numeric') || info.type === 'number')
@@ -659,7 +693,7 @@ export async function handleQuestions(page: Page): Promise<boolean> {
             );
 
             // Special date formatting for Last Working Day or date-type start inputs
-            if (matchedConfig.textValue === '03/02/2027' || /\blast\s+working\b|\blwd\b/i.test(info.questionText)) {
+            if (!isYesAnswerOverride && (matchedConfig.textValue === '03/02/2027' || /\blast\s+working\b|\blwd\b/i.test(info.questionText))) {
               if (info.type === 'date' || info.placeholder.includes('yyyy') || info.id.toLowerCase().includes('date')) {
                 valToType = '2027-02-03';
               } else if (info.placeholder.includes('mm/dd') || info.placeholder.includes('mm-dd')) {
@@ -670,8 +704,10 @@ export async function handleQuestions(page: Page): Promise<boolean> {
                 valToType = '03/02/2027';
               }
             } else if (
-              matchedConfig.textValue === 'DYNAMIC_DATE_30_DAYS' ||
-              (matchedConfig.textValue === '30 days' && (info.type === 'date' || info.placeholder.includes('yyyy') || info.placeholder.includes('mm/dd') || info.placeholder.includes('dd/mm')))
+              !isYesAnswerOverride && (
+                matchedConfig.textValue === 'DYNAMIC_DATE_30_DAYS' ||
+                (matchedConfig.textValue === '30 days' && (info.type === 'date' || info.placeholder.includes('yyyy') || info.placeholder.includes('mm/dd') || info.placeholder.includes('dd/mm')))
+              )
             ) {
               const targetDate = new Date();
               targetDate.setDate(targetDate.getDate() + 30);
@@ -689,7 +725,9 @@ export async function handleQuestions(page: Page): Promise<boolean> {
 
             // Sanity check: Ensure "how many years", months, number of days, or scale ratings do not send non-numeric values
             const qLower = info.questionText.toLowerCase();
-            if (HOW_MANY_YEARS_RE.test(qLower)) {
+            if (isYesAnswerOverride) {
+              valToType = 'Yes';
+            } else if (HOW_MANY_YEARS_RE.test(qLower)) {
               valToType = '2';
             } else if (/\bhow\s+many\s+months\b/i.test(qLower)) {
               if (!/^\d+$/.test(valToType)) {
@@ -705,9 +743,10 @@ export async function handleQuestions(page: Page): Promise<boolean> {
                 valToType = '30';
               }
             } else if (
+              matchedConfig.textValue !== 'Yes' &&
               !qLower.includes('a week') &&
               !qLower.includes('per week') &&
-              !/\b(?:im(?:me|mi|e|m)?d(?:i|e)?at(?:e|ely)?|urgent(?:ly)?|joiner|\basap\b)\b/i.test(qLower) &&
+              !/\b(?:im{1,2}(?:e|i)?d(?:i|e)?a?t(?:e|ely|ly|ley|y)?|urgent(?:ly)?|joiner|\basap\b)\b/i.test(qLower) &&
               !/^(?:can|are|will|would)\s+you\b/i.test(qLower) &&
               (qLower.includes('how many days') || (qLower.includes('days') && (qLower.includes('join') || qLower.includes('start') || qLower.includes('notice'))))
             ) {
@@ -725,14 +764,6 @@ export async function handleQuestions(page: Page): Promise<boolean> {
             }
 
             await fillTextInput(page, field, valToType, info);
-          } else if (info.isCustomDropdown) {
-            await selectCustomDropdownOption(
-              page,
-              field,
-              matchedConfig.textValue,
-              (matchedConfig as any).dropdownValue,
-              (matchedConfig as any).preferredOptions
-            );
           } else if (info.type === 'radio') {
               const clickedRadio = await field.evaluate((el, textToMatch, fallbackToMatch, preferredOptions) => {
               const r = el as HTMLInputElement;
@@ -918,14 +949,14 @@ export async function handleQuestions(page: Page): Promise<boolean> {
           let fallbackVal = 'NA';
           const q = info.questionText;
           if (q.includes('last working') || q.includes('lwd')) fallbackVal = '03/02/2027';
-          else if (/\b(?:im(?:me|mi|e|m)?d(?:i|e)?at(?:e|ely)?|urgent(?:ly)?|joiner|\basap\b)\b/i.test(q)) fallbackVal = 'Yes';
+          else if (/\b(?:im{1,2}(?:e|i)?d(?:i|e)?a?t(?:e|ely|ly|ley|y)?|urgent(?:ly)?|joiner|\basap\b)\b/i.test(q)) fallbackVal = 'Yes';
           else if (q.includes('serving') && q.includes('notice') && !q.includes('days')) fallbackVal = 'Yes';
           else if (!q.includes('a week') && !q.includes('per week') && !/^(?:can|are|will|would)\s+you\b/i.test(q) && /\b(?:how\s+many\s+days|number\s+of\s+days|no\.?\s*of\s+days|\bin\s+days\b)\b/i.test(q)) fallbackVal = '30';
           else if (!q.includes('a week') && !q.includes('per week') && !/^(?:can|are|will|would)\s+you\b/i.test(q) && (q.includes('notice') || q.includes('join') || q.includes('availab') || q.includes('avaialb') || q.includes('earliest'))) fallbackVal = '30 days';
           else if (/^(?:can|are|will|would)\s+you\b.*?\bjoin\b/i.test(q)) fallbackVal = 'Yes';
           else if (/\b1\s*(?:[-–—]|to)\s*10\b/i.test(q) || q.includes('rate') || q.includes('rating')) fallbackVal = '8';
           else if (/\b1\s*(?:[-–—]|to)\s*5\b/i.test(q)) fallbackVal = '4';
-          else if (q.includes('ctc') || q.includes('salary') || q.includes('compensation') || q.includes('inr')) fallbackVal = '1048000';
+          else if (q.includes('ctc') || q.includes('salary') || q.includes('compensation') || q.includes('inr') || /\bincome\b/.test(q)) fallbackVal = '1048000';
           else if (q.includes('months')) fallbackVal = '24';
           else if (HOW_MANY_YEARS_RE.test(q) || q.includes('experience') || q.includes('years')) fallbackVal = '2';
           else if (q.includes('linkedin')) fallbackVal = 'https://www.linkedin.com/in/dhirajkarangale/';
