@@ -16,8 +16,116 @@ import { getJobsByIds, setJobsIneligibleStatus, setJobAppliedFromPending, resetP
 import { invalidateRedisQueueCache, resetInFlightJobTracking } from "../utils/jobDuplicateChecker.ts";
 
 const GLOBAL_STREAM_KEY = process.env.REDIS_CONSUMER_PROCESS;
+const AUTO_STOP_CHECK_INTERVAL_MS = 3000;
+const AUTO_STOP_GRACE_MS = 3000;
 
 let globalBrowser: Browser | null = null;
+let autoStopArmed = false;
+let autoStartInFlight = false;
+let autoStopCheckInFlight = false;
+let autoStopInterval: NodeJS.Timeout | null = null;
+let emptyQueueSinceMs: number | null = null;
+
+function stopAutoStopMonitor(): void {
+  if (autoStopInterval) {
+    clearInterval(autoStopInterval);
+    autoStopInterval = null;
+  }
+  emptyQueueSinceMs = null;
+}
+
+async function checkAutoStopAiWorker(): Promise<void> {
+  if (autoStopCheckInFlight) return;
+  if (!autoStopArmed) {
+    stopAutoStopMonitor();
+    return;
+  }
+  if (autoStartInFlight || getProcessState().isRunning) {
+    emptyQueueSinceMs = null;
+    return;
+  }
+
+  const workerState = getAiWorkerState();
+  if (!workerState.isRunning && !workerState.isStopping) {
+    autoStopArmed = false;
+    stopAutoStopMonitor();
+    return;
+  }
+  if (workerState.isStopping || workerState.processingWorkers > 0) {
+    emptyQueueSinceMs = null;
+    return;
+  }
+  if (!GLOBAL_STREAM_KEY) {
+    return;
+  }
+
+  autoStopCheckInFlight = true;
+  try {
+    await connectRedis();
+    const pendingCount = await redis.xlen(GLOBAL_STREAM_KEY);
+
+    if (!autoStopArmed || autoStartInFlight || getProcessState().isRunning) {
+      emptyQueueSinceMs = null;
+      return;
+    }
+
+    const latestWorkerState = getAiWorkerState();
+    if (!latestWorkerState.isRunning && !latestWorkerState.isStopping) {
+      autoStopArmed = false;
+      stopAutoStopMonitor();
+      return;
+    }
+    if (latestWorkerState.isStopping || latestWorkerState.processingWorkers > 0 || pendingCount > 0) {
+      emptyQueueSinceMs = null;
+      return;
+    }
+
+    if (emptyQueueSinceMs === null) {
+      emptyQueueSinceMs = Date.now();
+      return;
+    }
+
+    if (Date.now() - emptyQueueSinceMs >= AUTO_STOP_GRACE_MS) {
+      autoStopArmed = false;
+      stopAutoStopMonitor();
+      console.log("[ai-worker] Automation engine stopped and queue is empty. Auto-stopping AI worker...");
+      await stopAiWorker();
+    }
+  } catch (error) {
+    console.error("[ai-worker] Failed to check pending queue for auto-stop:", error);
+  } finally {
+    autoStopCheckInFlight = false;
+  }
+}
+
+function startAutoStopMonitor(): void {
+  emptyQueueSinceMs = null;
+  if (autoStopInterval) return;
+  autoStopInterval = setInterval(() => {
+    void checkAutoStopAiWorker();
+  }, AUTO_STOP_CHECK_INTERVAL_MS);
+  autoStopInterval.unref();
+}
+
+async function autoStartAiWorker(): Promise<void> {
+  autoStartInFlight = true;
+  try {
+    if (getAiWorkerState().isStopping) {
+      await stopAiWorker();
+    }
+    if (!getProcessState().isRunning || !autoStopArmed) {
+      return;
+    }
+    const result = await startAiWorker();
+    if (!result.body.success) {
+      console.error("[ai-worker] Auto-start failed:", result.body.message);
+    }
+  } catch (error) {
+    console.error("[ai-worker] Auto-start error:", error);
+  } finally {
+    autoStartInFlight = false;
+  }
+}
 
 async function getGlobalBrowser(): Promise<Browser> {
   if (globalBrowser && globalBrowser.connected) return globalBrowser;
@@ -56,6 +164,9 @@ export async function startAutomationProcess(_req: Request, res: Response): Prom
   }
 
   resetProcessState();
+  autoStopArmed = true;
+  startAutoStopMonitor();
+  void autoStartAiWorker();
   res.json({ success: true, message: "Automation started" });
 
   (async () => {
@@ -76,6 +187,10 @@ export async function startAutomationProcess(_req: Request, res: Response): Prom
     } finally {
       resetInFlightJobTracking();
       setProcessStarted(false);
+      if (autoStopArmed) {
+        startAutoStopMonitor();
+        void checkAutoStopAiWorker();
+      }
       if (globalBrowser) {
         try {
           await globalBrowser.close();
@@ -90,6 +205,10 @@ export async function startAutomationProcess(_req: Request, res: Response): Prom
 
 export async function stopAutomationProcess(_req: Request, res: Response): Promise<void> {
   setProcessStarted(false);
+  if (autoStopArmed) {
+    startAutoStopMonitor();
+    void checkAutoStopAiWorker();
+  }
   if (globalBrowser) {
     try {
       await globalBrowser.close();
@@ -107,6 +226,13 @@ export async function getAiWorkerStatus(_req: Request, res: Response): Promise<v
 
 export async function startAiWorkerProcess(_req: Request, res: Response): Promise<void> {
   try {
+    if (getProcessState().isRunning) {
+      autoStopArmed = true;
+      startAutoStopMonitor();
+    } else {
+      autoStopArmed = false;
+      stopAutoStopMonitor();
+    }
     const result = await startAiWorker();
     res.status(result.statusCode).json(result.body);
   } catch (error) {
@@ -121,6 +247,8 @@ export async function startAiWorkerProcess(_req: Request, res: Response): Promis
 
 export async function stopAiWorkerProcess(_req: Request, res: Response): Promise<void> {
   try {
+    autoStopArmed = false;
+    stopAutoStopMonitor();
     const result = await stopAiWorker();
     res.json(result);
   } catch (error) {

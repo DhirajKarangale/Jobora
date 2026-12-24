@@ -25,7 +25,7 @@ export function JobFinder() {
     isStarting: isAiWorkerStarting,
     stopAiWorker,
     isStopping: isAiWorkerStopping,
-  } = useAiWorkerStatus();
+  } = useAiWorkerStatus(status.isRunning || isStarting);
 
   const {
     jobs,

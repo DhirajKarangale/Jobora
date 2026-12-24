@@ -469,6 +469,7 @@ export function useAutomationStatus() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["automationStatus"] });
+      queryClient.invalidateQueries({ queryKey: ["aiWorkerStatus"] });
     },
   });
 
@@ -476,6 +477,7 @@ export function useAutomationStatus() {
     mutationFn: stopAutomation,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["automationStatus"] });
+      queryClient.invalidateQueries({ queryKey: ["aiWorkerStatus"] });
     },
   });
 
@@ -503,7 +505,7 @@ const DEFAULT_AI_WORKER_STATUS: AiWorkerStatus = {
   processingWorkers: 0,
 };
 
-export function useAiWorkerStatus() {
+export function useAiWorkerStatus(keepPolling = false) {
   const queryClient = useQueryClient();
   const wasRunning = React.useRef(false);
   const [showStoppedUI, setShowStoppedUI] = useState(false);
@@ -517,7 +519,7 @@ export function useAiWorkerStatus() {
     queryKey: ["aiWorkerStatus"],
     queryFn: fetchAiWorkerStatus,
     refetchInterval: (query) =>
-      !query.state.error && (query.state.data?.isRunning || query.state.data?.isStopping)
+      !query.state.error && (keepPolling || query.state.data?.isRunning || query.state.data?.isStopping)
         ? 3000
         : false,
     retry: 1,
