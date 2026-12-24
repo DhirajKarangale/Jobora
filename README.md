@@ -69,7 +69,7 @@ Once dependencies and `.env` files are set up for `frontend/` and `backend/`, ru
 npm run dev
 ```
 
-Press `Ctrl+C` to stop both servers cleanly. You can still run either one individually with `npm run dev:frontend` or `npm run dev:backend`.
+Once both the backend and frontend are ready, the frontend URL opens automatically in your default browser. Press `Ctrl+C` to stop both servers cleanly. You can still run either one individually with `npm run dev:frontend` or `npm run dev:backend`.
 
 > The **AI Processor** (`ai/`) stays separate — start it in another terminal when you want to process queued jobs (see [ai/README.md](./ai/README.md)).
 

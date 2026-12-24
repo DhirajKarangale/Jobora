@@ -8,6 +8,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 const isWindows = process.platform === "win32";
 const useColor = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
+const ANSI_ESCAPE_RE = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
+const BACKEND_READY_RE = /Server is successfully running on port (\d+)/;
+const FRONTEND_READY_RE = /\bLocal:\s+(https?:\/\/[^\s]+)/;
 
 const RESET = "\x1b[0m";
 const services = [
@@ -38,12 +41,69 @@ function formatPrefix(name, color) {
   return useColor ? `${color}${label}${RESET}` : label;
 }
 
-function attachLineLogger(stream, prefix, target) {
+function attachLineLogger(stream, prefix, target, onLine) {
   if (!stream) return;
   const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
   rl.on("line", (line) => {
     target.write(`${prefix} ${line}\n`);
+    if (onLine) onLine(line.replace(ANSI_ESCAPE_RE, ""));
   });
+}
+
+function parseSafeHttpUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    if (/["'&|<>^%!\r\n]/.test(parsed.href)) {
+      return null;
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+function delay(ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref();
+  });
+}
+
+async function waitForOk(url, attempts = 10, delayMs = 500) {
+  for (let i = 0; i < attempts; i++) {
+    if (shuttingDown) return false;
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(2000) });
+      await response.body?.cancel();
+      if (response.ok) return true;
+    } catch {
+      // Server may still be finishing startup.
+    }
+    if (i < attempts - 1) {
+      await delay(delayMs);
+    }
+  }
+  return false;
+}
+
+function openBrowser(url) {
+  const command = isWindows ? "cmd.exe" : process.platform === "darwin" ? "open" : "xdg-open";
+  const args = isWindows ? ["/d", "/c", "start", "", url] : [url];
+
+  const opener = spawn(command, args, {
+    detached: true,
+    stdio: "ignore",
+    ...(isWindows ? { windowsHide: true } : {}),
+  });
+
+  opener.on("error", (err) => {
+    console.error(`Failed to open browser automatically: ${err.message}. Open ${url} manually.`);
+  });
+
+  opener.unref();
 }
 
 function killProcessTree(child) {
@@ -90,6 +150,62 @@ function killProcessTree(child) {
 const children = [];
 let shuttingDown = false;
 let shutdownPromise = null;
+let backendPort = null;
+let frontendUrl = null;
+let browserHandled = false;
+
+async function maybeOpenBrowser() {
+  if (shuttingDown || browserHandled || !backendPort || !frontendUrl) return;
+  browserHandled = true;
+
+  const targetUrl = frontendUrl;
+  const healthUrl = `http://localhost:${backendPort}/health`;
+  const [backendOk, frontendOk] = await Promise.all([
+    waitForOk(healthUrl),
+    waitForOk(targetUrl),
+  ]);
+
+  if (shuttingDown) return;
+
+  if (!backendOk || !frontendOk) {
+    const failed = [
+      !backendOk ? `backend (${healthUrl})` : null,
+      !frontendOk ? `frontend (${targetUrl})` : null,
+    ].filter(Boolean);
+    console.warn(
+      `Skipping auto-open: could not verify readiness for ${failed.join(" and ")}. Open ${targetUrl} manually.`
+    );
+    return;
+  }
+
+  console.log(`Both backend and frontend are ready — opening ${targetUrl} in your browser...`);
+  openBrowser(targetUrl);
+}
+
+function handleServiceLine(serviceName, plainLine) {
+  if (serviceName === "backend") {
+    const match = BACKEND_READY_RE.exec(plainLine);
+    if (match) {
+      const port = Number(match[1]);
+      if (Number.isInteger(port) && port >= 1 && port <= 65535) {
+        backendPort = port;
+        void maybeOpenBrowser();
+      }
+    }
+    return;
+  }
+
+  if (serviceName === "frontend") {
+    const match = FRONTEND_READY_RE.exec(plainLine);
+    if (match) {
+      const url = parseSafeHttpUrl(match[1]);
+      if (url) {
+        frontendUrl = url;
+        void maybeOpenBrowser();
+      }
+    }
+  }
+}
 
 function shutdown(exitCode) {
   if (shutdownPromise) return shutdownPromise;
@@ -136,7 +252,9 @@ for (const service of services) {
       });
 
   children.push(child);
-  attachLineLogger(child.stdout, prefix, process.stdout);
+  attachLineLogger(child.stdout, prefix, process.stdout, (plainLine) => {
+    handleServiceLine(service.name, plainLine);
+  });
   attachLineLogger(child.stderr, prefix, process.stderr);
 
   child.on("error", (err) => {
