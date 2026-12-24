@@ -11,6 +11,7 @@ const workerEntryScript = path.join(aiDir, "src", "main.py");
 const isWindows = process.platform === "win32";
 const LOG_PREFIX = "[ai-worker]";
 const STARTUP_CHECK_MS = 300;
+const STARTUP_READY_TIMEOUT_MS = 3000;
 const ERROR_LINE_PATTERN = /\b(CRITICAL|ERROR|Traceback|Exception)\b|Error:/;
 const WORKER_POOL_STARTED_PATTERN = /Successfully started (\d+) worker\(s\)\./;
 const WORKER_PICKED_UP_PATTERN = /\[Worker (\d+)\] Picked up job:/;
@@ -328,10 +329,16 @@ export async function startAiWorker(): Promise<StartAiWorkerResult> {
   resetWorkerCounts();
 
   let lastDiagnosticLine: string | null = null;
+  let onPoolReady: (() => void) | null = null;
 
   const handleOutputLine = (line: string) => {
     if (workerChild !== child) return;
     updateWorkerCountsFromLine(line);
+    if (onPoolReady && getWorkerCounts().totalWorkers > 0) {
+      const notify = onPoolReady;
+      onPoolReady = null;
+      notify();
+    }
     const trimmed = line.trim();
     if (trimmed && ERROR_LINE_PATTERN.test(trimmed)) {
       lastDiagnosticLine = trimmed.slice(0, 240);
@@ -341,18 +348,37 @@ export async function startAiWorker(): Promise<StartAiWorkerResult> {
   attachLineLogger(child.stdout, process.stdout, (line) => {
     if (workerChild !== child) return;
     updateWorkerCountsFromLine(line);
+    if (onPoolReady && getWorkerCounts().totalWorkers > 0) {
+      const notify = onPoolReady;
+      onPoolReady = null;
+      notify();
+    }
   });
   attachLineLogger(child.stderr, process.stderr, handleOutputLine);
 
   await new Promise<void>((resolve) => {
     let settled = false;
+    let readyTimer: NodeJS.Timeout | null = null;
     const finish = () => {
       if (settled) return;
       settled = true;
+      onPoolReady = null;
+      if (readyTimer) {
+        clearTimeout(readyTimer);
+        readyTimer = null;
+      }
       resolve();
     };
 
-    const timer = setTimeout(finish, STARTUP_CHECK_MS);
+    const timer = setTimeout(() => {
+      if (getWorkerCounts().totalWorkers > 0) {
+        finish();
+        return;
+      }
+      onPoolReady = finish;
+      readyTimer = setTimeout(finish, STARTUP_READY_TIMEOUT_MS - STARTUP_CHECK_MS);
+      readyTimer.unref();
+    }, STARTUP_CHECK_MS);
     timer.unref();
 
     child.once("error", (err) => {

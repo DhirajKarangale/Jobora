@@ -518,10 +518,15 @@ export function useAiWorkerStatus(keepPolling = false) {
   } = useQuery({
     queryKey: ["aiWorkerStatus"],
     queryFn: fetchAiWorkerStatus,
-    refetchInterval: (query) =>
-      !query.state.error && (keepPolling || query.state.data?.isRunning || query.state.data?.isStopping)
-        ? 3000
-        : false,
+    refetchInterval: (query) => {
+      if (query.state.error) return false;
+      const data = query.state.data;
+      if (data?.isRunning && data.totalWorkers === 0) return 1000;
+      if (keepPolling || data?.isRunning || data?.isStopping) return 3000;
+      return false;
+    },
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: true,
     retry: 1,
     placeholderData: keepPreviousData,
   });
@@ -552,6 +557,19 @@ export function useAiWorkerStatus(keepPolling = false) {
     onMutate: () => {
       setShowStoppedUI(false);
       setActionError(null);
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData<AiWorkerStatus>(["aiWorkerStatus"], {
+        isRunning: data.isRunning,
+        isStopping: data.isStopping,
+        pid: data.pid,
+        startedAt: data.startedAt,
+        lastExitCode: data.lastExitCode,
+        lastError: data.lastError,
+        totalWorkers: data.totalWorkers,
+        idleWorkers: data.idleWorkers,
+        processingWorkers: data.processingWorkers,
+      });
     },
     onError: (err) => {
       setActionError(getApiErrorMessage(err, "Failed to start AI worker"));
