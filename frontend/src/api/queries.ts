@@ -166,6 +166,47 @@ export async function stopAutomation(): Promise<{ success: boolean; message: str
   return response.data;
 }
 
+export interface AiWorkerStatus {
+  isRunning: boolean;
+  isStopping: boolean;
+  pid: number | null;
+  startedAt: string | null;
+  lastExitCode: number | null;
+  lastError: string | null;
+  totalWorkers: number;
+  idleWorkers: number;
+  processingWorkers: number;
+}
+
+export type AiWorkerActionResponse = AiWorkerStatus & {
+  success: boolean;
+  message: string;
+};
+
+function getApiErrorMessage(err: unknown, fallback: string): string {
+  if (axios.isAxiosError(err)) {
+    const data = err.response?.data as { message?: string; error?: string } | undefined;
+    if (typeof data?.message === "string" && data.message.trim()) return data.message;
+    if (typeof data?.error === "string" && data.error.trim()) return data.error;
+  }
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+export async function fetchAiWorkerStatus(): Promise<AiWorkerStatus> {
+  const response = await api.get<AiWorkerStatus>(`${ENDPOINTS.AI_WORKER_STATUS}?t=${Date.now()}`);
+  return response.data;
+}
+
+export async function startAiWorker(): Promise<AiWorkerActionResponse> {
+  const response = await api.post<AiWorkerActionResponse>(ENDPOINTS.AI_WORKER_START);
+  return response.data;
+}
+
+export async function stopAiWorker(): Promise<AiWorkerActionResponse> {
+  const response = await api.post<AiWorkerActionResponse>(ENDPOINTS.AI_WORKER_STOP);
+  return response.data;
+}
+
 export interface PendingJob {
   messageId: string;
   dbId: string;
@@ -447,6 +488,101 @@ export function useAutomationStatus() {
     isStarting: startAutomationMutation.isPending,
     stopAutomation: stopAutomationMutation.mutate,
     isStopping: stopAutomationMutation.isPending,
+  };
+}
+
+const DEFAULT_AI_WORKER_STATUS: AiWorkerStatus = {
+  isRunning: false,
+  isStopping: false,
+  pid: null,
+  startedAt: null,
+  lastExitCode: null,
+  lastError: null,
+  totalWorkers: 0,
+  idleWorkers: 0,
+  processingWorkers: 0,
+};
+
+export function useAiWorkerStatus() {
+  const queryClient = useQueryClient();
+  const wasRunning = React.useRef(false);
+  const [showStoppedUI, setShowStoppedUI] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const {
+    data: fetchedStatus,
+    isLoading,
+    isError,
+  } = useQuery({
+    queryKey: ["aiWorkerStatus"],
+    queryFn: fetchAiWorkerStatus,
+    refetchInterval: (query) =>
+      !query.state.error && (query.state.data?.isRunning || query.state.data?.isStopping)
+        ? 3000
+        : false,
+    retry: 1,
+    placeholderData: keepPreviousData,
+  });
+
+  const status = isError ? DEFAULT_AI_WORKER_STATUS : (fetchedStatus || DEFAULT_AI_WORKER_STATUS);
+
+  React.useEffect(() => {
+    if (status.isRunning) {
+      wasRunning.current = true;
+      return;
+    }
+
+    if (wasRunning.current && !status.isRunning && !status.isStopping) {
+      wasRunning.current = false;
+      if (!status.lastError) {
+        const showTimer = setTimeout(() => setShowStoppedUI(true), 0);
+        const hideTimer = setTimeout(() => setShowStoppedUI(false), 120000);
+        return () => {
+          clearTimeout(showTimer);
+          clearTimeout(hideTimer);
+        };
+      }
+    }
+  }, [status.isRunning, status.isStopping, status.lastError]);
+
+  const startAiWorkerMutation = useMutation({
+    mutationFn: startAiWorker,
+    onMutate: () => {
+      setShowStoppedUI(false);
+      setActionError(null);
+    },
+    onError: (err) => {
+      setActionError(getApiErrorMessage(err, "Failed to start AI worker"));
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["aiWorkerStatus"] });
+    },
+  });
+
+  const stopAiWorkerMutation = useMutation({
+    mutationFn: stopAiWorker,
+    onMutate: () => {
+      setActionError(null);
+    },
+    onError: (err) => {
+      setActionError(getApiErrorMessage(err, "Failed to stop AI worker"));
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["aiWorkerStatus"] });
+    },
+  });
+
+  return {
+    status,
+    isLoading,
+    isError,
+    showStoppedUI:
+      showStoppedUI && !status.isRunning && !status.isStopping && !actionError && !status.lastError,
+    actionError: actionError || status.lastError,
+    startAiWorker: startAiWorkerMutation.mutate,
+    isStarting: startAiWorkerMutation.isPending,
+    stopAiWorker: stopAiWorkerMutation.mutate,
+    isStopping: stopAiWorkerMutation.isPending || status.isStopping,
   };
 }
 

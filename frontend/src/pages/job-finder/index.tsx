@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { useAutomationStatus, usePendingJobs } from "@/api/queries";
-import { Play, Loader2, Bot, CheckCircle2, Trash2, ShieldAlert, CheckSquare, ExternalLink, ChevronLeft, ChevronRight, Globe, RotateCcw } from "lucide-react";
+import { useAutomationStatus, useAiWorkerStatus, usePendingJobs } from "@/api/queries";
+import { Play, Loader2, CheckCircle2, Trash2, ShieldAlert, CheckSquare, ExternalLink, ChevronLeft, ChevronRight, Globe, RotateCcw, AlertCircle } from "lucide-react";
 import { getSourceShortName } from "@/api/queries";
 
 export function JobFinder() {
@@ -14,6 +14,18 @@ export function JobFinder() {
     stopAutomation,
     isStopping,
   } = useAutomationStatus();
+
+  const {
+    status: aiWorkerStatus,
+    isLoading: isAiWorkerLoading,
+    isError: isAiWorkerStatusError,
+    showStoppedUI: showAiWorkerStoppedUI,
+    actionError: aiWorkerError,
+    startAiWorker,
+    isStarting: isAiWorkerStarting,
+    stopAiWorker,
+    isStopping: isAiWorkerStopping,
+  } = useAiWorkerStatus();
 
   const {
     jobs,
@@ -69,10 +81,17 @@ export function JobFinder() {
   const currentJobs = displayJobs.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   const isRunning = status.isRunning;
+  const isAiWorkerRunning = aiWorkerStatus.isRunning;
 
   const handleStart = () => {
     if (!isRunning && !isStarting && !isLoading) {
       startAutomation();
+    }
+  };
+
+  const handleStartAiWorker = () => {
+    if (!isAiWorkerRunning && !isAiWorkerStarting && !isAiWorkerStopping && !isAiWorkerLoading) {
+      startAiWorker();
     }
   };
 
@@ -147,79 +166,202 @@ export function JobFinder() {
           Job Finder
         </h1>
         <p className="text-sm md:text-base text-muted-foreground">
-          Monitor your automation scraper and manage pending jobs waiting for AI check.
+          Monitor your automation scraper, control the AI worker, and manage pending jobs waiting for AI check.
         </p>
       </div>
 
-      {/* Main Automation Status Card */}
-      <div className="bg-card p-6 md:p-8 rounded-2xl border border-border shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="space-y-3">
-          <h2 className="text-xl font-bold">Automation Engine</h2>
-          <div className="flex items-center gap-3">
-            <div className="flex h-3 w-3 relative">
-              {(isRunning || isStarting) && (
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              )}
-              <span className={`relative inline-flex rounded-full h-3 w-3 ${isRunning || isStarting ? 'bg-emerald-500' : 'bg-muted-foreground'}`}></span>
+      {/* Engine & Worker Control Cards */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
+        {/* Automation Engine Card */}
+        <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col sm:flex-row lg:flex-col xl:flex-row sm:items-center lg:items-stretch xl:items-center justify-between gap-5">
+          <div className="space-y-3 min-w-0">
+            <h2 className="text-xl font-bold">Automation Engine</h2>
+            <div className="flex items-center gap-3">
+              <div className="flex h-3 w-3 relative shrink-0">
+                {(isRunning || isStarting) && (
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                )}
+                <span className={`relative inline-flex rounded-full h-3 w-3 ${isRunning || isStarting ? 'bg-emerald-500' : 'bg-muted-foreground'}`}></span>
+              </div>
+              <span className="text-sm font-semibold text-muted-foreground">
+                {isLoading || isStarting ? "Starting up engine..."
+                  : isRunning ? "Engine is currently running"
+                    : showStoppedUI ? "Engine was recently stopped"
+                      : "Engine is currently stopped"}
+              </span>
             </div>
-            <span className="text-sm font-semibold text-muted-foreground">
-              {isLoading || isStarting ? "Starting up engine..."
-                : isRunning ? "Engine is currently running"
-                  : showStoppedUI ? "Engine was recently stopped"
-                    : "Engine is currently stopped"}
-            </span>
           </div>
+
+          {isRunning ? (
+            <button
+              onClick={() => stopAutomation()}
+              disabled={isStopping || isLoading}
+              className="flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl font-bold whitespace-nowrap transition-all shadow-md bg-red-600 hover:bg-red-700 text-white shadow-red-500/25 hover:shadow-red-500/40 relative overflow-hidden shrink-0"
+            >
+              <span className="absolute inset-0 w-full h-full bg-red-500/20 animate-pulse rounded-xl"></span>
+              {isStopping ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin relative z-10" />
+                  <span className="relative z-10">Stopping...</span>
+                </>
+              ) : (
+                <>
+                  <div className="relative flex h-3 w-3 mr-1 z-10">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-200 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-3 w-3 bg-white"></span>
+                  </div>
+                  <span className="relative z-10">Stop Finding Jobs</span>
+                </>
+              )}
+            </button>
+          ) : (
+            <button
+              onClick={handleStart}
+              disabled={isStarting || isLoading}
+              className={`flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl font-bold whitespace-nowrap transition-all shadow-md shrink-0 ${!isStarting && !isLoading
+                ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-500/25 hover:shadow-indigo-500/40"
+                : "bg-muted text-muted-foreground cursor-not-allowed border border-border"
+                }`}
+            >
+              {isLoading || isStarting ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  Starting...
+                </>
+              ) : showStoppedUI ? (
+                <>
+                  <CheckCircle2 className="w-5 h-5" />
+                  Start Again
+                </>
+              ) : (
+                <>
+                  <Play className="w-5 h-5" />
+                  Start Finding Jobs
+                </>
+              )}
+            </button>
+          )}
         </div>
 
-        {isRunning ? (
-          <button
-            onClick={() => stopAutomation()}
-            disabled={isStopping || isLoading}
-            className="flex items-center justify-center gap-2 px-8 py-4 rounded-xl font-bold transition-all shadow-md bg-red-600 hover:bg-red-700 text-white shadow-red-500/25 hover:shadow-red-500/40 relative overflow-hidden"
-          >
-            <span className="absolute inset-0 w-full h-full bg-red-500/20 animate-pulse rounded-xl"></span>
-            {isStopping ? (
-              <>
-                <Loader2 className="w-5 h-5 animate-spin relative z-10" />
-                <span className="relative z-10">Stopping...</span>
-              </>
-            ) : (
-              <>
-                <div className="relative flex h-3 w-3 mr-1 z-10">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-200 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-3 w-3 bg-white"></span>
+        {/* AI Worker Card */}
+        <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col justify-between gap-5">
+          <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row xl:items-center justify-between gap-5">
+            <div className="space-y-3 min-w-0">
+              <h2 className="text-xl font-bold">AI Worker</h2>
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-3 w-3 relative shrink-0">
+                    {(isAiWorkerRunning || isAiWorkerStarting || isAiWorkerStopping) && (
+                      <span
+                        className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                          isAiWorkerStopping ? "bg-amber-400" : "bg-emerald-400"
+                        }`}
+                      ></span>
+                    )}
+                    <span
+                      className={`relative inline-flex rounded-full h-3 w-3 ${
+                        isAiWorkerStopping
+                          ? "bg-amber-500"
+                          : isAiWorkerRunning || isAiWorkerStarting
+                            ? "bg-emerald-500"
+                            : aiWorkerError
+                              ? "bg-destructive"
+                              : "bg-muted-foreground"
+                      }`}
+                    ></span>
+                  </div>
+                  <span className="text-sm font-semibold text-muted-foreground">
+                    {isAiWorkerLoading ? "Checking worker status..."
+                      : isAiWorkerStarting ? "Starting AI worker..."
+                        : isAiWorkerStopping ? "Stopping AI worker..."
+                          : isAiWorkerRunning
+                            ? `Worker is running${aiWorkerStatus.pid ? ` (PID ${aiWorkerStatus.pid})` : ""}`
+                            : isAiWorkerStatusError ? "Worker status unavailable"
+                              : aiWorkerError ? "Worker stopped with an error"
+                                : showAiWorkerStoppedUI ? "Worker was recently stopped"
+                                  : "Worker is currently stopped"}
+                  </span>
                 </div>
-                <span className="relative z-10">Stop Finding Jobs</span>
-              </>
-            )}
-          </button>
-        ) : (
-          <button
-            onClick={handleStart}
-            disabled={isStarting || isLoading}
-            className={`flex items-center justify-center gap-2 px-8 py-4 rounded-xl font-bold transition-all shadow-md ${!isStarting && !isLoading
-              ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-500/25 hover:shadow-indigo-500/40"
-              : "bg-muted text-muted-foreground cursor-not-allowed border border-border"
-              }`}
-          >
-            {isLoading || isStarting ? (
-              <>
-                <Loader2 className="w-5 h-5 animate-spin" />
-                Starting...
-              </>
-            ) : showStoppedUI ? (
-              <>
-                <CheckCircle2 className="w-5 h-5" />
-                Start Again
-              </>
+                {aiWorkerError && !isAiWorkerRunning && !isAiWorkerStopping && (
+                  <p className="text-xs text-destructive flex items-start gap-1.5 break-words">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{aiWorkerError}</span>
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {isAiWorkerRunning || isAiWorkerStopping ? (
+              <button
+                onClick={() => stopAiWorker()}
+                disabled={isAiWorkerStopping || isAiWorkerLoading}
+                className="flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl font-bold whitespace-nowrap transition-all shadow-md bg-red-600 hover:bg-red-700 text-white shadow-red-500/25 hover:shadow-red-500/40 relative overflow-hidden shrink-0 disabled:opacity-80 disabled:cursor-not-allowed"
+              >
+                <span className="absolute inset-0 w-full h-full bg-red-500/20 animate-pulse rounded-xl"></span>
+                {isAiWorkerStopping ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin relative z-10" />
+                    <span className="relative z-10">Stopping...</span>
+                  </>
+                ) : (
+                  <>
+                    <div className="relative flex h-3 w-3 mr-1 z-10">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-200 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-3 w-3 bg-white"></span>
+                    </div>
+                    <span className="relative z-10">Stop AI Worker</span>
+                  </>
+                )}
+              </button>
             ) : (
-              <>
-                <Play className="w-5 h-5" />
-                Start Finding Jobs
-              </>
+              <button
+                onClick={handleStartAiWorker}
+                disabled={isAiWorkerStarting || isAiWorkerLoading}
+                className={`flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl font-bold whitespace-nowrap transition-all shadow-md shrink-0 ${!isAiWorkerStarting && !isAiWorkerLoading
+                  ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-500/25 hover:shadow-indigo-500/40"
+                  : "bg-muted text-muted-foreground cursor-not-allowed border border-border"
+                  }`}
+              >
+                {isAiWorkerLoading ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    Loading...
+                  </>
+                ) : isAiWorkerStarting ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    Starting...
+                  </>
+                ) : showAiWorkerStoppedUI && !aiWorkerError ? (
+                  <>
+                    <CheckCircle2 className="w-5 h-5" />
+                    Start Again
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-5 h-5" />
+                    Start AI Worker
+                  </>
+                )}
+              </button>
             )}
-          </button>
-        )}
+          </div>
+
+          <div className="grid grid-cols-3 gap-3 pt-4 border-t border-border/50 select-none cursor-default">
+            <div className="flex flex-col">
+              <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Total</span>
+              <span className="text-xl font-black text-foreground">{aiWorkerStatus.totalWorkers}</span>
+            </div>
+            <div className="flex flex-col">
+              <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Idle</span>
+              <span className="text-xl font-black text-emerald-600 dark:text-emerald-400">{aiWorkerStatus.idleWorkers}</span>
+            </div>
+            <div className="flex flex-col">
+              <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Processing</span>
+              <span className="text-xl font-black text-amber-500">{aiWorkerStatus.processingWorkers}</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Summary Stats Cards */}

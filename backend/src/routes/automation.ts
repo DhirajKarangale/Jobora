@@ -8,6 +8,7 @@ import wellfound from "../job_portals/wellfound/index.ts";
 import naukri from "../job_portals/naukri/index.ts";
 import cutshort from "../job_portals/cutshort/index.ts";
 import { getProcessState, resetProcessState, setProcessStarted } from "../utils/automationState.ts";
+import { getAiWorkerState, startAiWorker, stopAiWorker } from "../utils/aiWorkerManager.ts";
 import { MAX_CONCURRENT_PORTALS } from "../utils/constants.ts";
 import { redis, connectRedis } from "../cloud/redis/config.ts";
 import { addToProcessStream } from "../cloud/redis/index.ts";
@@ -98,6 +99,38 @@ export async function stopAutomationProcess(_req: Request, res: Response): Promi
     globalBrowser = null;
   }
   res.json({ success: true, message: "Automation stopped" });
+}
+
+export async function getAiWorkerStatus(_req: Request, res: Response): Promise<void> {
+  res.json(getAiWorkerState());
+}
+
+export async function startAiWorkerProcess(_req: Request, res: Response): Promise<void> {
+  try {
+    const result = await startAiWorker();
+    res.status(result.statusCode).json(result.body);
+  } catch (error) {
+    console.error("Error in startAiWorkerProcess:", error);
+    res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : "Failed to start AI worker",
+      ...getAiWorkerState(),
+    });
+  }
+}
+
+export async function stopAiWorkerProcess(_req: Request, res: Response): Promise<void> {
+  try {
+    const result = await stopAiWorker();
+    res.json(result);
+  } catch (error) {
+    console.error("Error in stopAiWorkerProcess:", error);
+    res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : "Failed to stop AI worker",
+      ...getAiWorkerState(),
+    });
+  }
 }
 
 export async function getPendingJobs(_req: Request, res: Response): Promise<void> {
