@@ -61,9 +61,21 @@ The Jobora system operates through a carefully orchestrated data flow:
 
 ## 🚀 How to Run the Project
 
-Because Jobora is split into three distinct modules, each requires its own dependencies and environment setup.
+### Quick Start (Frontend + Backend Together)
 
-You will need to open three separate terminal windows and follow the step-by-step instructions provided in their respective README files:
+Once dependencies and `.env` files are set up for `frontend/` and `backend/`, run both servers from the repository root in a single terminal:
+
+```bash
+npm run dev
+```
+
+Press `Ctrl+C` to stop both servers cleanly. You can still run either one individually with `npm run dev:frontend` or `npm run dev:backend`.
+
+> The **AI Processor** (`ai/`) stays separate — start it in another terminal when you want to process queued jobs (see [ai/README.md](./ai/README.md)).
+
+### Module Setup & Individual Commands
+
+Each module has its own dependencies and environment setup:
 
 1. **Frontend**: Go to the `frontend` directory and read [frontend/README.md](./frontend/README.md)
 2. **Backend**: Go to the `backend` directory and read [backend/README.md](./backend/README.md)
