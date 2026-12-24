@@ -275,7 +275,7 @@ export function JobFinder() {
                       : isAiWorkerStarting ? "Starting AI worker..."
                         : isAiWorkerStopping ? "Stopping AI worker..."
                           : isAiWorkerRunning
-                            ? `Worker is running${aiWorkerStatus.pid ? ` (PID ${aiWorkerStatus.pid})` : ""}`
+                            ? "Worker is currently running"
                             : isAiWorkerStatusError ? "Worker status unavailable"
                               : aiWorkerError ? "Worker stopped with an error"
                                 : showAiWorkerStoppedUI ? "Worker was recently stopped"
