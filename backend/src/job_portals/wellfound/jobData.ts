@@ -563,7 +563,10 @@ export async function getJobData(resilientBrowser: ResilientBrowser, jobIds: str
               console.log(`[Wellfound] Applied successfully for job ID: ${cleanJobId}`);
               const id = await saveEligibleAndAppliedJob(jobData);
               if (id) {
-                await addToProcessStream({ id });
+                await addToProcessStream(
+                  { id },
+                  { portal_link: jobData.portal_link, apply_link: jobData.link }
+                );
               }
               incrementJobsAutoApplied();
               incrementJobsScraped();
@@ -581,7 +584,10 @@ export async function getJobData(resilientBrowser: ResilientBrowser, jobIds: str
               console.log(`[Wellfound] Failed to auto-apply for job ID: ${cleanJobId}. Saving to DB and stream.`);
               const id = await saveJob(jobData);
               if (id) {
-                await addToProcessStream({ id });
+                await addToProcessStream(
+                  { id },
+                  { portal_link: jobData.portal_link, apply_link: jobData.link }
+                );
                 incrementJobsScraped();
               }
             }

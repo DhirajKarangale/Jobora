@@ -9,10 +9,10 @@ import naukri from "../job_portals/naukri/index.ts";
 import cutshort from "../job_portals/cutshort/index.ts";
 import { getProcessState, resetProcessState, setProcessStarted } from "../utils/automationState.ts";
 import { getAiWorkerState, startAiWorker, stopAiWorker } from "../utils/aiWorkerManager.ts";
-import { MAX_CONCURRENT_PORTALS } from "../utils/constants.ts";
+import { MAX_CONCURRENT_PORTALS, hasValidJobLinks } from "../utils/constants.ts";
 import { redis, connectRedis } from "../cloud/redis/config.ts";
 import { addToProcessStream } from "../cloud/redis/index.ts";
-import { getJobsByIds, setJobsIneligibleStatus, setJobAppliedFromPending, resetPendingJobStatus } from "../cloud/db/index.ts";
+import { getJobLinksById, getJobsByIds, setJobsIneligibleStatus, setJobAppliedFromPending, resetPendingJobStatus } from "../cloud/db/index.ts";
 import { invalidateRedisQueueCache, resetInFlightJobTracking } from "../utils/jobDuplicateChecker.ts";
 
 const GLOBAL_STREAM_KEY = process.env.REDIS_CONSUMER_PROCESS;
@@ -402,8 +402,19 @@ export async function undoPendingJob(req: Request, res: Response): Promise<void>
       return;
     }
 
+    const jobLinks = await getJobLinksById(String(dbId));
+    if (!jobLinks) {
+      res.status(404).json({ error: "Job not found" });
+      return;
+    }
+
+    if (!hasValidJobLinks(jobLinks.portal_link, jobLinks.apply_link)) {
+      res.status(400).json({ error: "Cannot queue job: both portal_link and apply_link are missing or invalid" });
+      return;
+    }
+
     await resetPendingJobStatus(dbId);
-    const newMessageId = await addToProcessStream({ id: dbId });
+    const newMessageId = await addToProcessStream({ id: dbId }, jobLinks);
 
     res.json({ success: true, messageId: newMessageId, dbId });
   } catch (error) {

@@ -1488,7 +1488,12 @@ async function extractData(browser: ResilientBrowser, jobId: string, claim?: Act
 
     if (autoApplySuccess) dbId = await saveEligibleAndAppliedJob(data);
     else dbId = await saveJob(data);
-    return { id: dbId, autoApplied: autoApplySuccess };
+    return {
+      id: dbId,
+      autoApplied: autoApplySuccess,
+      portal_link: data.portal_link,
+      apply_link: data.link,
+    };
 
   } finally {
     for (const keptPage of keptPagesToCleanup) {
@@ -1528,7 +1533,10 @@ export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
               const result = await extractData(browser, cleanJobId, claim);
               if (result && result.id) {
                 if (result.autoApplied) incrementJobsAutoApplied();
-                await addToProcessStream({ id: result.id });
+                await addToProcessStream(
+                  { id: result.id },
+                  { portal_link: result.portal_link, apply_link: result.apply_link }
+                );
                 incrementJobsScraped();
               }
             }

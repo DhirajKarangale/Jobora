@@ -49,6 +49,65 @@ export function isValidJobStatus(value: unknown): value is JobStatus {
   return typeof value === "string" && (JOB_STATUSES as readonly string[]).includes(value);
 }
 
+export function isValidJobLink(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  let current = value.trim();
+  if (!current) return false;
+
+  for (let hop = 0; hop < 3; hop++) {
+    let parsed: URL;
+    try {
+      parsed = new URL(current);
+    } catch {
+      return false;
+    }
+
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return false;
+    }
+
+    const host = parsed.hostname.trim().toLowerCase();
+    if (
+      !host ||
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "0.0.0.0" ||
+      host === "[::1]" ||
+      host === "about:blank" ||
+      !host.includes(".") ||
+      host.startsWith(".") ||
+      host.endsWith(".") ||
+      host.includes("..")
+    ) {
+      return false;
+    }
+
+    const path = parsed.pathname.toLowerCase();
+    if (
+      (host === "linkedin.com" || host.endsWith(".linkedin.com")) &&
+      path.startsWith("/safety/go")
+    ) {
+      const target =
+        parsed.searchParams.get("url") ||
+        parsed.searchParams.get("target") ||
+        parsed.searchParams.get("redirect") ||
+        parsed.searchParams.get("redirect_url") ||
+        parsed.searchParams.get("dest");
+      if (!target || !target.trim()) return false;
+      current = target.trim();
+      continue;
+    }
+
+    return true;
+  }
+
+  return false;
+}
+
+export function hasValidJobLinks(portalLink: unknown, applyLink: unknown): boolean {
+  return isValidJobLink(portalLink) || isValidJobLink(applyLink);
+}
+
 export interface DataJob {
   id: string | null;
   sourceName: string;

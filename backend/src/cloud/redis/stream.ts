@@ -1,7 +1,34 @@
 import { redis } from "./config.ts";
+import { getJobLinksById } from "../db/index.ts";
+import { hasValidJobLinks } from "../../utils/constants.ts";
 import { invalidateRedisQueueCache } from "../../utils/jobDuplicateChecker.ts";
 
-export async function addToProcessStream(data: Record<string, any>): Promise<string> {
+export interface JobQueueLinks {
+  portal_link?: string | null;
+  apply_link?: string | null;
+}
+
+export async function addToProcessStream(
+  data: Record<string, any>,
+  links?: JobQueueLinks
+): Promise<string> {
+  let portalLink: unknown = links ? links.portal_link : data.portal_link;
+  let applyLink: unknown = links ? links.apply_link : data.apply_link;
+
+  if (!links && !("portal_link" in data) && !("apply_link" in data)) {
+    const jobId = typeof data.id === "string" ? data.id.trim() : "";
+    const dbLinks = jobId ? await getJobLinksById(jobId) : null;
+    portalLink = dbLinks?.portal_link ?? null;
+    applyLink = dbLinks?.apply_link ?? null;
+  }
+
+  if (!hasValidJobLinks(portalLink, applyLink)) {
+    console.warn(
+      `[Queue] Skipping job ${data.id ?? "unknown"}: both portal_link and apply_link are missing or invalid.`
+    );
+    return "";
+  }
+
   const streamKey = process.env.REDIS_CONSUMER_PROCESS;
   if (!streamKey) {
     throw new Error("Missing required environment variable: REDIS_CONSUMER_PROCESS");

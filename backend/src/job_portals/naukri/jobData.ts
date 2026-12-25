@@ -390,14 +390,20 @@ export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
             if (applied) {
               const id = await saveEligibleAndAppliedJob(jobData);
               if (id) {
-                await addToProcessStream({ id });
+                await addToProcessStream(
+                  { id },
+                  { portal_link: jobData.portal_link, apply_link: jobData.link }
+                );
               }
               incrementJobsAutoApplied();
               incrementJobsScraped();
             } else {
               const id = await saveJob(jobData);
               if (id) {
-                await addToProcessStream({ id });
+                await addToProcessStream(
+                  { id },
+                  { portal_link: jobData.portal_link, apply_link: jobData.link }
+                );
                 incrementJobsScraped();
               }
             }

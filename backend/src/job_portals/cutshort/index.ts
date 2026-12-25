@@ -293,7 +293,10 @@ export default async function cutshort(resilientBrowser: ResilientBrowser): Prom
           if (applyStatus === 'applied') {
             const id = await saveEligibleAndAppliedJob(dataToSave);
             if (id) {
-              await addToProcessStream({ id });
+              await addToProcessStream(
+                { id },
+                { portal_link: dataToSave.portal_link, apply_link: dataToSave.link }
+              );
             }
             incrementJobsAutoApplied();
             incrementJobsScraped();
@@ -306,7 +309,10 @@ export default async function cutshort(resilientBrowser: ResilientBrowser): Prom
             if (postDup.exists) return;
             const id = await saveJob(dataToSave);
             if (id) {
-              await addToProcessStream({ id });
+              await addToProcessStream(
+                { id },
+                { portal_link: dataToSave.portal_link, apply_link: dataToSave.link }
+              );
               incrementJobsScraped();
             }
           }

@@ -134,7 +134,10 @@ export async function saveInstahyreAppliedJob(jobData: DataJob): Promise<string>
   };
   const id = await saveEligibleAndAppliedJob(payload);
   if (id) {
-    await addToProcessStream({ id });
+    await addToProcessStream(
+      { id },
+      { portal_link: payload.portal_link, apply_link: payload.link }
+    );
   }
   return id;
 }
@@ -169,6 +172,9 @@ export async function saveInstahyreExternalJob(
   const id = await saveJob(payload);
   if (!id) return false;
 
-  await addToProcessStream({ id });
+  await addToProcessStream(
+    { id },
+    { portal_link: payload.portal_link, apply_link: payload.link }
+  );
   return true;
 }

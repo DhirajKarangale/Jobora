@@ -671,6 +671,28 @@ export async function getJobsByIds(jobIds: string[]): Promise<any[]> {
   return rows;
 }
 
+export async function getJobLinksById(
+  jobId: string
+): Promise<{ portal_link: string | null; apply_link: string | null } | null> {
+  if (!jobId || !isUuid(jobId)) return null;
+
+  const { rows } = await pool.query<{ portal_link: string | null; apply_link: string | null }>(
+    `
+    SELECT portal_link, apply_link
+    FROM jobs
+    WHERE id = $1::uuid
+    LIMIT 1
+    `,
+    [jobId]
+  );
+
+  if (rows.length === 0) return null;
+  return {
+    portal_link: rows[0].portal_link ?? null,
+    apply_link: rows[0].apply_link ?? null,
+  };
+}
+
 export async function setJobAppliedFromPending(jobId: string): Promise<boolean> {
   if (!isUuid(jobId)) return false;
 
