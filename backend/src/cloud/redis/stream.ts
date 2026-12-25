@@ -1,16 +1,24 @@
 import { redis } from "./config.ts";
 import { getJobLinksById } from "../db/index.ts";
-import { hasValidJobLinks } from "../../utils/constants.ts";
+import { hasValidJobLinks, isWebsiteApplyLink } from "../../utils/constants.ts";
 import { invalidateRedisQueueCache } from "../../utils/jobDuplicateChecker.ts";
+import { type ResilientBrowser } from "../../utils/resilientBrowser.ts";
+import { validateWebsiteApplyPage } from "../../utils/websiteLinkValidator.ts";
 
 export interface JobQueueLinks {
   portal_link?: string | null;
   apply_link?: string | null;
 }
 
+export interface AddToProcessStreamOptions {
+  browser?: ResilientBrowser;
+  skipWebsiteCheck?: boolean;
+}
+
 export async function addToProcessStream(
   data: Record<string, any>,
-  links?: JobQueueLinks
+  links?: JobQueueLinks,
+  options?: AddToProcessStreamOptions
 ): Promise<string> {
   let portalLink: unknown = links ? links.portal_link : data.portal_link;
   let applyLink: unknown = links ? links.apply_link : data.apply_link;
@@ -27,6 +35,16 @@ export async function addToProcessStream(
       `[Queue] Skipping job ${data.id ?? "unknown"}: both portal_link and apply_link are missing or invalid.`
     );
     return "";
+  }
+
+  if (!options?.skipWebsiteCheck && isWebsiteApplyLink(portalLink, applyLink)) {
+    const websiteCheck = await validateWebsiteApplyPage(applyLink as string, options?.browser);
+    if (!websiteCheck.valid) {
+      console.warn(
+        `[Queue] Skipping job ${data.id ?? "unknown"}: website apply URL failed validation (${applyLink}): ${websiteCheck.reason}`
+      );
+      return "";
+    }
   }
 
   const streamKey = process.env.REDIS_CONSUMER_PROCESS;

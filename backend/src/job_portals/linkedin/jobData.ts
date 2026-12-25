@@ -1535,7 +1535,8 @@ export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
                 if (result.autoApplied) incrementJobsAutoApplied();
                 await addToProcessStream(
                   { id: result.id },
-                  { portal_link: result.portal_link, apply_link: result.apply_link }
+                  { portal_link: result.portal_link, apply_link: result.apply_link },
+                  { browser }
                 );
                 incrementJobsScraped();
               }

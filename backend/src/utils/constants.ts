@@ -49,21 +49,32 @@ export function isValidJobStatus(value: unknown): value is JobStatus {
   return typeof value === "string" && (JOB_STATUSES as readonly string[]).includes(value);
 }
 
-export function isValidJobLink(value: unknown): boolean {
-  if (typeof value !== "string") return false;
+const JOB_PORTAL_HOSTS = [
+  "linkedin.com",
+  "lnkd.in",
+  "naukri.com",
+  "naukri.in",
+  "wellfound.com",
+  "angel.co",
+  "cutshort.io",
+  "instahyre.com",
+] as const;
+
+export function unwrapJobLink(value: unknown): string | null {
+  if (typeof value !== "string") return null;
   let current = value.trim();
-  if (!current) return false;
+  if (!current) return null;
 
   for (let hop = 0; hop < 3; hop++) {
     let parsed: URL;
     try {
       parsed = new URL(current);
     } catch {
-      return false;
+      return null;
     }
 
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return false;
+      return null;
     }
 
     const host = parsed.hostname.trim().toLowerCase();
@@ -79,7 +90,7 @@ export function isValidJobLink(value: unknown): boolean {
       host.endsWith(".") ||
       host.includes("..")
     ) {
-      return false;
+      return null;
     }
 
     const path = parsed.pathname.toLowerCase();
@@ -93,19 +104,73 @@ export function isValidJobLink(value: unknown): boolean {
         parsed.searchParams.get("redirect") ||
         parsed.searchParams.get("redirect_url") ||
         parsed.searchParams.get("dest");
-      if (!target || !target.trim()) return false;
+      if (!target || !target.trim()) return null;
       current = target.trim();
       continue;
     }
 
-    return true;
+    if (path.includes("/gateway") || path.includes("/redirect")) {
+      const target =
+        parsed.searchParams.get("url") ||
+        parsed.searchParams.get("target") ||
+        parsed.searchParams.get("redirect") ||
+        parsed.searchParams.get("redirect_url") ||
+        parsed.searchParams.get("dest");
+      if (target && /^https?:\/\//i.test(target.trim())) {
+        current = target.trim();
+        continue;
+      }
+    }
+
+    return parsed.toString();
   }
 
-  return false;
+  return null;
+}
+
+export function isValidJobLink(value: unknown): boolean {
+  return unwrapJobLink(value) !== null;
 }
 
 export function hasValidJobLinks(portalLink: unknown, applyLink: unknown): boolean {
   return isValidJobLink(portalLink) || isValidJobLink(applyLink);
+}
+
+function isJobPortalHostname(hostname: string): boolean {
+  const clean = hostname.trim().toLowerCase().replace(/^www\./, "");
+  return JOB_PORTAL_HOSTS.some((domain) => clean === domain || clean.endsWith(`.${domain}`));
+}
+
+export function isWebsiteApplyLink(portalLink: unknown, applyLink: unknown): boolean {
+  const unwrappedApply = unwrapJobLink(applyLink);
+  if (!unwrappedApply) return false;
+
+  let applyParsed: URL;
+  try {
+    applyParsed = new URL(unwrappedApply);
+  } catch {
+    return false;
+  }
+
+  if (isJobPortalHostname(applyParsed.hostname)) {
+    return false;
+  }
+
+  const unwrappedPortal = unwrapJobLink(portalLink);
+  if (unwrappedPortal) {
+    try {
+      const portalParsed = new URL(unwrappedPortal);
+      const norm = (u: URL) =>
+        `${u.hostname.toLowerCase().replace(/^www\./, "")}${u.pathname.replace(/\/+$/, "").toLowerCase()}${u.search}`;
+      if (norm(applyParsed) === norm(portalParsed)) {
+        return false;
+      }
+    } catch {
+      // ignore invalid portal URL during comparison
+    }
+  }
+
+  return true;
 }
 
 export interface DataJob {

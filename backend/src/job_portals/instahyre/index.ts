@@ -741,7 +741,13 @@ async function handleInstahyreExternalApply(
           return;
         }
       }
-      const saved = await saveInstahyreExternalJob(jobData, flowResult.externalLink);
+      const saved = await saveInstahyreExternalJob(
+        jobData,
+        flowResult.externalLink,
+        undefined,
+        undefined,
+        resilientBrowser
+      );
       if (saved) incrementJobsScraped();
       return;
     }
@@ -774,14 +780,15 @@ async function handleInstahyreExternalApply(
 
       if (autoApplySuccess) {
         jobData.link = flowResult.targetUrl || jobData.portal_link || jobData.link;
-        await saveInstahyreAppliedJob(jobData);
+        await saveInstahyreAppliedJob(jobData, resilientBrowser);
         recordAutoApplied(sessionState);
       } else {
         const saved = await saveInstahyreExternalJob(
           jobData,
           flowResult.targetUrl,
           [flowResult.targetJobId],
-          [flowResult.targetUrl]
+          [flowResult.targetUrl],
+          resilientBrowser
         );
         if (saved) incrementJobsScraped();
       }
@@ -796,7 +803,13 @@ async function handleInstahyreExternalApply(
     }
 
     if (clickRes.popupRes.finalUrl && !isLinkedInUrl(clickRes.popupRes.finalUrl)) {
-      const saved = await saveInstahyreExternalJob(jobData, clickRes.popupRes.finalUrl);
+      const saved = await saveInstahyreExternalJob(
+        jobData,
+        clickRes.popupRes.finalUrl,
+        undefined,
+        undefined,
+        resilientBrowser
+      );
       if (saved) incrementJobsScraped();
       return;
     }
@@ -815,13 +828,25 @@ async function handleInstahyreExternalApply(
         return;
       }
 
-      const saved = await saveInstahyreExternalJob(jobData, fallbackUrl);
+      const saved = await saveInstahyreExternalJob(
+        jobData,
+        fallbackUrl,
+        undefined,
+        undefined,
+        resilientBrowser
+      );
       if (saved) incrementJobsScraped();
       return;
     }
 
     if (clickRes.popupRes.openedNewTab) {
-      const saved = await saveInstahyreExternalJob(jobData, jobData.portal_link || jobData.link);
+      const saved = await saveInstahyreExternalJob(
+        jobData,
+        jobData.portal_link || jobData.link,
+        undefined,
+        undefined,
+        resilientBrowser
+      );
       if (saved) incrementJobsScraped();
     }
   } finally {
@@ -1038,7 +1063,7 @@ async function applyJobs(
         const modalInfo = await extractModalJobData(page);
         if (modalInfo.companyName && modalInfo.jobData && !modalInfo.isAlreadyProcessed && !modalInfo.isBlacklisted) {
           console.log(`[Instahyre] Recording ${modalInfo.companyName} as auto-applied.`);
-          await saveInstahyreAppliedJob(modalInfo.jobData);
+          await saveInstahyreAppliedJob(modalInfo.jobData, resilientBrowser);
           incrementJobsAutoApplied();
           incrementJobsScraped();
         } else {
@@ -1084,7 +1109,7 @@ async function applyJobs(
         }
         lastStuckCompany = modalInfo.companyName;
         if (modalInfo.companyName && modalInfo.jobData && !modalInfo.isAlreadyProcessed && !modalInfo.isBlacklisted) {
-          await saveInstahyreAppliedJob(modalInfo.jobData);
+          await saveInstahyreAppliedJob(modalInfo.jobData, resilientBrowser);
         }
         await handleAlreadyNotInterested(resilientBrowser, page, modalInfo.companyName);
         continue;
@@ -1219,7 +1244,7 @@ async function applyJobs(
           // Check if banner or already applied message appeared after clicking Easy Apply
           if (await isModalShowingApplied(page)) {
             console.log(`[Instahyre] Application confirmed for ${companyName}.`);
-            await saveInstahyreAppliedJob(jobData);
+            await saveInstahyreAppliedJob(jobData, resilientBrowser);
             recordAutoApplied(sessionState);
             await dismissModalAndMoveAhead(page);
             return hasReachedApplyLimit(sessionState) ? "break" : "continue";
@@ -1231,7 +1256,7 @@ async function applyJobs(
               return "break";
             }
             lastStuckCompany = companyName;
-            await saveInstahyreAppliedJob(jobData);
+            await saveInstahyreAppliedJob(jobData, resilientBrowser);
             await handleAlreadyNotInterested(resilientBrowser, page, companyName);
             return "continue";
           }
@@ -1253,18 +1278,24 @@ async function applyJobs(
             (postClickStatus !== null && !postClickStatus.hasApplyButton);
 
           if (isSuccess) {
-            await saveInstahyreAppliedJob(jobData);
+            await saveInstahyreAppliedJob(jobData, resilientBrowser);
             recordAutoApplied(sessionState);
             return hasReachedApplyLimit(sessionState) ? "break" : "continue";
           } else {
             if (await isModalShowingApplied(page)) {
-              await saveInstahyreAppliedJob(jobData);
+              await saveInstahyreAppliedJob(jobData, resilientBrowser);
               recordAutoApplied(sessionState);
               await dismissModalAndMoveAhead(page);
               return hasReachedApplyLimit(sessionState) ? "break" : "continue";
             }
             if (clickRes.clicked) {
-              const saved = await saveInstahyreExternalJob(jobData, jobData.portal_link || jobData.link);
+              const saved = await saveInstahyreExternalJob(
+                jobData,
+                jobData.portal_link || jobData.link,
+                undefined,
+                undefined,
+                resilientBrowser
+              );
               if (saved) incrementJobsScraped();
             }
             // Dismiss modal to avoid getting stuck

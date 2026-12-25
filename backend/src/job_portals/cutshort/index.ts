@@ -295,7 +295,8 @@ export default async function cutshort(resilientBrowser: ResilientBrowser): Prom
             if (id) {
               await addToProcessStream(
                 { id },
-                { portal_link: dataToSave.portal_link, apply_link: dataToSave.link }
+                { portal_link: dataToSave.portal_link, apply_link: dataToSave.link },
+                { browser: resilientBrowser }
               );
             }
             incrementJobsAutoApplied();
@@ -311,7 +312,8 @@ export default async function cutshort(resilientBrowser: ResilientBrowser): Prom
             if (id) {
               await addToProcessStream(
                 { id },
-                { portal_link: dataToSave.portal_link, apply_link: dataToSave.link }
+                { portal_link: dataToSave.portal_link, apply_link: dataToSave.link },
+                { browser: resilientBrowser }
               );
               incrementJobsScraped();
             }

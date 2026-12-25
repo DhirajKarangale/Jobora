@@ -9,7 +9,8 @@ import naukri from "../job_portals/naukri/index.ts";
 import cutshort from "../job_portals/cutshort/index.ts";
 import { getProcessState, resetProcessState, setProcessStarted } from "../utils/automationState.ts";
 import { getAiWorkerState, startAiWorker, stopAiWorker } from "../utils/aiWorkerManager.ts";
-import { MAX_CONCURRENT_PORTALS, hasValidJobLinks } from "../utils/constants.ts";
+import { MAX_CONCURRENT_PORTALS, hasValidJobLinks, isWebsiteApplyLink } from "../utils/constants.ts";
+import { validateWebsiteApplyPage } from "../utils/websiteLinkValidator.ts";
 import { redis, connectRedis } from "../cloud/redis/config.ts";
 import { addToProcessStream } from "../cloud/redis/index.ts";
 import { getJobLinksById, getJobsByIds, setJobsIneligibleStatus, setJobAppliedFromPending, resetPendingJobStatus } from "../cloud/db/index.ts";
@@ -413,8 +414,22 @@ export async function undoPendingJob(req: Request, res: Response): Promise<void>
       return;
     }
 
+    if (isWebsiteApplyLink(jobLinks.portal_link, jobLinks.apply_link)) {
+      const validatorBrowser =
+        globalBrowser && globalBrowser.connected
+          ? new ResilientBrowser(globalBrowser, "QueueValidator")
+          : undefined;
+      const websiteCheck = await validateWebsiteApplyPage(jobLinks.apply_link as string, validatorBrowser);
+      if (!websiteCheck.valid) {
+        res.status(400).json({
+          error: `Cannot queue job: website apply URL is invalid or empty (${websiteCheck.reason})`,
+        });
+        return;
+      }
+    }
+
     await resetPendingJobStatus(dbId);
-    const newMessageId = await addToProcessStream({ id: dbId }, jobLinks);
+    const newMessageId = await addToProcessStream({ id: dbId }, jobLinks, { skipWebsiteCheck: true });
 
     res.json({ success: true, messageId: newMessageId, dbId });
   } catch (error) {

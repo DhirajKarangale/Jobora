@@ -1,5 +1,6 @@
 import { type Page } from "puppeteer-core";
 import { type DataJob, isBlacklistedCompany } from "../../utils/constants.ts";
+import { type ResilientBrowser } from "../../utils/resilientBrowser.ts";
 import { saveJob, saveEligibleAndAppliedJob } from "../../cloud/db/index.ts";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
 import { checkJobDuplicate } from "../../utils/jobDuplicateChecker.ts";
@@ -127,7 +128,10 @@ export async function extractModalJobData(page: Page): Promise<InstahyreModalJob
   }
 }
 
-export async function saveInstahyreAppliedJob(jobData: DataJob): Promise<string> {
+export async function saveInstahyreAppliedJob(
+  jobData: DataJob,
+  browser?: ResilientBrowser
+): Promise<string> {
   const payload: DataJob = {
     ...jobData,
     link: jobData.link || jobData.portal_link || "",
@@ -136,7 +140,8 @@ export async function saveInstahyreAppliedJob(jobData: DataJob): Promise<string>
   if (id) {
     await addToProcessStream(
       { id },
-      { portal_link: payload.portal_link, apply_link: payload.link }
+      { portal_link: payload.portal_link, apply_link: payload.link },
+      { browser }
     );
   }
   return id;
@@ -146,7 +151,8 @@ export async function saveInstahyreExternalJob(
   jobData: DataJob,
   resolvedLink: string | null | undefined,
   extraIds?: (string | null | undefined)[],
-  extraLinks?: (string | null | undefined)[]
+  extraLinks?: (string | null | undefined)[],
+  browser?: ResilientBrowser
 ): Promise<boolean> {
   const cleanWebsiteLink = resolvedLink?.trim() || null;
   const postDup = await checkJobDuplicate({
@@ -174,7 +180,8 @@ export async function saveInstahyreExternalJob(
 
   await addToProcessStream(
     { id },
-    { portal_link: payload.portal_link, apply_link: payload.link }
+    { portal_link: payload.portal_link, apply_link: payload.link },
+    { browser }
   );
   return true;
 }
