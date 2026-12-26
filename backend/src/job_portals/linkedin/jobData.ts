@@ -465,7 +465,15 @@ export async function checkLinkedInApplyStatus(page: Page): Promise<LinkedInAppl
       textAll.includes('no longer accepting applications') ||
       textAll.includes('this job is closed') ||
       textAll.includes('job is closed') ||
+      textAll.includes('this job has been closed') ||
+      textAll.includes('this job has been removed') ||
+      textAll.includes('this job is no longer available') ||
+      textAll.includes('job is no longer available') ||
       textAll.includes('applications are no longer being accepted') ||
+      textAll.includes('applications are closed') ||
+      textAll.includes('applications closed') ||
+      textAll.includes('position has been filled') ||
+      textAll.includes('this posting has expired') ||
       textAll.includes('this job has expired') ||
       textAll.includes('job expired') ||
       document.querySelector('[data-test-job-expired-banner], .jobs-details__top-card--closed') !== null
@@ -591,7 +599,7 @@ export async function checkLinkedInApplyStatus(page: Page): Promise<LinkedInAppl
       if (hasGeneralApply) break;
     }
 
-    const hasApplyButton = (isEasyApply || isExternalApply || hasGeneralApply) && !isClosedBanner;
+    const hasApplyButton = (isEasyApply || isExternalApply) && !isClosedBanner;
     const isExpired = isClosedBanner || !hasApplyButton;
 
     return {
@@ -698,8 +706,17 @@ async function waitForLinkedInJobControls(page: Page): Promise<void> {
       textAll.includes('no longer accepting applications') ||
       textAll.includes('this job is closed') ||
       textAll.includes('job is closed') ||
+      textAll.includes('this job has been closed') ||
+      textAll.includes('this job has been removed') ||
+      textAll.includes('this job is no longer available') ||
+      textAll.includes('job is no longer available') ||
       textAll.includes('applications are no longer being accepted') ||
-      textAll.includes('this job has expired')
+      textAll.includes('applications are closed') ||
+      textAll.includes('applications closed') ||
+      textAll.includes('position has been filled') ||
+      textAll.includes('this posting has expired') ||
+      textAll.includes('this job has expired') ||
+      textAll.includes('job expired')
     ) {
       return true;
     }
@@ -1229,7 +1246,7 @@ export async function resolveLinkedInApplyFlow(
         return { outcome: "skip", reason: "already_applied" };
       }
 
-      if (nextStatus.isExpired || !nextStatus.hasApplyButton) {
+      if (nextStatus.isExpired || !nextStatus.hasApplyButton || (!nextStatus.isEasyApply && !nextStatus.isExternalApply)) {
         console.log(`[LinkedIn] Opened LinkedIn page (${activePage.url()}) has no Easy Apply or Apply on site button. Closing tab.`);
         await closeHopPage(browser, activePage, protectedPage, keptPagesToCleanup);
         return { outcome: "skip", reason: "no_apply_button" };
@@ -1374,9 +1391,9 @@ async function extractData(browser: ResilientBrowser, jobId: string, claim?: Act
       return null;
     }
 
-    // For any job without an apply button (no Easy Apply, no Apply on site), consider it expired, ignore, close tab and move on
-    if (status.isExpired || !status.hasApplyButton) {
-      console.log(`[LinkedIn] Job ${jobId} has no apply button / is expired or closed. Ignoring and moving on.`);
+    // For any job without an Easy Apply or Apply on site button, consider it expired, ignore, close tab and move on
+    if (status.isExpired || !status.hasApplyButton || (!status.isEasyApply && !status.isExternalApply)) {
+      console.log(`[LinkedIn] Job ${jobId} has no Easy Apply or Apply on site button / is expired or closed. Ignoring and moving on.`);
       return null;
     }
 
@@ -1423,6 +1440,26 @@ async function extractData(browser: ResilientBrowser, jobId: string, claim?: Act
       } catch (error) {
         console.error(`[LinkedIn] Auto apply encountered an error for job ${jobId}:`, error);
         autoApplySuccess = false;
+      }
+
+      if (!autoApplySuccess && !page.isClosed()) {
+        const currentUrl = (() => {
+          try { return page.url(); } catch { return ""; }
+        })();
+        const onApplyPage = currentUrl.includes("/apply/");
+        const modalOpen = await isEasyApplyModalOpen(page);
+        if (!onApplyPage && !modalOpen) {
+          const recheck = await checkLinkedInApplyStatus(page);
+          if (
+            recheck.isAlreadyApplied ||
+            recheck.isExpired ||
+            !recheck.hasApplyButton ||
+            (!recheck.isEasyApply && !recheck.isExternalApply)
+          ) {
+            console.log(`[LinkedIn] Ignoring job ${jobId}: no Easy Apply or Apply on site button available after apply attempt.`);
+            return null;
+          }
+        }
       }
     } else {
       const flowResult = await resolveLinkedInApplyFlow(browser, page, jobId, keptPagesToCleanup);
