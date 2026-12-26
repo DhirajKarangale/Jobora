@@ -23,7 +23,6 @@ from llm.models import (
 from llm.providers import (
     DEFAULT_PROVIDER_REGISTRY,
     BaseLLMProvider,
-    FreeLLMAPIProvider,
     GeminiProvider,
     GroqProvider,
     HuggingFaceProvider,
@@ -36,7 +35,6 @@ __all__ = [
     "DEFAULT_PROVIDER_PRIORITY",
     "DEFAULT_PROVIDER_REGISTRY",
     "ErrorCategory",
-    "FreeLLMAPIProvider",
     "GeminiProvider",
     "GroqProvider",
     "HuggingFaceProvider",
