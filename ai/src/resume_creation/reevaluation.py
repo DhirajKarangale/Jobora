@@ -16,7 +16,7 @@ from resume_creation.optimizer import (
     repair_resume_latex_with_llm,
     tighten_resume_latex_with_llm,
 )
-from utils.generic_llm import AllTokensExhaustedException
+from llm import AllTokensExhaustedException
 
 logger = logging.getLogger(__name__)
 

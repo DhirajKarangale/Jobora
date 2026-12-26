@@ -12,7 +12,7 @@ from resume_creation.matching import select_and_match_resume
 from resume_creation.models import MAX_OPTIMIZATION_ATTEMPTS, TARGET_MATCH_SCORE, ResumeCandidate, ResumeCreationResult, ResumeMatchEvaluation
 from resume_creation.old_resume_checker import find_matching_existing_resume
 from resume_creation.reevaluation import build_baseline_candidate, optimize_and_reevaluate
-from utils.generic_llm import AllTokensExhaustedException
+from llm import AllTokensExhaustedException
 
 logger = logging.getLogger(__name__)
 

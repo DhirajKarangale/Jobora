@@ -18,7 +18,7 @@ from resume_creation import (
     ensure_resume_path_column,
     run_resume_creation_pipeline,
 )
-from utils.generic_llm import AllTokensExhaustedException
+from llm import AllTokensExhaustedException
 
 logger = logging.getLogger(__name__)
 MAX_JOB_RETRIES = 3

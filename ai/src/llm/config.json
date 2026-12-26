@@ -1,0 +1,52 @@
+{
+  "provider_priority": [
+    "gemini",
+    "groq",
+    "huggingface"
+  ],
+  "timeout_seconds": 60.0,
+  "max_timeouts_per_provider": 2,
+  "providers": {
+    "gemini": {
+      "adapter": "gemini",
+      "enabled": true,
+      "api_key_env": "GEMINI_API_KEY",
+      "models": [
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash"
+      ]
+    },
+    "groq": {
+      "adapter": "groq",
+      "enabled": true,
+      "api_key_env": "GROQ_API_KEY",
+      "models": [
+        "openai/gpt-oss-120b",
+        "qwen/qwen3.8-27b",
+        "openai/gpt-oss-20b"
+      ],
+      "tpm_limit": 8000,
+      "prompt_token_overhead": 180,
+      "tpm_safety_margin": 1200,
+      "min_response_tokens": 1100,
+      "max_response_tokens": 2800,
+      "response_token_buffer": 150,
+      "reasoning_effort_models": {
+        "gpt-oss": "low"
+      }
+    },
+    "huggingface": {
+      "adapter": "huggingface",
+      "enabled": true,
+      "api_key_env": "HF_TOKENS",
+      "default_models": [
+        "qwen2_5",
+        "llama3_3_70b",
+        "deepseek_v3",
+        "llama3"
+      ],
+      "min_max_new_tokens": 2048,
+      "model_catalog_file": "hf_models.json"
+    }
+  }
+}

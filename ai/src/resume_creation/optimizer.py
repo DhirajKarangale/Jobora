@@ -26,7 +26,7 @@ from resume_creation.template import (
     render_template_latex,
     template_to_prompt_payload,
 )
-from utils.generic_llm import AllTokensExhaustedException, get_llm_response
+from llm import AllTokensExhaustedException, get_llm_response
 from utils.parser import extract_json
 from utils.profile_parser import parse_candidate_profile
 

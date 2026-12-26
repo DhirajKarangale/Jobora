@@ -25,7 +25,7 @@ from resume_creation.models import (
 )
 from resume_creation.prompts import get_resume_matching_prompt
 from utils.db import get_job
-from utils.generic_llm import AllTokensExhaustedException, get_llm_response
+from llm import AllTokensExhaustedException, get_llm_response
 from utils.latex_cleaner import _strip_latex
 from utils.parser import extract_json
 from utils.profile_parser import PROFILE_DIR, get_verified_resume_files, parse_candidate_profile

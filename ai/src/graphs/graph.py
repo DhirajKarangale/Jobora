@@ -40,7 +40,7 @@ from graphs.resume_selector import (
     _normalize_resume_choice,
     select_resume_deterministically,
 )
-from utils.generic_llm import AllTokensExhaustedException, invoke_llm
+from llm import AllTokensExhaustedException, invoke_llm
 from utils.profile_parser import (
     build_resume_profiles,
     get_verified_resume_files,

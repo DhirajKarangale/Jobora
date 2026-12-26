@@ -9,6 +9,7 @@ from typing import Callable, Iterable, List, Optional
 import pytinytex
 from pypdf import PdfReader
 
+from llm import AllTokensExhaustedException
 from resume_creation.models import PdfBuildResult
 from resume_creation.rules_validator import validate_latex_against_rules, validate_pdf_against_rules
 
@@ -391,9 +392,9 @@ def compile_latex_to_pdf(
         )
         try:
             repaired = llm_repair_fn(tex, violations)
+        except AllTokensExhaustedException:
+            raise
         except Exception as repair_err:
-            if type(repair_err).__name__ == "AllTokensExhaustedException":
-                raise
             logger.warning("LLM rule repair round %d failed: %s", repair_rounds_used, repair_err)
             return None
         adjustments.append(f"llm_rules_repair_round_{repair_rounds_used}")
@@ -442,9 +443,9 @@ def compile_latex_to_pdf(
                     )
                     try:
                         condensed_latex = llm_tighten_fn(llm_base_latex, last_pages)
+                    except AllTokensExhaustedException:
+                        raise
                     except Exception as llm_err:
-                        if type(llm_err).__name__ == "AllTokensExhaustedException":
-                            raise
                         logger.warning("LLM one-page wording condense round %d failed: %s", rnd, llm_err)
                         break
 

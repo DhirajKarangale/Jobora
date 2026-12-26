@@ -33,7 +33,7 @@ from resume_creation.matching import (
 )
 from resume_creation.models import ResumeMatchEvaluation
 from resume_creation.rules_validator import extract_pdf_text
-from utils.generic_llm import AllTokensExhaustedException
+from llm import AllTokensExhaustedException
 from utils.profile_parser import CANONICAL_RESUME_TRACKS, RESUME_TRACK_SPECS
 
 logger = logging.getLogger(__name__)
