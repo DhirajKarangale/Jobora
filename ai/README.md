@@ -10,7 +10,7 @@ The `ai/` directory contains Jobora's Python worker application that consumes sc
 
 - **Python (`multiprocessing`):** Spawns concurrent worker processes (`src/main.py` -> `src/worker.py`).
 - **LangGraph:** Orchestrates the 4-node stateful job analysis pipeline (`src/graphs/graph.py`).
-- **Multi-Provider LLM Cascade:** Automatically cycles through **Google Gemini** (`gemini-3.5-flash-lite`), **Groq** (`openai/gpt-oss-120b`), and **Hugging Face Inference Providers** (`src/llm/hf_models.json`) via the centralized manager in `src/llm/manager.py` (configurable via `src/llm/config.json` and `LLM_PROVIDER_PRIORITY`).
+- **Multi-Provider LLM Cascade:** Automatically cycles through **Free LLM API** (`auto` via `http://127.0.0.1:31415/v1/chat/completions`), **Google Gemini** (`gemini-3.5-flash-lite`), **Groq** (`openai/gpt-oss-120b`), and **Hugging Face Inference Providers** (`src/llm/hf_models.json`) via the centralized manager in `src/llm/manager.py` (configurable via `src/llm/config.json` and `LLM_PROVIDER_PRIORITY`).
 - **Redis Streams:** Reliable message queuing with Consumer Groups, `XAUTOCLAIM` abandoned-job recovery, bounded retries (`MAX_JOB_RETRIES = 3`), and a Dead-Letter Queue (`<stream>:dlq`).
 - **PostgreSQL (`psycopg2`):** Fetches raw job postings and stores structured JSON metadata, eligibility outcomes, and resume match/path metadata (`src/utils/db.py`).
 - **PyTinyTeX (`lualatex`) & `pypdf`:** Compiles tailored LaTeX resumes into 1-page PDFs and verifies extracted PDF text against `profile/Resume_Creation_Rules.md`.
@@ -65,6 +65,7 @@ ai/
     │   ├── manager.py                     # Central LLMManager router & convenience functions
     │   └── providers/
     │       ├── base.py                    # Abstract provider interface & response normalization
+    │       ├── free_llm_api.py            # Free LLM API provider (OpenAI-compatible HTTP endpoint)
     │       ├── gemini.py                  # Google Gemini provider
     │       ├── groq.py                    # Groq provider (TPM pre-flight & limit handling)
     │       └── huggingface.py             # Hugging Face provider (LangChain + InferenceClient fallback)
@@ -108,7 +109,7 @@ ai/
 ## Architecture Highlights
 
 - **Resilient Multi-Provider LLM Cascade ([`llm/manager.py`](./src/llm/manager.py)):**
-  Tries providers in configurable priority order (default: **Gemini -> Groq -> Hugging Face**, configurable via [`src/llm/config.json`](./src/llm/config.json) or `LLM_PROVIDER_PRIORITY`). Supports comma/newline-separated key lists per provider with round-robin cursors, secret redaction in logs/errors, immediate fallback on Groq HTTP 413/TPM limit errors, timeout failover caps, permanent skipping of `401`/`402`/expired/credit-depleted keys, and graceful worker shutdown + Redis requeueing when `AllTokensExhaustedException` is raised.
+  Tries providers in configurable priority order (default: **Free LLM API -> Gemini -> Groq -> Hugging Face**, configurable via [`src/llm/config.json`](./src/llm/config.json) or `LLM_PROVIDER_PRIORITY`). Supports comma/newline-separated key lists per provider with round-robin cursors, secret redaction in logs/errors, immediate fallback on Groq HTTP 413/TPM limit errors, timeout failover caps, permanent skipping of `401`/`402`/expired/credit-depleted keys, and graceful worker shutdown + Redis requeueing when `AllTokensExhaustedException` is raised.
 - **Content-Verified Resume Discovery ([`profile_parser.py`](./src/utils/profile_parser.py)):**
   Inspects the actual LaTeX headline and `\section{SKILLS}` of `.txt` templates in `profile/` to map `AI`, `MERN`, and `Java` tracks via optimal 1-to-1 assignment, protecting against swapped or renamed files.
 - **Fault-Tolerant Queuing ([`redis.py`](./src/utils/redis.py), [`workflow.py`](./src/workflow.py)):**
@@ -151,11 +152,12 @@ REDIS_CHECK_RATE=2000                 # XREADGROUP block/poll interval in ms (> 
 # Worker Configuration (Required)
 WORKERS=4                             # Number of concurrent worker processes (>= 1)
 
-# LLM Providers (Configure at least one; default priority order: Gemini -> Groq -> Hugging Face)
+# LLM Providers (Configure at least one; default priority order: Free LLM API -> Gemini -> Groq -> Hugging Face)
+FREE_LLM_API_KEY=your_free_llm_api_key
 GEMINI_API_KEY=your_gemini_key_1,your_gemini_key_2
 GROQ_API_KEY=your_groq_key_1,your_groq_key_2
 HF_TOKENS=your_hf_token_1,your_hf_token_2
-# LLM_PROVIDER_PRIORITY=gemini,groq,huggingface  # Optional override of src/llm/config.json priority array
+# LLM_PROVIDER_PRIORITY=free_llm_api,gemini,groq,huggingface  # Optional override of src/llm/config.json priority array
 # LLM_TIMEOUT_SECONDS=60              # Optional per-request LLM timeout in seconds
 # LLM_CONFIG_PATH=./src/llm/config.json  # Optional custom provider config JSON path
 

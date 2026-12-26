@@ -15,7 +15,7 @@ _ENV_PATH = os.path.abspath(os.path.join(_LLM_DIR, "..", "..", ".env"))
 load_dotenv(_ENV_PATH, override=False)
 
 DEFAULT_CONFIG_PATH = os.path.join(_LLM_DIR, "config.json")
-DEFAULT_PROVIDER_PRIORITY: tuple[str, ...] = ("gemini", "groq", "huggingface")
+DEFAULT_PROVIDER_PRIORITY: tuple[str, ...] = ("free_llm_api", "gemini", "groq", "huggingface")
 DEFAULT_TIMEOUT_SECONDS = 60.0
 DEFAULT_MAX_TIMEOUTS_PER_PROVIDER = 2
 

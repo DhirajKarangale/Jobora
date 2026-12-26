@@ -1,5 +1,6 @@
 {
   "provider_priority": [
+    "free_llm_api",
     "gemini",
     "groq",
     "huggingface"
@@ -7,6 +8,15 @@
   "timeout_seconds": 60.0,
   "max_timeouts_per_provider": 2,
   "providers": {
+    "free_llm_api": {
+      "adapter": "free_llm_api",
+      "enabled": true,
+      "api_key_env": "FREE_LLM_API_KEY",
+      "endpoint_url": "http://127.0.0.1:31415/v1/chat/completions",
+      "models": [
+        "auto"
+      ]
+    },
     "gemini": {
       "adapter": "gemini",
       "enabled": true,
