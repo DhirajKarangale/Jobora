@@ -9,6 +9,26 @@ _ENV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", 
 JOB_STATUSES = ("review_pending", "open_to_apply", "applied", "expired", "not_eligible")
 
 
+def safe_rollback(conn) -> None:
+    """Roll back only when the connection is still open, avoiding masking the original error."""
+    if conn is None or getattr(conn, "closed", 0):
+        return
+    try:
+        conn.rollback()
+    except (psycopg2.InterfaceError, psycopg2.OperationalError):
+        pass
+
+
+def safe_close(conn) -> None:
+    """Close a connection safely if it is non-None and not already closed."""
+    if conn is None or getattr(conn, "closed", 0):
+        return
+    try:
+        conn.close()
+    except (psycopg2.InterfaceError, psycopg2.OperationalError):
+        pass
+
+
 def ensure_job_status_column(conn):
     """Idempotently ensure the `job_status` enum and `jobs.status` column exist."""
     try:
@@ -35,7 +55,7 @@ def ensure_job_status_column(conn):
             )
         conn.commit()
     except Exception:
-        conn.rollback()
+        safe_rollback(conn)
         raise
 
 
@@ -68,6 +88,10 @@ def init_db():
         "password": db_password,
         "port": db_port,
         "connect_timeout": 15,
+        "keepalives": 1,
+        "keepalives_idle": 30,
+        "keepalives_interval": 10,
+        "keepalives_count": 5,
     }
     if db_sslmode:
         connect_kwargs["sslmode"] = db_sslmode
@@ -104,5 +128,5 @@ def update_job(conn, job_id, update_fields):
         conn.commit()
         return dict(updated_job) if updated_job else None
     except Exception:
-        conn.rollback()
+        safe_rollback(conn)
         raise

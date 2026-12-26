@@ -4,7 +4,7 @@ import re
 import tempfile
 from typing import Any, Dict, Optional
 
-from utils.db import update_job
+from utils.db import safe_rollback, update_job
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +92,7 @@ def ensure_resume_path_column(conn) -> None:
             cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS shortlisting_chances TEXT;")
         conn.commit()
     except Exception:
-        conn.rollback()
+        safe_rollback(conn)
         raise
 
 

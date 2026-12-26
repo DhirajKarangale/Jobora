@@ -1,7 +1,8 @@
 import json
 import logging
 import os
-from utils.db import init_db, get_job, update_job, ensure_job_status_column
+import psycopg2
+from utils.db import init_db, get_job, update_job, ensure_job_status_column, safe_close
 from graphs.graph import (
     ROLE_CATEGORY_PRIORITY,
     VALID_RESUMES,
@@ -39,6 +40,8 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
             ensure_job_status_column(conn)
             _resume_column_verified = True
         job = get_job(conn, job_id)
+        safe_close(conn)
+        conn = None
 
         if not job:
             if redis_handler and msg_id:
@@ -186,7 +189,7 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
                         profile_name=fit_resume,
                         structured_data=structured_data,
                         cleaned_text=str(result.get("cleaned_description") or ""),
-                        conn=conn,
+                        conn=None,
                         persist_path=False,
                         require_direct_link=require_direct_link,
                         reuse_existing=reuse_existing,
@@ -244,7 +247,7 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
                     profile_name=chosen_fb,
                     structured_data=structured_data,
                     cleaned_text=str(result.get("cleaned_description") or ""),
-                    conn=conn,
+                    conn=None,
                     persist_path=False,
                     require_direct_link=False,
                     reuse_existing=False,
@@ -279,7 +282,24 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
             "shortlisting_chances": shortlisting_chances,
         }
 
-        updated_job = update_job(conn, job_id, update_fields)
+        # Reopen a fresh connection after long-running LLM/PDF work to avoid idle SSL drops.
+        for db_attempt in range(2):
+            try:
+                conn = init_db()
+                updated_job = update_job(conn, job_id, update_fields)
+                break
+            except (psycopg2.OperationalError, psycopg2.InterfaceError) as db_err:
+                safe_close(conn)
+                conn = None
+                if db_attempt == 1:
+                    raise
+                logger.warning(
+                    "DB connection lost while updating job %s (%s); reconnecting and retrying once.",
+                    job_id,
+                    db_err,
+                )
+        safe_close(conn)
+        conn = None
         if updated_job is None:
             logger.warning("Job %s disappeared before DB update completed.", job_id)
 
@@ -337,5 +357,4 @@ def manage_job_workflow(job_id: str, redis_handler=None, msg_id: str = None):
                 logger.exception("Failed handling Redis retry/DLQ transition for job %s (msg_id=%s).", job_id, msg_id)
         raise e
     finally:
-        if conn:
-            conn.close()
+        safe_close(conn)
