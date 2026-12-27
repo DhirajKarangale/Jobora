@@ -70,13 +70,42 @@ export async function getJobIds(browser: ResilientBrowser): Promise<string[]> {
         const prevFirstHref = await page.$eval(JOB_LINK_SELECTOR, el => (el as HTMLAnchorElement).href).catch(() => '');
         const nextBtn = await page.evaluateHandle(() => {
           const spans = Array.from(document.querySelectorAll('a.styles_btn-secondary__2AsIP span, a[class*="btn-secondary"] span'));
-          return spans.find(span => span.textContent?.trim() === 'Next')?.parentElement || null;
-        });
-        const nextEl = nextBtn.asElement();
+          const nextSpan = spans.find(span => span.textContent?.trim().toLowerCase() === 'next');
+          const nextEl = nextSpan?.closest('a, button') || nextSpan?.parentElement || null;
+          if (!nextEl) return null;
 
-        if (nextEl) {
+          const isInactive = (el: Element) => {
+            const style = window.getComputedStyle(el);
+            const className = typeof el.className === 'string' ? el.className.toLowerCase() : '';
+            return Boolean(
+              (el as HTMLButtonElement).disabled ||
+              el.hasAttribute('disabled') ||
+              el.getAttribute('aria-disabled') === 'true' ||
+              className.includes('disabled') ||
+              style.pointerEvents === 'none' ||
+              style.display === 'none' ||
+              style.visibility === 'hidden'
+            );
+          };
+
+          const rect = nextEl.getBoundingClientRect();
+          if (isInactive(nextEl) || (nextSpan && isInactive(nextSpan)) || rect.width === 0 || rect.height === 0) {
+            return null;
+          }
+
+          return nextEl;
+        });
+
+        try {
+          const nextEl = nextBtn.asElement();
+
+          if (!nextEl) {
+            console.log("[Naukri] Next button not found or inactive. Reached last page.");
+            break;
+          }
+
           await (nextEl as any).click();
-          await page.waitForFunction(
+          const pageChanged = await page.waitForFunction(
             (sel, prevHref) => {
               const first = document.querySelector(sel) as HTMLAnchorElement | null;
               return !!first && first.href !== prevHref;
@@ -84,12 +113,19 @@ export async function getJobIds(browser: ResilientBrowser): Promise<string[]> {
             { timeout: 10000 },
             JOB_LINK_SELECTOR,
             prevFirstHref
-          ).catch(() => {});
+          ).then(() => true).catch(() => false);
+
+          if (!pageChanged) {
+            console.log("[Naukri] Page did not change after clicking Next. Reached last page.");
+            break;
+          }
+
           await delay(WAIT_TIME);
-        } else {
-          break;
+        } finally {
+          await nextBtn.dispose().catch(() => {});
         }
       } catch (err) {
+        console.log("[Naukri] Unable to navigate to next page. Reached last page.");
         break;
       }
     }
