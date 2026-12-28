@@ -79,3 +79,87 @@ export interface DownloadResumeResponse {
   savedPath?: string;
   error?: string;
 }
+
+export type ResumeWorkflowStatus =
+  | "queued"
+  | "running"
+  | "awaiting_approval"
+  | "completed"
+  | "cancelled"
+  | "failed";
+
+export interface ResumeWorkflowProgressEvent {
+  timestamp: string;
+  stage: string;
+  agent: string;
+  message: string;
+  kind?: string;
+  data?: Record<string, unknown>;
+}
+
+export interface ResumeWorkflowAttemptEntry {
+  attempt: number;
+  label: string;
+  matching_score: number | null;
+  selection_probability: number | null;
+  shortlisting_chances: string;
+  matched_role?: string;
+  page_count: number;
+  is_valid_one_page_pdf: boolean;
+  meets_target: boolean;
+  weak_dimensions?: string[];
+  missing_mandatory?: string[];
+  is_best: boolean;
+  error?: string | null;
+}
+
+export interface ResumeCreationWorkflow {
+  id: string;
+  title: string;
+  company: string | null;
+  role: string | null;
+  jdText: string;
+  status: ResumeWorkflowStatus;
+  currentStage: string;
+  currentAgent: string;
+  currentActivity: string;
+  progressPercent: number;
+  progressEvents: ResumeWorkflowProgressEvent[];
+  isEligible: boolean | null;
+  eligibilityReasoning: string | null;
+  matchTier: string | null;
+  roleCategory: string | null;
+  selectedProfile: string | null;
+  secondaryProfile: string | null;
+  selectionReasoning: string | null;
+  suitableResumeFound: boolean | null;
+  requiresApproval: boolean;
+  approvalReason: string | null;
+  userApproved: boolean | null;
+  resumePath: string | null;
+  matchedRole: string | null;
+  baselineMatchScore: number | null;
+  baselineSelectionProbability: number | null;
+  finalMatchScore: number | null;
+  finalSelectionProbability: number | null;
+  shortlistingChances: string | null;
+  optimizationAttempts: number;
+  bestAttempt: number;
+  pageCount: number;
+  attemptHistory: ResumeWorkflowAttemptEntry[];
+  evaluationSummary: string | null;
+  matchedKeywords: string[];
+  missingKeywords: string[];
+  gapAnalysis: Record<string, unknown> | null;
+  errorMessage: string | null;
+  createdAt: string | null;
+  startedAt: string | null;
+  pausedAt: string | null;
+  resumedAt: string | null;
+  completedAt: string | null;
+  activeProcessingMs: number;
+  queueTimeMs: number;
+  approvalWaitMs: number;
+  totalDurationMs: number;
+  updatedAt: string | null;
+}

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import threading
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 import uuid
 
 from agents.core.messages import AgentMessage
@@ -20,6 +20,7 @@ class SharedAgentContext:
         job_id: str = "",
         initial_artifacts: Optional[Dict[str, Any]] = None,
         metadata: Optional[Dict[str, Any]] = None,
+        on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> None:
         self.correlation_id: str = correlation_id or uuid.uuid4().hex
         self.job_id: str = str(job_id or "")
@@ -27,6 +28,20 @@ class SharedAgentContext:
         self._artifacts: Dict[str, Any] = dict(initial_artifacts or {})
         self._metadata: Dict[str, Any] = dict(metadata or {})
         self._messages: List[AgentMessage] = []
+        self._on_event: Optional[Callable[[Dict[str, Any]], None]] = on_event
+
+    def set_event_callback(self, on_event: Optional[Callable[[Dict[str, Any]], None]]) -> None:
+        with self._lock:
+            self._on_event = on_event
+
+    def emit_event(self, event: Dict[str, Any]) -> None:
+        with self._lock:
+            cb = self._on_event
+        if cb is not None:
+            try:
+                cb(dict(event))
+            except Exception:
+                pass
 
     def set_artifact(self, key: str, value: Any) -> None:
         with self._lock:

@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { Briefcase, BarChart3, Settings, Bot } from "lucide-react";
+import { Briefcase, BarChart3, Bot, FilePlus2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function Sidebar() {
@@ -8,6 +8,7 @@ export function Sidebar() {
   const navItems = [
     { name: "Job Finder", path: "/", icon: Bot },
     { name: "Eligible Opportunities", path: "/eligible", icon: Briefcase },
+    { name: "Resume Creation", path: "/resume-creation", icon: FilePlus2 },
     { name: "Analytics", path: "/analytics", icon: BarChart3 },
   ];
 

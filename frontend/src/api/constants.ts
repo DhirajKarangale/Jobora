@@ -15,6 +15,11 @@ export const ENDPOINTS = {
   PENDING_JOBS: "/api/automation/pending-jobs",
   CLEAR_PENDING_JOBS: "/api/automation/pending-jobs/clear",
   PENDING_JOBS_UNDO: "/api/automation/pending-jobs/undo",
+  RESUME_CREATION_WORKFLOWS: "/api/resume-creation/workflows",
+  RESUME_CREATION_STREAM: "/api/resume-creation/workflows/stream",
+  RESUME_CREATION_WORKFLOW: (id: string) => `/api/resume-creation/workflows/${encodeURIComponent(id)}`,
+  RESUME_CREATION_DECISION: (id: string) => `/api/resume-creation/workflows/${encodeURIComponent(id)}/decision`,
+  RESUME_CREATION_DOWNLOAD: (id: string) => `/api/resume-creation/workflows/${encodeURIComponent(id)}/download`,
 };
 
 export const getApiUrl = (endpoint: string) => `${BASE_URL}${endpoint}`;

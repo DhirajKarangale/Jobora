@@ -1,7 +1,6 @@
 
 import os
 import json
-import time
 import requests
 from dotenv import load_dotenv
 
@@ -14,107 +13,62 @@ api_key = os.getenv("LLM_API_KEY")
 if not api_key:
     raise ValueError("LLM_API_KEY not found in environment variables.")
 
-# AI Horde API configuration
-BASE_URL = "https://aihorde.net/api"
+# BazaarLink API configuration
+url = "https://api.bazaarlink.ai/v1/chat/completions"
 
 headers = {
-    "apikey": api_key,
-    "Client-Agent": "jobora:1.0.0:developer",
-    "Content-Type": "application/json"
+    "Authorization": f"Bearer {api_key}",
+    "Content-Type": "application/json",
+
+    # Prevent automatic fallback to paid usage
+    "X-Free-Fallback": "false"
 }
 
-# Generation payload
 data = {
-    "prompt": "Tell me a joke.",
-    "params": {
-        "max_length": 200,
-        "temperature": 0.7,
-        "top_p": 0.9,
-        "rep_pen": 1.1
-    },
-    "models": [],
-    "trusted_workers": False,
-    "dry_run": False
+    "model": "auto:free",
+    "messages": [
+        {
+            "role": "user",
+            "content": "Tell me a joke."
+        }
+    ],
+    "max_tokens": 1000,
+    "temperature": 0.7,
+    "stream": False
 }
-
 
 try:
-    print("\nSubmitting request to AI Horde...\n")
+    print("\nCalling BazaarLink API...\n")
 
-    # Submit generation request
     response = requests.post(
-        f"{BASE_URL}/v2/generate/text/async",
+        url,
         headers=headers,
         json=data,
-        timeout=60
+        timeout=120
     )
 
     response.raise_for_status()
+
+    # Parse complete response
     result = response.json()
 
     print("=" * 60)
-    print("SUBMISSION RESPONSE")
-    print("=" * 60)
-    print(json.dumps(result, indent=4))
-
-    request_id = result["id"]
-
-    print(f"\nRequest ID: {request_id}")
-    print("\nWaiting for generation...")
-
-    # Poll for completion
-    while True:
-        status_response = requests.get(
-            f"{BASE_URL}/v2/generate/text/status/{request_id}",
-            headers=headers,
-            timeout=60
-        )
-
-        status_response.raise_for_status()
-        status = status_response.json()
-
-        print(
-            f"\rWaiting: {status.get('waiting', 0)} | "
-            f"Processing: {status.get('processing', 0)} | "
-            f"Finished: {status.get('finished', 0)}",
-            end="",
-            flush=True
-        )
-
-        if status.get("faulted"):
-            print("\n\nGeneration failed!")
-            print(json.dumps(status, indent=4))
-            break
-
-        if status.get("done"):
-            print("\n\nGeneration completed!")
-            break
-
-        time.sleep(3)
-
-    # Print complete response
-    print("\n" + "=" * 60)
     print("FULL API RESPONSE")
     print("=" * 60)
 
-    print(json.dumps(status, indent=4, ensure_ascii=False))
+    print(json.dumps(result, indent=4, ensure_ascii=False))
 
-    # Extract generated text
     print("\n" + "=" * 60)
     print("LLM RESPONSE")
     print("=" * 60)
 
-    generations = status.get("generations", [])
+    print(result["choices"][0]["message"]["content"])
 
-    if generations:
-        for index, generation in enumerate(generations, start=1):
-            print(f"\nGeneration {index}:")
-            print(generation.get("text", "No text returned."))
+    print("\n" + "=" * 60)
+    print("TOKEN USAGE")
+    print("=" * 60)
 
-            print(f"\nModel: {generation.get('model')}")
-            print(f"Worker: {generation.get('worker_name')}")
-    else:
-        print("No generations returned.")
+    print(json.dumps(result.get("usage", {}), indent=4))
 
 except requests.exceptions.RequestException as e:
     print(f"\nAPI Request Error: {e}")

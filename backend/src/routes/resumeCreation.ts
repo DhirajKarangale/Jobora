@@ -1,0 +1,253 @@
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { type Request, type Response } from "express";
+import {
+  createResumeWorkflow,
+  deleteResumeWorkflow,
+  getResumeWorkflowById,
+  listResumeWorkflows,
+  markWorkflowFailed,
+  submitWorkflowApprovalDecision,
+  type ResumeCreationWorkflowDTO,
+} from "../cloud/db/resumeCreation.ts";
+import {
+  dispatchResumeWorkflow,
+  dispatchStartWorkflow,
+  ensureExternalResumeService,
+} from "../utils/externalResumeServiceManager.ts";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const REPO_ROOT = path.resolve(__dirname, "../../..");
+const AI_DIR = path.resolve(REPO_ROOT, "ai");
+
+const workflowEvents = new EventEmitter();
+workflowEvents.setMaxListeners(100);
+
+function broadcastWorkflowEvent(event: string, workflow: ResumeCreationWorkflowDTO): void {
+  workflowEvents.emit("sse", { event, workflow });
+}
+
+function resolveSafeResumePath(storedPath: string): string | null {
+  const trimmed = storedPath.trim();
+  if (!trimmed) return null;
+
+  const resolved = path.isAbsolute(trimmed)
+    ? path.resolve(trimmed)
+    : path.resolve(REPO_ROOT, trimmed);
+
+  const relativeToAi = path.relative(AI_DIR, resolved);
+  if (relativeToAi.startsWith("..") || path.isAbsolute(relativeToAi)) {
+    return null;
+  }
+
+  return resolved;
+}
+
+export async function listWorkflowsHandler(_req: Request, res: Response): Promise<void> {
+  try {
+    const workflows = await listResumeWorkflows();
+    res.json({ workflows });
+  } catch (error) {
+    console.error("Failed to list resume creation workflows:", error);
+    res.status(500).json({ error: "Failed to load resume creation workflows" });
+  }
+}
+
+export async function getWorkflowHandler(req: Request, res: Response): Promise<void> {
+  try {
+    const workflowId = String(req.params.workflowId || "").trim();
+    const workflow = await getResumeWorkflowById(workflowId);
+    if (!workflow) {
+      res.status(404).json({ error: "Workflow not found" });
+      return;
+    }
+    res.json({ workflow });
+  } catch (error) {
+    console.error("Failed to fetch resume creation workflow:", error);
+    res.status(500).json({ error: "Failed to load workflow" });
+  }
+}
+
+export async function createWorkflowHandler(req: Request, res: Response): Promise<void> {
+  try {
+    const jdText = typeof req.body?.jdText === "string" ? req.body.jdText.trim() : "";
+    const company = typeof req.body?.company === "string" ? req.body.company.trim() : undefined;
+    const role = typeof req.body?.role === "string" ? req.body.role.trim() : undefined;
+
+    if (!jdText || jdText.length < 30) {
+      res.status(400).json({ error: "Please provide a complete job description (at least 30 characters)." });
+      return;
+    }
+
+    const workflow = await createResumeWorkflow({ jdText, company, role });
+    broadcastWorkflowEvent("workflow_created", workflow);
+    res.status(201).json({ workflow });
+
+    // Dispatch asynchronously after sending HTTP 201 so UI receives instant confirmation
+    // and live SSE progress updates (including queue time during cold-start if any).
+    void dispatchStartWorkflow(workflow.id).catch(async (err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`Failed to start workflow ${workflow.id}:`, err);
+      const failed = await markWorkflowFailed(workflow.id, `Failed to start AI workflow service: ${msg}`).catch(
+        () => null
+      );
+      if (failed) {
+        broadcastWorkflowEvent("workflow_updated", failed);
+      }
+    });
+  } catch (error) {
+    console.error("Failed to create resume creation workflow:", error);
+    res.status(500).json({ error: "Failed to create resume creation workflow" });
+  }
+}
+
+export async function submitWorkflowDecisionHandler(req: Request, res: Response): Promise<void> {
+  try {
+    const workflowId = String(req.params.workflowId || "").trim();
+    const decision = req.body?.decision;
+    const profileName = typeof req.body?.profileName === "string" ? req.body.profileName.trim() : undefined;
+
+    if (decision !== "proceed" && decision !== "cancel") {
+      res.status(400).json({ error: "Invalid decision. Expected 'proceed' or 'cancel'." });
+      return;
+    }
+
+    const updated = await submitWorkflowApprovalDecision(workflowId, decision, profileName);
+    if (!updated) {
+      res.status(409).json({ error: "Workflow not found or no longer awaiting approval." });
+      return;
+    }
+
+    broadcastWorkflowEvent("workflow_updated", updated);
+    res.json({ workflow: updated });
+
+    if (decision === "proceed") {
+      void dispatchResumeWorkflow(updated.id, updated.selectedProfile || profileName).catch(async (err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`Failed to resume workflow ${updated.id}:`, err);
+        const failed = await markWorkflowFailed(updated.id, `Failed to resume AI workflow service: ${msg}`).catch(
+          () => null
+        );
+        if (failed) {
+          broadcastWorkflowEvent("workflow_updated", failed);
+        }
+      });
+    }
+  } catch (error) {
+    console.error("Failed to process workflow approval decision:", error);
+    res.status(500).json({ error: "Failed to submit workflow decision" });
+  }
+}
+
+export async function downloadWorkflowResumeHandler(req: Request, res: Response): Promise<void> {
+  try {
+    const workflowId = String(req.params.workflowId || "").trim();
+    const workflow = await getResumeWorkflowById(workflowId);
+    if (!workflow || !workflow.resumePath) {
+      res.status(404).json({ error: "Generated resume not available" });
+      return;
+    }
+
+    const safePath = resolveSafeResumePath(workflow.resumePath);
+    if (!safePath) {
+      res.status(404).json({ error: "Generated resume not available" });
+      return;
+    }
+
+    let stats: fs.Stats;
+    try {
+      stats = await fs.promises.stat(safePath);
+    } catch {
+      res.status(404).json({ error: "Generated resume file not found on disk" });
+      return;
+    }
+
+    if (!stats.isFile()) {
+      res.status(404).json({ error: "Generated resume not available" });
+      return;
+    }
+
+    const inline = req.query.inline === "1" || req.query.inline === "true";
+    const fileName = "DhirajKarangale.pdf";
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `${inline ? "inline" : "attachment"}; filename="${fileName}"`
+    );
+    res.sendFile(safePath);
+  } catch (error) {
+    console.error("Failed to download workflow resume:", error);
+    res.status(500).json({ error: "Failed to download generated resume" });
+  }
+}
+
+export async function deleteWorkflowHandler(req: Request, res: Response): Promise<void> {
+  try {
+    const workflowId = String(req.params.workflowId || "").trim();
+    const { deleted, resumePath } = await deleteResumeWorkflow(workflowId);
+    if (!deleted) {
+      res.status(404).json({ error: "Workflow not found or still actively running" });
+      return;
+    }
+
+    if (resumePath) {
+      const safePath = resolveSafeResumePath(resumePath);
+      if (safePath && safePath.includes(`${path.sep}external${path.sep}`)) {
+        await fs.promises.unlink(safePath).catch(() => undefined);
+      }
+    }
+
+    workflowEvents.emit("sse", { event: "workflow_deleted", workflowId });
+    res.json({ success: true, workflowId });
+  } catch (error) {
+    console.error("Failed to delete workflow:", error);
+    res.status(500).json({ error: "Failed to delete workflow" });
+  }
+}
+
+export async function streamWorkflowsHandler(req: Request, res: Response): Promise<void> {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders?.();
+
+  const sendFrame = (payload: Record<string, unknown>) => {
+    res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  };
+
+  sendFrame({ event: "connected", timestamp: new Date().toISOString() });
+
+  const listener = (payload: Record<string, unknown>) => {
+    sendFrame(payload);
+  };
+  workflowEvents.on("sse", listener);
+
+  const keepalive = setInterval(() => {
+    res.write(": keepalive\n\n");
+  }, 15000);
+
+  req.on("close", () => {
+    clearInterval(keepalive);
+    workflowEvents.off("sse", listener);
+    res.end();
+  });
+}
+
+export async function internalWorkflowEventHandler(req: Request, res: Response): Promise<void> {
+  const event = typeof req.body?.event === "string" ? req.body.event : "workflow_progress";
+  const workflow = req.body?.workflow as ResumeCreationWorkflowDTO | undefined;
+  if (workflow && workflow.id) {
+    broadcastWorkflowEvent(event, workflow);
+  }
+  res.status(200).json({ ok: true });
+}
+
+export function warmExternalResumeService(): void {
+  void ensureExternalResumeService().catch((err) => {
+    console.warn("[external-resume-service] Deferred warmup failed (will retry on request):", err);
+  });
+}

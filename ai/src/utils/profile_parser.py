@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+import threading
 from typing import Dict, Any, List, Optional, Set, Tuple
 
 from utils.latex_cleaner import _strip_latex
@@ -177,6 +178,8 @@ def _score_resume_file_for_track(
     }
 
 
+_CACHE_LOCK = threading.RLock()
+
 _RESUME_DISCOVERY_CACHE: Dict[str, Any] = {
     "signature": None,
     "files": {},
@@ -210,15 +213,16 @@ def discover_verified_resumes(
     best matches that track and satisfies its mandatory skill signals.
     """
     target_dir = profile_dir or PROFILE_DIR
-    sig = _get_resume_dir_signature(target_dir)
-    if (
-        profile_dir is None
-        and _RESUME_DISCOVERY_CACHE["signature"] == sig
-        and _RESUME_DISCOVERY_CACHE["files"]
-    ):
-        return dict(_RESUME_DISCOVERY_CACHE["files"]), dict(_RESUME_DISCOVERY_CACHE["verification"])
+    with _CACHE_LOCK:
+        sig = _get_resume_dir_signature(target_dir)
+        if (
+            profile_dir is None
+            and _RESUME_DISCOVERY_CACHE["signature"] == sig
+            and _RESUME_DISCOVERY_CACHE["files"]
+        ):
+            return dict(_RESUME_DISCOVERY_CACHE["files"]), dict(_RESUME_DISCOVERY_CACHE["verification"])
 
-    candidate_paths = _list_resume_candidate_paths(target_dir)
+        candidate_paths = _list_resume_candidate_paths(target_dir)
     if not candidate_paths:
         return {}, {}
 
@@ -322,9 +326,10 @@ def discover_verified_resumes(
         }
 
     if profile_dir is None:
-        _RESUME_DISCOVERY_CACHE["signature"] = sig
-        _RESUME_DISCOVERY_CACHE["files"] = dict(resolved_files)
-        _RESUME_DISCOVERY_CACHE["verification"] = dict(verification)
+        with _CACHE_LOCK:
+            _RESUME_DISCOVERY_CACHE["signature"] = sig
+            _RESUME_DISCOVERY_CACHE["files"] = dict(resolved_files)
+            _RESUME_DISCOVERY_CACHE["verification"] = dict(verification)
 
     return resolved_files, verification
 
@@ -746,9 +751,14 @@ def build_compact_profile_summary(profile_text: str) -> str:
 
 
 def parse_candidate_profile() -> Dict[str, Any]:
-    sig = _get_source_files_signature()
-    if _PROFILE_CACHE["signature"] == sig and _PROFILE_CACHE["parsed"] is not None:
-        return _PROFILE_CACHE["parsed"]
+    with _CACHE_LOCK:
+        sig = _get_source_files_signature()
+        if _PROFILE_CACHE["signature"] == sig and _PROFILE_CACHE["parsed"] is not None:
+            return _PROFILE_CACHE["parsed"]
+        return _parse_candidate_profile_unlocked(sig)
+
+
+def _parse_candidate_profile_unlocked(sig: Tuple[Tuple[str, float], ...]) -> Dict[str, Any]:
 
     profile_text = load_candidate_profile_text()
     rules_config = load_rules_config()

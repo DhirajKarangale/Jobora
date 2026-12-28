@@ -1,0 +1,260 @@
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, "../../..");
+const aiDir = path.join(rootDir, "ai");
+const serviceEntryScript = path.join(aiDir, "src", "external_resume", "service.py");
+const isWindows = process.platform === "win32";
+const LOG_PREFIX = "[external-resume-service]";
+const SERVICE_PORT = Number(process.env.EXTERNAL_RESUME_SERVICE_PORT || 2405);
+const SERVICE_BASE_URL = `http://127.0.0.1:${SERVICE_PORT}`;
+const STARTUP_TIMEOUT_MS = 25000;
+
+let serviceChild: ChildProcess | null = null;
+let startPromise: Promise<void> | null = null;
+let isStopping = false;
+let hooksRegistered = false;
+
+function resolvePythonExecutable(): string {
+  const configured = process.env.AI_PYTHON_PATH?.trim();
+  if (configured) return configured;
+
+  const venvCandidates = isWindows
+    ? [
+        path.join(aiDir, ".venv", "Scripts", "python.exe"),
+        path.join(aiDir, "venv", "Scripts", "python.exe"),
+      ]
+    : [
+        path.join(aiDir, ".venv", "bin", "python"),
+        path.join(aiDir, "venv", "bin", "python"),
+      ];
+
+  for (const candidate of venvCandidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+
+  return isWindows ? "python" : "python3";
+}
+
+function attachLineLogger(stream: NodeJS.ReadableStream | null, target: NodeJS.WriteStream) {
+  if (!stream) return;
+  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  rl.on("line", (line) => {
+    target.write(`${LOG_PREFIX} ${line}\n`);
+  });
+}
+
+function killProcessTreeSync(pid: number) {
+  if (isWindows) {
+    try {
+      execFileSync("taskkill", ["/pid", String(pid), "/T", "/F"], {
+        windowsHide: true,
+        stdio: "ignore",
+      });
+    } catch {
+      // Already exited.
+    }
+    return;
+  }
+
+  try {
+    process.kill(-pid, "SIGTERM");
+  } catch {
+    // Already exited.
+  }
+}
+
+function killProcessTree(child: ChildProcess): Promise<void> {
+  return new Promise((resolve) => {
+    const pid = child.pid;
+    if (!pid || child.exitCode !== null || child.signalCode !== null) {
+      resolve();
+      return;
+    }
+
+    if (isWindows) {
+      execFile("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }, () => resolve());
+      return;
+    }
+
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+
+    try {
+      process.kill(-pid, "SIGTERM");
+    } catch {
+      finish();
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        // Already exited.
+      }
+      finish();
+    }, 4000);
+    timer.unref();
+
+    child.once("exit", () => {
+      clearTimeout(timer);
+      finish();
+    });
+  });
+}
+
+function registerShutdownHooks() {
+  if (hooksRegistered) return;
+  hooksRegistered = true;
+
+  for (const signal of ["SIGINT", "SIGTERM", "SIGBREAK"] as const) {
+    process.on(signal, () => {
+      const child = serviceChild;
+      if (child?.pid && child.exitCode === null && child.signalCode === null) {
+        isStopping = true;
+        void killProcessTree(child);
+      }
+    });
+  }
+
+  process.once("exit", () => {
+    if (serviceChild?.pid && serviceChild.exitCode === null && serviceChild.signalCode === null) {
+      killProcessTreeSync(serviceChild.pid);
+    }
+  });
+}
+
+async function checkHealth(): Promise<boolean> {
+  try {
+    const res = await fetch(`${SERVICE_BASE_URL}/health`, {
+      signal: AbortSignal.timeout(1500),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function ensureExternalResumeService(): Promise<void> {
+  if (await checkHealth()) {
+    return;
+  }
+
+  if (startPromise) {
+    return startPromise;
+  }
+
+  startPromise = (async () => {
+    try {
+      if (await checkHealth()) return;
+      if (!fs.existsSync(serviceEntryScript)) {
+        throw new Error(`External resume service entrypoint not found: ${serviceEntryScript}`);
+      }
+
+      registerShutdownHooks();
+      isStopping = false;
+
+      const pythonExecutable = resolvePythonExecutable();
+      const backendPort = process.env.PORT || "2402";
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        PYTHONUNBUFFERED: "1",
+        PYTHONIOENCODING: "utf-8",
+        PYTHONUTF8: "1",
+        EXTERNAL_RESUME_SERVICE_PORT: String(SERVICE_PORT),
+        EXTERNAL_RESUME_MAX_WORKERS: process.env.EXTERNAL_RESUME_MAX_WORKERS || "4",
+        NODE_CALLBACK_URL: `http://127.0.0.1:${backendPort}/api/resume-creation/internal/events`,
+      };
+
+      const child = spawn(pythonExecutable, [serviceEntryScript], {
+        cwd: aiDir,
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: isWindows,
+        detached: !isWindows,
+      });
+
+      serviceChild = child;
+      attachLineLogger(child.stdout, process.stdout);
+      attachLineLogger(child.stderr, process.stderr);
+
+      let exitedEarlyError: string | null = null;
+      child.once("error", (err) => {
+        if (serviceChild === child) {
+          serviceChild = null;
+        }
+        exitedEarlyError = `Failed to spawn external resume service (${pythonExecutable}): ${err.message}`;
+      });
+      child.once("exit", (code, signal) => {
+        if (serviceChild === child) {
+          serviceChild = null;
+        }
+        if (!isStopping) {
+          exitedEarlyError = `External resume service exited unexpectedly (${signal ? `signal ${signal}` : `code ${code ?? 0}`})`;
+        }
+      });
+
+      const deadline = Date.now() + STARTUP_TIMEOUT_MS;
+      while (Date.now() < deadline) {
+        if (exitedEarlyError) {
+          throw new Error(exitedEarlyError);
+        }
+        if (await checkHealth()) {
+          console.log(`${LOG_PREFIX} Ready on ${SERVICE_BASE_URL} (PID: ${child.pid ?? "unknown"}).`);
+          return;
+        }
+        await delay(300);
+      }
+
+      throw new Error(`Timed out waiting for external resume service on ${SERVICE_BASE_URL}`);
+    } finally {
+      startPromise = null;
+    }
+  })();
+
+  return startPromise;
+}
+
+export async function dispatchStartWorkflow(workflowId: string): Promise<void> {
+  await ensureExternalResumeService();
+  const res = await fetch(`${SERVICE_BASE_URL}/workflows/start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ workflow_id: workflowId }),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Failed to dispatch workflow start (${res.status}): ${text}`);
+  }
+}
+
+export async function dispatchResumeWorkflow(
+  workflowId: string,
+  profileName?: string
+): Promise<void> {
+  await ensureExternalResumeService();
+  const res = await fetch(`${SERVICE_BASE_URL}/workflows/resume`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ workflow_id: workflowId, profile_name: profileName }),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Failed to dispatch workflow resume (${res.status}): ${text}`);
+  }
+}

@@ -2,6 +2,7 @@ import logging
 import os
 import re
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Callable, Iterable, List, Optional
@@ -32,6 +33,7 @@ _REQUIRED_TINYTEX_PACKAGES = (
     "luaotfload",
 )
 _LOCK_FILE = Path.home() / ".pytinytex.install.lock"
+_TINYTEX_THREAD_LOCK = threading.Lock()
 _packages_verified = False
 _COMPACT_BLOCK_RE = re.compile(
     r"\n?% JOBORA_COMPACT_START.*?% JOBORA_COMPACT_END\n?",
@@ -159,55 +161,56 @@ def _ensure_required_packages() -> None:
 
 def ensure_tinytex_ready(auto_download: bool = True) -> None:
     """Ensure TinyTeX and required LuaLaTeX font/layout packages are installed."""
-    try:
-        pytinytex.ensure_tinytex_installed()
-        if auto_download:
-            _ensure_required_packages()
-        return
-    except Exception:
-        if not auto_download:
-            raise
-
-    lock_fd = _acquire_install_lock()
-    try:
-        # Re-check in case another worker finished installing while waiting
+    with _TINYTEX_THREAD_LOCK:
         try:
+            pytinytex.ensure_tinytex_installed()
+            if auto_download:
+                _ensure_required_packages()
+            return
+        except Exception:
+            if not auto_download:
+                raise
+
+        lock_fd = _acquire_install_lock()
+        try:
+            # Re-check in case another worker finished installing while waiting
+            try:
+                pytinytex.clear_path_cache()
+                pytinytex.ensure_tinytex_installed()
+                _ensure_required_packages()
+                return
+            except Exception:
+                pass
+
+            with tempfile.TemporaryDirectory() as download_dir:
+                try:
+                    logger.info("Downloading TinyTeX (latest, variation=1) via PyTinyTeX...")
+                    pytinytex.download_tinytex(
+                        version="latest",
+                        variation=1,
+                        download_folder=download_dir,
+                    )
+                except RuntimeError as err:
+                    if "platform" not in str(err).lower():
+                        raise
+                    # PyTinyTeX 0.5.1 expects .zip on Windows; latest variation=1 moved to .exe,
+                    # while latest variation=2 still ships as a full TeX Live .zip matching remote tlmgr.
+                    logger.warning(
+                        "Latest TinyTeX variation=1 asset incompatible with PyTinyTeX downloader (%s); "
+                        "falling back to latest variation=2 zip.",
+                        err,
+                    )
+                    pytinytex.download_tinytex(
+                        version="latest",
+                        variation=2,
+                        download_folder=download_dir,
+                    )
+
             pytinytex.clear_path_cache()
             pytinytex.ensure_tinytex_installed()
             _ensure_required_packages()
-            return
-        except Exception:
-            pass
-
-        with tempfile.TemporaryDirectory() as download_dir:
-            try:
-                logger.info("Downloading TinyTeX (latest, variation=1) via PyTinyTeX...")
-                pytinytex.download_tinytex(
-                    version="latest",
-                    variation=1,
-                    download_folder=download_dir,
-                )
-            except RuntimeError as err:
-                if "platform" not in str(err).lower():
-                    raise
-                # PyTinyTeX 0.5.1 expects .zip on Windows; latest variation=1 moved to .exe,
-                # while latest variation=2 still ships as a full TeX Live .zip matching remote tlmgr.
-                logger.warning(
-                    "Latest TinyTeX variation=1 asset incompatible with PyTinyTeX downloader (%s); "
-                    "falling back to latest variation=2 zip.",
-                    err,
-                )
-                pytinytex.download_tinytex(
-                    version="latest",
-                    variation=2,
-                    download_folder=download_dir,
-                )
-
-        pytinytex.clear_path_cache()
-        pytinytex.ensure_tinytex_installed()
-        _ensure_required_packages()
-    finally:
-        _release_install_lock(lock_fd)
+        finally:
+            _release_install_lock(lock_fd)
 
 
 def get_pdf_page_count(pdf_path: str) -> int:

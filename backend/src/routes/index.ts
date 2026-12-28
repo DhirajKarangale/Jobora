@@ -3,6 +3,16 @@ import { getAutomationStatus, startAutomationProcess, stopAutomationProcess, get
 import { getEligibleJobs, updateJobStatusHandler } from "./eligibleJobs.ts";
 import { getAnalytics, getFilterOptionsHandler } from "./analytics.ts";
 import { downloadResume } from "./resume.ts";
+import {
+  createWorkflowHandler,
+  deleteWorkflowHandler,
+  downloadWorkflowResumeHandler,
+  getWorkflowHandler,
+  internalWorkflowEventHandler,
+  listWorkflowsHandler,
+  streamWorkflowsHandler,
+  submitWorkflowDecisionHandler,
+} from "./resumeCreation.ts";
 
 const router = Router();
 
@@ -22,5 +32,15 @@ router.patch("/jobs/:jobId/status", updateJobStatusHandler);
 router.post("/jobs/:jobId/resume/download", downloadResume);
 router.get("/analytics", getAnalytics);
 router.get("/analytics/filters", getFilterOptionsHandler);
+
+// External Resume Creation Module
+router.get("/resume-creation/workflows", listWorkflowsHandler);
+router.get("/resume-creation/workflows/stream", streamWorkflowsHandler);
+router.post("/resume-creation/workflows", createWorkflowHandler);
+router.get("/resume-creation/workflows/:workflowId", getWorkflowHandler);
+router.post("/resume-creation/workflows/:workflowId/decision", submitWorkflowDecisionHandler);
+router.get("/resume-creation/workflows/:workflowId/download", downloadWorkflowResumeHandler);
+router.delete("/resume-creation/workflows/:workflowId", deleteWorkflowHandler);
+router.post("/resume-creation/internal/events", internalWorkflowEventHandler);
 
 export default router;

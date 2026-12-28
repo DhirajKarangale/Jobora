@@ -215,11 +215,13 @@ class AgentCoordinator:
         job_id: str = "",
         initial_artifacts: Optional[Dict[str, Any]] = None,
         metadata: Optional[Dict[str, Any]] = None,
+        on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> SharedAgentContext:
         return SharedAgentContext(
             job_id=job_id,
             initial_artifacts=initial_artifacts,
             metadata=metadata,
+            on_event=on_event,
         )
 
     def send(
@@ -242,6 +244,13 @@ class AgentCoordinator:
         )
         if context is not None and self.config.record_messages:
             context.record_message(msg)
+        if context is not None and message_type != "llm.complete":
+            context.emit_event({
+                "type": "agent_message",
+                "sender": sender,
+                "recipient": recipient,
+                "message_type": message_type,
+            })
 
         target = self.registry.require(recipient)
         if not target.enabled:
@@ -530,6 +539,13 @@ class AgentCoordinator:
             )
 
             # Step 1: Evaluation Agent evaluates the current (baseline) resume
+            ctx.emit_event({
+                "type": "stage",
+                "stage": "baseline_evaluation",
+                "agent": "resume_evaluation",
+                "message": f"Evaluating baseline {profile_name} resume against JD...",
+                "progress_percent": 42,
+            })
             baseline_eval_res = self.evaluate_resume(
                 ResumeEvaluationRequest(
                     profile_name=profile_name,
@@ -545,6 +561,40 @@ class AgentCoordinator:
                 context=ctx,
             )
             baseline_eval = baseline_eval_res.evaluation
+            attempt_history: List[Dict[str, Any]] = [
+                {
+                    "attempt": 0,
+                    "label": "Baseline",
+                    "matching_score": round(float(baseline_eval.matching_score or 0.0), 1),
+                    "selection_probability": round(float(baseline_eval.selection_probability or 0.0), 1),
+                    "shortlisting_chances": baseline_eval.shortlisting_chances,
+                    "matched_role": baseline_eval.matched_role,
+                    "page_count": 1,
+                    "is_valid_one_page_pdf": True,
+                    "meets_target": bool(baseline_eval_res.meets_target),
+                    "weak_dimensions": list(baseline_eval_res.feedback.weak_dimensions[:5]),
+                    "missing_mandatory": list(baseline_eval_res.feedback.missing_mandatory[:5]),
+                    "is_best": True,
+                }
+            ]
+            ctx.set_artifact("attempt_history", attempt_history)
+            ctx.emit_event({
+                "type": "stage",
+                "stage": "baseline_evaluated",
+                "agent": "resume_evaluation",
+                "message": (
+                    f"Initial evaluation complete: {baseline_eval.matching_score:.1f}% JD match, "
+                    f"{float(baseline_eval.selection_probability or 0.0):.1f}% selection ({baseline_eval.shortlisting_chances})."
+                ),
+                "progress_percent": 50,
+                "data": {
+                    "baseline_match_score": round(float(baseline_eval.matching_score or 0.0), 1),
+                    "baseline_selection_probability": round(float(baseline_eval.selection_probability or 0.0), 1),
+                    "shortlisting_chances": baseline_eval.shortlisting_chances,
+                    "matched_role": baseline_eval.matched_role,
+                    "attempt_history": list(attempt_history),
+                },
+            })
 
             def _finalize_and_save(
                 candidate: ResumeCandidate,
@@ -572,6 +622,24 @@ class AgentCoordinator:
                     )
                     return ResumeCreationPayload(result=res_obj)
 
+                ctx.emit_event({
+                    "type": "stage",
+                    "stage": "saving_resume",
+                    "agent": "resume_optimization",
+                    "message": (
+                        f"Saving best-performing resume (Attempt {candidate.attempt}: "
+                        f"{candidate.evaluation.matching_score:.1f}% match, "
+                        f"{float(candidate.evaluation.selection_probability or 0.0):.1f}% selection)..."
+                    ),
+                    "progress_percent": 95,
+                    "data": {
+                        "best_attempt": candidate.attempt,
+                        "final_match_score": round(float(candidate.evaluation.matching_score or 0.0), 1),
+                        "final_selection_probability": round(float(candidate.evaluation.selection_probability or 0.0), 1),
+                        "shortlisting_chances": candidate.evaluation.shortlisting_chances,
+                        "attempt_history": list(attempt_history),
+                    },
+                })
                 save_reply = self.send(
                     "coordinator",
                     "resume_optimization",
@@ -726,6 +794,7 @@ class AgentCoordinator:
                 # Steps 2-4: Iterative Evaluation <-> Optimization cycle (max_attempts = 3)
                 for attempt in range(1, max_attempts + 1):
                     attempts_run = attempt
+                    attempt_base_pct = 50 + int(((attempt - 1) / max(1, max_attempts)) * 40)
                     logger.info(
                         "[IterativeResume] Optimization attempt %d/%d (best: %.1f%%, sel=%.1f%%, %s, 1-page=%s)",
                         attempt,
@@ -735,6 +804,17 @@ class AgentCoordinator:
                         best_eval_res.shortlisting_chances,
                         best_candidate.is_valid_one_page_pdf,
                     )
+                    ctx.emit_event({
+                        "type": "stage",
+                        "stage": f"optimization_attempt_{attempt}",
+                        "agent": "resume_optimization",
+                        "message": (
+                            f"Optimization attempt {attempt}/{max_attempts}: tailoring resume using "
+                            f"evaluation feedback (current best {best_eval_res.matching_score:.1f}%)..."
+                        ),
+                        "progress_percent": min(92, attempt_base_pct + 4),
+                        "data": {"attempt": attempt, "max_attempts": max_attempts},
+                    })
 
                     # Step 2: Optimization Agent updates resume using JD + Evaluation Agent feedback
                     opt_res = self.optimize_resume(
@@ -757,6 +837,27 @@ class AgentCoordinator:
                             f"Attempt {attempt} validation/generation failed ({str(opt_res.error or 'error')[:180]}). "
                             "Keep bullets 88-112 chars, strictly ASCII safe characters, and 2 projects or 3 projects with 3 bullets each."
                         )
+                        attempt_history.append({
+                            "attempt": attempt,
+                            "label": f"Attempt {attempt}",
+                            "matching_score": None,
+                            "selection_probability": None,
+                            "shortlisting_chances": "FAILED",
+                            "page_count": 0,
+                            "is_valid_one_page_pdf": False,
+                            "meets_target": False,
+                            "error": str(opt_res.error or "Generation failed")[:200],
+                            "is_best": False,
+                        })
+                        ctx.set_artifact("attempt_history", attempt_history)
+                        ctx.emit_event({
+                            "type": "stage",
+                            "stage": f"attempt_{attempt}_failed",
+                            "agent": "resume_optimization",
+                            "message": f"Optimization attempt {attempt}/{max_attempts} failed validation/generation; continuing...",
+                            "progress_percent": min(92, attempt_base_pct + 10),
+                            "data": {"attempt": attempt, "attempt_history": list(attempt_history)},
+                        })
                         continue
 
                     if not opt_res.is_valid_one_page_pdf:
@@ -764,6 +865,15 @@ class AgentCoordinator:
                             f"Attempt {attempt} PDF failed ({opt_res.page_count} page(s): {str(opt_res.error or 'overflow')[:140]}). "
                             "Use 2 projects (4 bullets each) or 3 concise projects (3 bullets each) and shorter 88-105 char bullets."
                         )
+
+                    ctx.emit_event({
+                        "type": "stage",
+                        "stage": f"reassessment_attempt_{attempt}",
+                        "agent": "resume_evaluation",
+                        "message": f"Re-evaluating optimized resume (attempt {attempt}/{max_attempts})...",
+                        "progress_percent": min(92, attempt_base_pct + 8),
+                        "data": {"attempt": attempt, "max_attempts": max_attempts},
+                    })
 
                     # Step 3: Send updated resume back to Evaluation Agent for reassessment
                     reassessed_res = self.evaluate_resume(
@@ -798,9 +908,48 @@ class AgentCoordinator:
                         opt_res.page_count,
                     )
 
-                    if is_better_candidate(candidate, best_candidate):
+                    is_new_best = is_better_candidate(candidate, best_candidate)
+                    if is_new_best:
                         best_candidate = candidate
                         best_eval_res = reassessed_res
+                        for prev in attempt_history:
+                            prev["is_best"] = False
+
+                    attempt_history.append({
+                        "attempt": attempt,
+                        "label": f"Attempt {attempt}",
+                        "matching_score": round(float(reassessed_res.matching_score or 0.0), 1),
+                        "selection_probability": round(float(reassessed_res.selection_probability or 0.0), 1),
+                        "shortlisting_chances": reassessed_res.shortlisting_chances,
+                        "matched_role": reassessed_res.matched_role,
+                        "page_count": opt_res.page_count,
+                        "is_valid_one_page_pdf": opt_res.is_valid_one_page_pdf,
+                        "meets_target": bool(reassessed_res.meets_target),
+                        "weak_dimensions": list(reassessed_res.feedback.weak_dimensions[:5]),
+                        "missing_mandatory": list(reassessed_res.feedback.missing_mandatory[:5]),
+                        "is_best": is_new_best,
+                        "error": opt_res.error if not opt_res.is_valid_one_page_pdf else None,
+                    })
+                    ctx.set_artifact("attempt_history", attempt_history)
+                    ctx.emit_event({
+                        "type": "stage",
+                        "stage": f"attempt_{attempt}_scored",
+                        "agent": "resume_evaluation",
+                        "message": (
+                            f"Attempt {attempt}/{max_attempts} scored {reassessed_res.matching_score:.1f}% JD match, "
+                            f"{reassessed_res.selection_probability:.1f}% selection ({reassessed_res.shortlisting_chances})"
+                            + (" — new best candidate!" if is_new_best else ".")
+                        ),
+                        "progress_percent": min(93, attempt_base_pct + 13),
+                        "data": {
+                            "attempt": attempt,
+                            "matching_score": round(float(reassessed_res.matching_score or 0.0), 1),
+                            "selection_probability": round(float(reassessed_res.selection_probability or 0.0), 1),
+                            "shortlisting_chances": reassessed_res.shortlisting_chances,
+                            "is_best": is_new_best,
+                            "attempt_history": list(attempt_history),
+                        },
+                    })
 
                     # Step 4: Stop early if target scores achieved and 1-page PDF valid
                     if best_eval_res.meets_target and best_candidate.is_valid_one_page_pdf:

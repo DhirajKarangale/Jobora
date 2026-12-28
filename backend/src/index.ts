@@ -4,6 +4,7 @@ import dotenv from "dotenv";
 import { connectDb } from "./cloud/db/index.ts";
 import { connectRedis } from "./cloud/redis/index.ts";
 import routes from "./routes/index.ts";
+import { warmExternalResumeService } from "./routes/resumeCreation.ts";
 
 dotenv.config();
 
@@ -29,6 +30,7 @@ try {
   await connectRedis();
   app.listen(PORT, () => {
     console.log(`Server is successfully running on port ${PORT}`);
+    warmExternalResumeService();
   });
 } catch (error) {
   console.error("Server failed to start:", error);
