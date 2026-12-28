@@ -1,5 +1,5 @@
 import { type Browser, type Page } from "puppeteer-core";
-import { edge } from "./browserManager.ts";
+import { closeBrowser, edge } from "./browserManager.ts";
 import { getProcessState } from "./automationState.ts";
 import { beginManagedPageCreation, endManagedPageCreation } from "./popupManager.ts";
 
@@ -51,20 +51,35 @@ export class ResilientBrowser {
 
   /** Returns a connected browser, restarting it if disconnected. */
   async getBrowser(): Promise<Browser> {
+    if (!getProcessState().isRunning) {
+      throw new Error(`[${this.portalName}] Automation stopped.`);
+    }
+
     if (this.browser && this.browser.connected) {
       return this.browser;
     }
 
     console.log(`[${this.portalName}] Browser disconnected. Restarting...`);
     this.browser = await edge();
+    if (!getProcessState().isRunning) {
+      await closeBrowser(this.browser);
+      throw new Error(`[${this.portalName}] Automation stopped.`);
+    }
     console.log(`[${this.portalName}] Browser restarted successfully.`);
     return this.browser;
   }
 
   /** Opens a new page, restarting the browser first if needed. */
   async newPage(): Promise<Page> {
+    if (!getProcessState().isRunning) {
+      throw new Error(`[${this.portalName}] Automation stopped.`);
+    }
+
     let page: Page | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (!getProcessState().isRunning) {
+        throw new Error(`[${this.portalName}] Automation stopped.`);
+      }
       const browser = await this.getBrowser();
       beginManagedPageCreation();
       try {
@@ -92,6 +107,9 @@ export class ResilientBrowser {
 
   /** Returns all open pages, restarting the browser first if needed. */
   async pages(): Promise<Page[]> {
+    if (!getProcessState().isRunning) {
+      throw new Error(`[${this.portalName}] Automation stopped.`);
+    }
     const browser = await this.getBrowser();
     return browser.pages();
   }

@@ -1,6 +1,6 @@
 import { type Request, type Response } from "express";
 import { type Browser } from "puppeteer-core";
-import { edge } from "../utils/browserManager.ts";
+import { closeBrowser, edge } from "../utils/browserManager.ts";
 import { ResilientBrowser } from "../utils/resilientBrowser.ts";
 import linkedin from "../job_portals/linkedin/index.ts";
 import instahyre from "../job_portals/instahyre/index.ts";
@@ -142,6 +142,9 @@ export async function getAutomationStatus(_req: Request, res: Response): Promise
 async function runWithConcurrency(tasks: (() => Promise<void>)[], concurrencyLimit: number) {
   const executing = new Set<Promise<void>>();
   for (const task of tasks) {
+    if (!getProcessState().isRunning) {
+      break;
+    }
     const p = Promise.resolve().then(() => task()).catch(err => {
       console.error("Task execution failed:", err);
     });
@@ -173,6 +176,9 @@ export async function startAutomationProcess(_req: Request, res: Response): Prom
   (async () => {
     try {
       const browser = await getGlobalBrowser();
+      if (!getProcessState().isRunning) {
+        return;
+      }
       const resilientBrowser = new ResilientBrowser(browser, "Global");
 
       const portals = [
@@ -188,17 +194,12 @@ export async function startAutomationProcess(_req: Request, res: Response): Prom
     } finally {
       resetInFlightJobTracking();
       setProcessStarted(false);
+      const browserToClose = globalBrowser;
+      globalBrowser = null;
+      await closeBrowser(browserToClose);
       if (autoStopArmed) {
         startAutoStopMonitor();
         void checkAutoStopAiWorker();
-      }
-      if (globalBrowser) {
-        try {
-          await globalBrowser.close();
-        } catch {
-          // ignore already-closed browser errors
-        }
-        globalBrowser = null;
       }
     }
   })();
@@ -206,18 +207,44 @@ export async function startAutomationProcess(_req: Request, res: Response): Prom
 
 export async function stopAutomationProcess(_req: Request, res: Response): Promise<void> {
   setProcessStarted(false);
-  if (autoStopArmed) {
-    startAutoStopMonitor();
-    void checkAutoStopAiWorker();
-  }
-  if (globalBrowser) {
-    try {
-      await globalBrowser.close();
-    } catch (e) {
-      // ignore
+  resetInFlightJobTracking();
+
+  const browserToClose = globalBrowser;
+  globalBrowser = null;
+  await closeBrowser(browserToClose);
+
+  const workerState = getAiWorkerState();
+  if (workerState.isRunning || workerState.isStopping) {
+    let pendingCount = 0;
+    let queueCheckFailed = false;
+
+    if (GLOBAL_STREAM_KEY) {
+      try {
+        await connectRedis();
+        pendingCount = await redis.xlen(GLOBAL_STREAM_KEY);
+      } catch (error) {
+        queueCheckFailed = true;
+        console.error("[ai-worker] Failed to check pending queue during automation stop:", error);
+      }
     }
-    globalBrowser = null;
+
+    if (!queueCheckFailed && pendingCount === 0 && workerState.processingWorkers === 0) {
+      autoStopArmed = false;
+      stopAutoStopMonitor();
+      console.log("[ai-worker] Automation engine stopped and queue is empty. Stopping AI workers...");
+      await stopAiWorker();
+    } else {
+      autoStopArmed = true;
+      startAutoStopMonitor();
+      console.log(
+        `[ai-worker] Automation engine stopped with ${pendingCount} pending job(s) and ${workerState.processingWorkers} active worker(s). Keeping AI workers running until queue drains.`
+      );
+    }
+  } else {
+    autoStopArmed = false;
+    stopAutoStopMonitor();
   }
+
   res.json({ success: true, message: "Automation stopped" });
 }
 

@@ -3,6 +3,7 @@ import { ResilientBrowser } from "../../utils/resilientBrowser.ts";
 import { filterExistingJobIds } from "../../cloud/db/index.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { JOB_PORTAL_PAGINATATION, WELLFOUND_URL_JOB_SEARCH, WAIT_TIME } from "../../utils/constants.ts";
+import { getProcessState } from "../../utils/automationState.ts";
 
 const JOB_LINK_SELECTOR = 'a[href^="/jobs/"]';
 
@@ -95,7 +96,13 @@ export async function getJobIds(resilientBrowser: ResilientBrowser): Promise<str
   const MAX_RETRIES = 3;
 
   while (pageCount-- > 0) {
+    if (!getProcessState().isRunning || page.isClosed()) {
+      break;
+    }
     const currentJobIds = await extractJobIds(page);
+    if (!getProcessState().isRunning || page.isClosed()) {
+      break;
+    }
     console.log(`[Wellfound] Scroll ${scrollCount}: Found ${currentJobIds.length} jobs. IDs: ${currentJobIds.join(', ')}`);
     await delay(WAIT_TIME);
 

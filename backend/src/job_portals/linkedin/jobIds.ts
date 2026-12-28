@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { WAIT_TIME } from "../../utils/constants.ts";
 import { JOB_PORTAL_PAGINATATION } from "../../utils/constants.ts";
 import { safeClosePage } from "../../utils/popupManager.ts";
+import { getProcessState } from "../../utils/automationState.ts";
 
 const MAX_RETRIES = 3;
 const JOB_SELECTOR = 'div[componentkey^="job-card-component-ref-"]';
@@ -27,7 +28,7 @@ function isConnectionClosedError(err: unknown): boolean {
 
 async function extractJobIds(page: Page): Promise<ExtractedJobIds> {
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-    if (!page.browser().connected || page.isClosed()) {
+    if (!getProcessState().isRunning || !page.browser().connected || page.isClosed()) {
       return { allIds: [], eligibleIds: [], ignoredCount: 0 };
     }
 

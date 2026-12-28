@@ -1,12 +1,36 @@
 import { WAIT_TIME } from "./constants.ts";
 import puppeteer, { type Browser } from "puppeteer-core";
-import { spawn } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
 const EDGE_PATH = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+const isWindows = process.platform === "win32";
+
+let activeEdgeProcess: ChildProcess | null = null;
+
+function killEdgeProcessTree(pid: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (isWindows) {
+      execFile(
+        "taskkill",
+        ["/pid", String(pid), "/T", "/F"],
+        { windowsHide: true },
+        () => resolve()
+      );
+      return;
+    }
+
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      // Process already exited.
+    }
+    resolve();
+  });
+}
 
 export async function edge() {
-  spawn(
+  const child = spawn(
     EDGE_PATH,
     [
       "--remote-debugging-port=9222",
@@ -22,7 +46,14 @@ export async function edge() {
       detached: true,
       stdio: "ignore",
     }
-  ).unref();
+  );
+  activeEdgeProcess = child;
+  child.once("exit", () => {
+    if (activeEdgeProcess === child) {
+      activeEdgeProcess = null;
+    }
+  });
+  child.unref();
 
   await delay(WAIT_TIME);
 
@@ -35,6 +66,18 @@ export async function edge() {
   return browser;
 }
 
-export async function closeBrowser(browser: Browser): Promise<void> {
-  // await browser.close();
+export async function closeBrowser(browser?: Browser | null): Promise<void> {
+  if (browser && browser.connected) {
+    try {
+      await browser.close();
+    } catch {
+      // ignore already-closed browser errors
+    }
+  }
+
+  const edgeProc = activeEdgeProcess;
+  activeEdgeProcess = null;
+  if (edgeProc?.pid && edgeProc.exitCode === null && edgeProc.signalCode === null) {
+    await killEdgeProcessTree(edgeProc.pid);
+  }
 }

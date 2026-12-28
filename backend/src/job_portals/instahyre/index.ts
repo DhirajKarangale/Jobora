@@ -24,7 +24,7 @@ import {
   WAIT_TIME,
   type DataJob,
 } from "../../utils/constants.ts";
-import { incrementJobsAutoApplied, incrementJobsScraped } from "../../utils/automationState.ts";
+import { getProcessState, incrementJobsAutoApplied, incrementJobsScraped } from "../../utils/automationState.ts";
 import {
   trackAndClosePopups,
   safeClosePage,
@@ -1505,6 +1505,9 @@ export default async function instahyer(resilientBrowser: ResilientBrowser): Pro
         }
 
         if (shouldRestart) {
+          if (!getProcessState().isRunning) {
+            break;
+          }
           console.log(`[Instahyre] Stuck modal restart requested in dk search. Restarting session (${restarts + 1}/${MAX_RESTARTS})...`);
           restarts++;
           await safeClosePage(page);
@@ -1517,6 +1520,10 @@ export default async function instahyer(resilientBrowser: ResilientBrowser): Pro
       // Completed successfully without restart request
       break;
     } catch (err: any) {
+      if (!getProcessState().isRunning) {
+        console.log("[Instahyre] Automation stopped. Exiting session.");
+        break;
+      }
       if (hasReachedApplyLimit(sessionState)) {
         console.log(`[Instahyre] Reached apply limit (${sessionState.appliedCount}/${INSTAHYRE_APPLY_LIMIT}). Stopping session.`);
         break;
