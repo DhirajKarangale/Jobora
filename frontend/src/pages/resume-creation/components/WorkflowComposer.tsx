@@ -47,7 +47,7 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
   };
 
   return (
-    <Card className="border-indigo-500/20 bg-card/90 shadow-sm">
+    <Card className="border-indigo-500/20 bg-card/90 shadow-sm h-full flex flex-col">
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -65,15 +65,15 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
         </div>
       </CardHeader>
 
-      <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+      <CardContent className="flex-1 flex flex-col">
+        <form onSubmit={handleSubmit} className="space-y-3.5 flex-1 flex flex-col">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="relative">
               <Briefcase className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <Input
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                placeholder="Role title (optional — auto-detected from JD)"
+                placeholder="Role title (optional — auto-detected)"
                 className="pl-8 h-9 text-xs"
               />
             </div>
@@ -82,7 +82,7 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
               <Input
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
-                placeholder="Company name (optional — auto-detected from JD)"
+                placeholder="Company name (optional — auto-detected)"
                 className="pl-8 h-9 text-xs"
               />
             </div>
@@ -95,16 +95,16 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
               if (formError) setFormError(null);
             }}
             placeholder="Paste the complete external Job Description here (responsibilities, required skills, experience, qualifications, location)..."
-            className="min-h-[140px] max-h-[320px] resize-y text-xs sm:text-sm leading-relaxed bg-background/70"
+            className="min-h-[160px] flex-1 max-h-[300px] resize-y text-xs sm:text-sm leading-relaxed bg-background/70"
           />
 
           {formError && (
             <p className="text-xs font-medium text-destructive">{formError}</p>
           )}
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 mt-auto">
             <p className="text-[11px] text-muted-foreground">
-              Pipeline: Eligibility → Resume Selection → Baseline Eval → Up to 3 Critic/Optimize Rounds → 1-Page PDF
+              Eligibility → Selection → Eval → ≤3 Critic/Optimize → 1-Page PDF
             </p>
             <Button
               type="submit"

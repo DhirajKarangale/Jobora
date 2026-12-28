@@ -1,80 +1,33 @@
 
-import os
-import json
 import requests
-from dotenv import load_dotenv
+import json
 
-# Load environment variables
-load_dotenv()
-
-# Get API key
-api_key = os.getenv("LLM_API_KEY")
-
-if not api_key:
-    raise ValueError("LLM_API_KEY not found in environment variables.")
-
-# BazaarLink API configuration
-url = "https://api.bazaarlink.ai/v1/chat/completions"
-
-headers = {
-    "Authorization": f"Bearer {api_key}",
-    "Content-Type": "application/json",
-
-    # Prevent automatic fallback to paid usage
-    "X-Free-Fallback": "false"
-}
-
-data = {
-    "model": "auto:free",
-    "messages": [
-        {
-            "role": "user",
-            "content": "Tell me a joke."
-        }
-    ],
-    "max_tokens": 1000,
-    "temperature": 0.7,
-    "stream": False
-}
+url = "https://api.routeway.ai/v1/models"
 
 try:
-    print("\nCalling BazaarLink API...\n")
-
-    response = requests.post(
-        url,
-        headers=headers,
-        json=data,
-        timeout=120
-    )
-
+    response = requests.get(url, timeout=30)
     response.raise_for_status()
 
-    # Parse complete response
     result = response.json()
 
     print("=" * 60)
-    print("FULL API RESPONSE")
+    print("AVAILABLE ROUTEWAY MODELS")
     print("=" * 60)
 
-    print(json.dumps(result, indent=4, ensure_ascii=False))
+    for model in result.get("data", []):
+        model_id = model.get("id", "")
 
-    print("\n" + "=" * 60)
-    print("LLM RESPONSE")
-    print("=" * 60)
+        print(f"\nModel: {model_id}")
+        print(f"Name: {model.get('name')}")
+        print(f"Context: {model.get('context_length')}")
+        print(f"Pricing: {json.dumps(model.get('pricing', {}))}")
 
-    print(result["choices"][0]["message"]["content"])
+        if ":free" in model_id:
+            print("Free model: YES")
 
-    print("\n" + "=" * 60)
-    print("TOKEN USAGE")
-    print("=" * 60)
-
-    print(json.dumps(result.get("usage", {}), indent=4))
+        print("-" * 50)
 
 except requests.exceptions.RequestException as e:
-    print(f"\nAPI Request Error: {e}")
-
+    print("API Error:", e)
     if e.response is not None:
-        print("Response:", e.response.text)
-
-except (KeyError, ValueError) as e:
-    print(f"\nResponse Parsing Error: {e}")
+        print(e.response.text)

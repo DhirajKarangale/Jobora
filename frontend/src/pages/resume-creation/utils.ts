@@ -1,19 +1,21 @@
 import type { ResumeCreationWorkflow, ResumeWorkflowStatus } from "@/types";
 
 export function formatDurationMs(ms: number | null | undefined): string {
-  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) {
-    return "0.0s";
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms <= 0) {
+    return "0s";
   }
-  if (ms < 1000) {
-    return `${Math.round(ms)}ms`;
-  }
-  const totalSeconds = ms / 1000;
+  const totalSeconds = Math.round(ms / 1000);
   if (totalSeconds < 60) {
-    return `${totalSeconds.toFixed(1)}s`;
+    return `${totalSeconds}s`;
   }
   const mins = Math.floor(totalSeconds / 60);
   const secs = totalSeconds % 60;
-  return `${mins}m ${secs.toFixed(1)}s`;
+  if (mins < 60) {
+    return `${mins}m ${secs}s`;
+  }
+  const hours = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return `${hours}h ${remMins}m ${secs}s`;
 }
 
 export function isTerminalStatus(status: ResumeWorkflowStatus): boolean {

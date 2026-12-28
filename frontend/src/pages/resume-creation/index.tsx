@@ -119,8 +119,24 @@ export function ResumeCreation() {
         </div>
       </div>
 
-      {/* New JD Composer */}
-      <WorkflowComposer onCreate={handleCreate} isCreating={isCreating} />
+      {/* Top Balanced Workspace Row: Composer (7 cols) + Workflows List (5 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div className="lg:col-span-7">
+          <WorkflowComposer onCreate={handleCreate} isCreating={isCreating} />
+        </div>
+        <div className="lg:col-span-5">
+          {isLoading ? (
+            <div className="h-full min-h-[320px] rounded-xl border border-border bg-card animate-pulse" />
+          ) : (
+            <WorkflowList
+              workflows={workflows}
+              selectedId={effectiveSelectedId}
+              onSelect={setSelectedId}
+              nowMs={nowMs}
+            />
+          )}
+        </div>
+      </div>
 
       {error && (
         <div className="p-4 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center gap-2">
@@ -129,34 +145,17 @@ export function ResumeCreation() {
         </div>
       )}
 
-      {/* Master-Detail Workspace: Ongoing & Previous Workflows + Live Inspector */}
-      {isLoading ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 h-80 rounded-2xl border border-border bg-card animate-pulse" />
-          <div className="lg:col-span-7 h-80 rounded-2xl border border-border bg-card animate-pulse" />
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-5">
-            <WorkflowList
-              workflows={workflows}
-              selectedId={effectiveSelectedId}
-              onSelect={setSelectedId}
-              nowMs={nowMs}
-            />
-          </div>
-          <div className="lg:col-span-7">
-            <WorkflowDetail
-              key={selectedWorkflow?.id || "empty"}
-              workflow={selectedWorkflow}
-              nowMs={nowMs}
-              onDecision={submitDecision}
-              isDeciding={isDeciding}
-              onDelete={deleteWorkflow}
-              isDeleting={isDeleting}
-            />
-          </div>
-        </div>
+      {/* Full-Width Selected Workflow Inspector */}
+      {!isLoading && (
+        <WorkflowDetail
+          key={selectedWorkflow?.id || "empty"}
+          workflow={selectedWorkflow}
+          nowMs={nowMs}
+          onDecision={submitDecision}
+          isDeciding={isDeciding}
+          onDelete={deleteWorkflow}
+          isDeleting={isDeleting}
+        />
       )}
     </div>
   );

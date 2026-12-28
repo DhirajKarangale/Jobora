@@ -53,10 +53,10 @@ export function WorkflowList({ workflows, selectedId, onSelect, nowMs }: Workflo
   ];
 
   return (
-    <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden flex flex-col">
-      <div className="p-4 border-b border-border/60 space-y-3">
+    <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex flex-col h-full min-h-[320px] max-h-[420px]">
+      <div className="p-4 border-b border-border/60 space-y-2.5 shrink-0">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold tracking-tight">Workflows</h3>
+          <h3 className="text-sm font-bold tracking-tight">Ongoing & Previous Workflows</h3>
           <span className="text-[11px] text-muted-foreground font-medium">
             {filtered.length} shown
           </span>
@@ -80,7 +80,7 @@ export function WorkflowList({ workflows, selectedId, onSelect, nowMs }: Workflo
         </div>
       </div>
 
-      <div className="divide-y divide-border/50 max-h-[680px] overflow-y-auto">
+      <div className="divide-y divide-border/50 flex-1 overflow-y-auto">
         {filtered.length === 0 ? (
           <div className="p-10 text-center text-muted-foreground space-y-2">
             <Sparkles className="w-8 h-8 mx-auto text-indigo-500/30" />

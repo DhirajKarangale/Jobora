@@ -62,11 +62,11 @@ export function WorkflowDetail({
 
   if (!workflow) {
     return (
-      <Card className="border-dashed border-border/80 bg-card/50 min-h-[420px] flex flex-col items-center justify-center p-8 text-center">
+      <Card className="border-dashed border-border/80 bg-card/50 py-14 flex flex-col items-center justify-center p-8 text-center">
         <FileText className="w-12 h-12 text-indigo-500/30 mb-3" />
-        <h3 className="text-lg font-bold">Select or Start a Workflow</h3>
+        <h3 className="text-lg font-bold">No Workflow Selected</h3>
         <p className="text-xs sm:text-sm text-muted-foreground max-w-md mt-1">
-          Choose an ongoing or previous workflow from the left list to view live multi-agent progress, scores, timing metrics, and generated resumes.
+          Submit a job description above or select an ongoing or previous workflow to view live multi-agent progress, scores, timing metrics, and generated resumes.
         </p>
       </Card>
     );
@@ -91,7 +91,7 @@ export function WorkflowDetail({
 
   return (
     <div className="space-y-5">
-      {/* Header Card */}
+      {/* Full-Width Workflow Overview Card */}
       <Card className="border-border shadow-sm">
         <CardHeader className="pb-4">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -151,13 +151,13 @@ export function WorkflowDetail({
           </div>
         </CardHeader>
 
-        {/* Metrics Strip: Match Score, Selection %, Total Time, Actual Processing Time */}
         <CardContent className="space-y-5">
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-xl bg-teal-500/5 border border-teal-500/20 space-y-1">
+          {/* 4 Balanced Metric Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="p-4 rounded-xl bg-teal-500/5 border border-teal-500/20 space-y-1">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-300">
                 <span>JD Match Score</span>
-                <Target className="w-3.5 h-3.5" />
+                <Target className="w-4 h-4 shrink-0" />
               </div>
               <div className="text-2xl font-black text-foreground tabular-nums">
                 {displayMatch !== null ? `${displayMatch.toFixed(1)}%` : "—"}
@@ -171,10 +171,10 @@ export function WorkflowDetail({
               </div>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-indigo-500/5 border border-indigo-500/20 space-y-1">
+            <div className="p-4 rounded-xl bg-indigo-500/5 border border-indigo-500/20 space-y-1">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
                 <span>Selection %</span>
-                <Gauge className="w-3.5 h-3.5" />
+                <Gauge className="w-4 h-4 shrink-0" />
               </div>
               <div className="text-2xl font-black text-foreground tabular-nums">
                 {displaySelection !== null ? `${displaySelection.toFixed(1)}%` : "—"}
@@ -189,10 +189,10 @@ export function WorkflowDetail({
               </div>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-muted/40 border border-border/60 space-y-1">
+            <div className="p-4 rounded-xl bg-muted/40 border border-border/60 space-y-1">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 <span>Total Time</span>
-                <Clock className="w-3.5 h-3.5" />
+                <Clock className="w-4 h-4 shrink-0" />
               </div>
               <div className="text-2xl font-black text-foreground tabular-nums">
                 {formatDurationMs(liveTotalMs)}
@@ -202,21 +202,21 @@ export function WorkflowDetail({
               </div>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-emerald-500/5 border border-emerald-500/20 space-y-1">
+            <div className="p-4 rounded-xl bg-emerald-500/5 border border-emerald-500/20 space-y-1">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                 <span>Actual Processing</span>
-                <Cpu className="w-3.5 h-3.5" />
+                <Cpu className="w-4 h-4 shrink-0" />
               </div>
               <div className="text-2xl font-black text-foreground tabular-nums">
                 {formatDurationMs(liveActiveMs)}
               </div>
-              <div className="text-[11px] text-muted-foreground truncate">
+              <div className="text-[11px] text-muted-foreground">
                 Excl. queue ({formatDurationMs(workflow.queueTimeMs)}) & wait ({formatDurationMs(workflow.approvalWaitMs)})
               </div>
             </div>
           </div>
 
-          {/* Approval Prompt Banner when Ineligible or No Suitable Resume Found */}
+          {/* Approval Prompt Banner */}
           {workflow.status === "awaiting_approval" && (
             <div className="p-4 sm:p-5 rounded-xl border-2 border-amber-500/40 bg-amber-500/10 space-y-4">
               <div className="flex items-start gap-3">
@@ -299,7 +299,7 @@ export function WorkflowDetail({
             </div>
           )}
 
-          {/* Live Stage Pipeline Stepper */}
+          {/* Full-Width Multi-Agent Stage Pipeline Stepper */}
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs">
               <div className="flex items-center gap-2 font-semibold">
@@ -326,11 +326,11 @@ export function WorkflowDetail({
               />
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
               {steps.map((step, i) => (
                 <div
                   key={step.key}
-                  className={`p-2.5 rounded-xl border text-[11px] transition-colors ${
+                  className={`p-3 rounded-xl border text-xs transition-colors ${
                     step.state === "done"
                       ? "bg-emerald-500/8 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
                       : step.state === "active"
@@ -342,8 +342,8 @@ export function WorkflowDetail({
                             : "bg-muted/30 border-border/50 text-muted-foreground"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1 font-bold">
-                    <span className="truncate">
+                  <div className="flex items-center justify-between gap-1.5 font-bold">
+                    <span>
                       {i + 1}. {step.label}
                     </span>
                     {step.state === "done" && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
@@ -351,17 +351,17 @@ export function WorkflowDetail({
                     {step.state === "paused" && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
                     {step.state === "failed" && <XCircle className="w-3.5 h-3.5 shrink-0" />}
                   </div>
-                  <div className="text-[10px] opacity-80 truncate mt-0.5">{step.agent}</div>
+                  <div className="text-[11px] opacity-80 mt-0.5 truncate">{step.agent}</div>
                 </div>
               ))}
             </div>
 
             <div className="p-3 rounded-xl bg-muted/40 border border-border/50 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 min-w-0">
-                <Badge variant="secondary" className="text-[10px] font-semibold shrink-0">
+                <Badge variant="secondary" className="text-[11px] font-semibold shrink-0">
                   {formatAgentDisplayName(workflow.currentAgent)}
                 </Badge>
-                <span className="text-foreground/90 truncate" title={workflow.currentActivity}>
+                <span className="text-foreground/90 break-words">
                   {workflow.currentActivity || workflow.currentStage}
                 </span>
               </div>
@@ -375,226 +375,232 @@ export function WorkflowDetail({
         </CardContent>
       </Card>
 
-      {/* Final Generated Resume Card */}
-      {workflow.status === "completed" && workflow.resumePath && (
-        <Card className="border-emerald-500/30 bg-emerald-500/5 shadow-sm">
-          <CardHeader className="pb-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <CardTitle className="text-base font-bold flex items-center gap-2 text-emerald-700 dark:text-emerald-300">
-                  <Sparkles className="w-4 h-4" />
-                  Final Generated Resume Ready
-                </CardTitle>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Retained {workflow.bestAttempt === 0 ? "Baseline" : `Optimization Attempt #${workflow.bestAttempt}`} · {workflow.pageCount || 1} page PDF · {workflow.shortlistingChances?.replace(/_/g, " ") || "READY"}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setShowPreview((v) => !v)}
-                  className="h-9 text-xs font-semibold cursor-pointer"
-                >
-                  <Eye className="w-3.5 h-3.5 mr-1.5" />
-                  {showPreview ? "Hide Preview" : "Preview PDF"}
-                </Button>
-                <a href={downloadUrl} download="DhirajKarangale.pdf">
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="h-9 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5 mr-1.5" />
-                    Download Resume
-                  </Button>
-                </a>
-              </div>
-            </div>
-          </CardHeader>
-
-          <CardContent className="space-y-4">
-            {workflow.evaluationSummary && (
-              <p className="text-xs leading-relaxed text-foreground/90 bg-background/70 p-3 rounded-lg border border-border/60">
-                {workflow.evaluationSummary}
-              </p>
-            )}
-
-            {(workflow.matchedKeywords.length > 0 || workflow.missingKeywords.length > 0) && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                {workflow.matchedKeywords.length > 0 && (
-                  <div className="space-y-1.5">
-                    <span className="font-bold text-[11px] uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                      Matched Keywords ({workflow.matchedKeywords.length})
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {workflow.matchedKeywords.slice(0, 18).map((kw, i) => (
-                        <Badge
-                          key={i}
-                          variant="secondary"
-                          className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-[11px]"
-                        >
-                          {kw}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {workflow.missingKeywords.length > 0 && (
-                  <div className="space-y-1.5">
-                    <span className="font-bold text-[11px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                      Remaining Gaps ({workflow.missingKeywords.length})
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {workflow.missingKeywords.slice(0, 15).map((kw, i) => (
-                        <Badge
-                          key={i}
-                          variant="secondary"
-                          className="bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 text-[11px]"
-                        >
-                          {kw}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {showPreview && (
-              <div className="rounded-xl overflow-hidden border border-border bg-background">
-                <iframe
-                  title={`Generated Resume Preview - ${workflow.title}`}
-                  src={previewUrl}
-                  className="w-full h-[640px]"
-                />
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Critic & Evaluation Loop Attempts */}
-      {workflow.attemptHistory.length > 0 && (
-        <Card className="border-border shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-bold">
-              Evaluation & Optimization Critic Loop (Max 3 Attempts)
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {workflow.attemptHistory.map((item) => (
-                <div
-                  key={`${item.attempt}-${item.label}`}
-                  className={`p-3.5 rounded-xl border space-y-2 ${
-                    item.is_best
-                      ? "bg-emerald-500/5 border-emerald-500/35"
-                      : "bg-muted/25 border-border/60"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold">{item.label}</span>
-                    <div className="flex items-center gap-1.5">
-                      {item.is_best && (
-                        <Badge className="bg-emerald-600 text-white text-[10px]">
-                          Best Retained
-                        </Badge>
-                      )}
-                      <Badge variant="outline" className="text-[10px]">
-                        {item.shortlisting_chances?.replace(/_/g, " ") || "—"}
-                      </Badge>
-                    </div>
+      {/* Balanced 2-Column Detail Section */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left 7 Cols: Final Resume + Critic Loop Attempts */}
+        <div className="lg:col-span-7 space-y-5">
+          {workflow.status === "completed" && workflow.resumePath && (
+            <Card className="border-emerald-500/30 bg-emerald-500/5 shadow-sm">
+              <CardHeader className="pb-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <CardTitle className="text-base font-bold flex items-center gap-2 text-emerald-700 dark:text-emerald-300">
+                      <Sparkles className="w-4 h-4" />
+                      Final Generated Resume Ready
+                    </CardTitle>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Retained {workflow.bestAttempt === 0 ? "Baseline" : `Optimization Attempt #${workflow.bestAttempt}`} · {workflow.pageCount || 1} page PDF · {workflow.shortlistingChances?.replace(/_/g, " ") || "READY"}
+                    </p>
                   </div>
 
-                  <div className="flex items-center gap-4 text-xs">
-                    <span>
-                      Match:{" "}
-                      <strong className="tabular-nums">
-                        {item.matching_score !== null ? `${item.matching_score.toFixed(1)}%` : "—"}
-                      </strong>
-                    </span>
-                    <span>
-                      Selection:{" "}
-                      <strong className="tabular-nums">
-                        {item.selection_probability !== null
-                          ? `${item.selection_probability.toFixed(1)}%`
-                          : "—"}
-                      </strong>
-                    </span>
-                    <span className="text-muted-foreground">
-                      {item.page_count ? `${item.page_count}p` : "—"}
-                    </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setShowPreview((v) => !v)}
+                      className="h-9 text-xs font-semibold cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5 mr-1.5" />
+                      {showPreview ? "Hide Preview" : "Preview PDF"}
+                    </Button>
+                    <a href={downloadUrl} download="DhirajKarangale.pdf">
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-9 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5 mr-1.5" />
+                        Download Resume
+                      </Button>
+                    </a>
                   </div>
-
-                  {item.error && (
-                    <p className="text-[11px] text-destructive">{item.error}</p>
-                  )}
                 </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+              </CardHeader>
 
-      {/* Eligibility & Selection Details + Live Agent Activity Log */}
-      <Card className="border-border shadow-sm">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-bold">
-            Live Agent Activity Log ({workflow.progressEvents.length})
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {workflow.eligibilityReasoning && (
-            <div className="p-3 rounded-xl bg-muted/35 border border-border/50 text-xs space-y-1">
-              <span className="font-bold text-[11px] uppercase tracking-wider text-muted-foreground block">
-                Eligibility Assessment ({workflow.isEligible ? "Eligible" : "Ineligible"})
-              </span>
-              <p className="text-foreground/90 leading-relaxed">{workflow.eligibilityReasoning}</p>
-            </div>
+              <CardContent className="space-y-4">
+                {workflow.evaluationSummary && (
+                  <p className="text-xs leading-relaxed text-foreground/90 bg-background/70 p-3 rounded-lg border border-border/60">
+                    {workflow.evaluationSummary}
+                  </p>
+                )}
+
+                {(workflow.matchedKeywords.length > 0 || workflow.missingKeywords.length > 0) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    {workflow.matchedKeywords.length > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="font-bold text-[11px] uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                          Matched Keywords ({workflow.matchedKeywords.length})
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {workflow.matchedKeywords.slice(0, 18).map((kw, i) => (
+                            <Badge
+                              key={i}
+                              variant="secondary"
+                              className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-[11px]"
+                            >
+                              {kw}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {workflow.missingKeywords.length > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="font-bold text-[11px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                          Remaining Gaps ({workflow.missingKeywords.length})
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {workflow.missingKeywords.slice(0, 15).map((kw, i) => (
+                            <Badge
+                              key={i}
+                              variant="secondary"
+                              className="bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 text-[11px]"
+                            >
+                              {kw}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {showPreview && (
+                  <div className="rounded-xl overflow-hidden border border-border bg-background">
+                    <iframe
+                      title={`Generated Resume Preview - ${workflow.title}`}
+                      src={previewUrl}
+                      className="w-full h-[640px]"
+                    />
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           )}
 
-          <div className="max-h-[280px] overflow-y-auto space-y-2 pr-1">
-            {workflow.progressEvents.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No events recorded yet.</p>
-            ) : (
-              [...workflow.progressEvents].reverse().map((evt, idx) => (
-                <div
-                  key={`${evt.timestamp}-${idx}`}
-                  className="flex items-start gap-2.5 text-xs p-2.5 rounded-lg bg-muted/25 border border-border/40"
-                >
-                  <span className="text-[10px] font-mono text-muted-foreground shrink-0 mt-0.5 tabular-nums">
-                    {new Date(evt.timestamp).toLocaleTimeString()}
-                  </span>
-                  <Badge variant="outline" className="text-[10px] shrink-0">
-                    {formatAgentDisplayName(evt.agent)}
-                  </Badge>
-                  <span className="text-foreground/90 leading-snug break-words">{evt.message}</span>
-                </div>
-              ))
-            )}
-          </div>
+          {workflow.attemptHistory.length > 0 && (
+            <Card className="border-border shadow-sm">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-bold">
+                  Evaluation & Optimization Critic Loop (Max 3 Attempts)
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {workflow.attemptHistory.map((item) => (
+                    <div
+                      key={`${item.attempt}-${item.label}`}
+                      className={`p-3.5 rounded-xl border space-y-2 ${
+                        item.is_best
+                          ? "bg-emerald-500/5 border-emerald-500/35"
+                          : "bg-muted/25 border-border/60"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold">{item.label}</span>
+                        <div className="flex items-center gap-1.5">
+                          {item.is_best && (
+                            <Badge className="bg-emerald-600 text-white text-[10px]">
+                              Best Retained
+                            </Badge>
+                          )}
+                          <Badge variant="outline" className="text-[10px]">
+                            {item.shortlisting_chances?.replace(/_/g, " ") || "—"}
+                          </Badge>
+                        </div>
+                      </div>
 
-          <div className="pt-2 border-t border-border/50">
-            <button
-              type="button"
-              onClick={() => setShowJd((v) => !v)}
-              className="flex items-center gap-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-            >
-              {showJd ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              {showJd ? "Hide Submitted Job Description" : "View Submitted Job Description"}
-            </button>
-            {showJd && (
-              <pre className="mt-2 whitespace-pre-wrap text-xs font-sans text-foreground/85 bg-muted/30 p-3.5 rounded-xl border border-border/50 max-h-[300px] overflow-y-auto">
-                {workflow.jdText}
-              </pre>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+                      <div className="flex items-center gap-4 text-xs">
+                        <span>
+                          Match:{" "}
+                          <strong className="tabular-nums">
+                            {item.matching_score !== null ? `${item.matching_score.toFixed(1)}%` : "—"}
+                          </strong>
+                        </span>
+                        <span>
+                          Selection:{" "}
+                          <strong className="tabular-nums">
+                            {item.selection_probability !== null
+                              ? `${item.selection_probability.toFixed(1)}%`
+                              : "—"}
+                          </strong>
+                        </span>
+                        <span className="text-muted-foreground">
+                          {item.page_count ? `${item.page_count}p` : "—"}
+                        </span>
+                      </div>
+
+                      {item.error && (
+                        <p className="text-[11px] text-destructive">{item.error}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
+        {/* Right 5 Cols: Eligibility + Live Agent Activity Log + Submitted JD */}
+        <div className="lg:col-span-5">
+          <Card className="border-border shadow-sm">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-bold">
+                Live Agent Activity Log ({workflow.progressEvents.length})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {workflow.eligibilityReasoning && (
+                <div className="p-3 rounded-xl bg-muted/35 border border-border/50 text-xs space-y-1">
+                  <span className="font-bold text-[11px] uppercase tracking-wider text-muted-foreground block">
+                    Eligibility Assessment ({workflow.isEligible ? "Eligible" : "Ineligible"})
+                  </span>
+                  <p className="text-foreground/90 leading-relaxed">{workflow.eligibilityReasoning}</p>
+                </div>
+              )}
+
+              <div className="max-h-[340px] overflow-y-auto space-y-2 pr-1">
+                {workflow.progressEvents.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No events recorded yet.</p>
+                ) : (
+                  [...workflow.progressEvents].reverse().map((evt, idx) => (
+                    <div
+                      key={`${evt.timestamp}-${idx}`}
+                      className="flex items-start gap-2 text-xs p-2.5 rounded-lg bg-muted/25 border border-border/40"
+                    >
+                      <span className="text-[10px] font-mono text-muted-foreground shrink-0 mt-0.5 tabular-nums">
+                        {new Date(evt.timestamp).toLocaleTimeString()}
+                      </span>
+                      <Badge variant="outline" className="text-[10px] shrink-0">
+                        {formatAgentDisplayName(evt.agent)}
+                      </Badge>
+                      <span className="text-foreground/90 leading-snug break-words">{evt.message}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-border/50">
+                <button
+                  type="button"
+                  onClick={() => setShowJd((v) => !v)}
+                  className="flex items-center gap-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                >
+                  {showJd ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  {showJd ? "Hide Submitted Job Description" : "View Submitted Job Description"}
+                </button>
+                {showJd && (
+                  <pre className="mt-2 whitespace-pre-wrap text-xs font-sans text-foreground/85 bg-muted/30 p-3.5 rounded-xl border border-border/50 max-h-[300px] overflow-y-auto">
+                    {workflow.jdText}
+                  </pre>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
     </div>
   );
 }
