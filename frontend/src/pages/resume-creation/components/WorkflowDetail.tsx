@@ -22,7 +22,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getWorkflowResumeDownloadUrl } from "@/api/resumeCreation";
-import type { ResumeCreationWorkflow } from "@/types";
+import { JOB_STATUS_CONFIG } from "@/components/jobStatusMeta";
+import type { JobStatus, ResumeCreationWorkflow } from "@/types";
+import { WorkflowJobStatusControl } from "./WorkflowJobStatusControl";
 import {
   computeLiveActiveMs,
   computeLiveTotalMs,
@@ -44,6 +46,13 @@ interface WorkflowDetailProps {
   isDeciding: boolean;
   onDelete: (workflowId: string) => Promise<unknown>;
   isDeleting: boolean;
+  onSaveJobStatus: (payload: {
+    workflowId: string;
+    status: JobStatus;
+    jobUrl?: string;
+    externalJobId?: string;
+  }) => Promise<unknown>;
+  isSavingJobStatus: boolean;
 }
 
 const RESUME_PROFILES = ["AI", "MERN", "Java"] as const;
@@ -55,6 +64,8 @@ export function WorkflowDetail({
   isDeciding,
   onDelete,
   isDeleting,
+  onSaveJobStatus,
+  isSavingJobStatus,
 }: WorkflowDetailProps) {
   const [selectedOverrideProfile, setSelectedOverrideProfile] = useState<string>("");
   const [showPreview, setShowPreview] = useState(false);
@@ -119,6 +130,14 @@ export function WorkflowDetail({
                     Tier: {workflow.matchTier}
                   </Badge>
                 )}
+                {workflow.jobStatus && (
+                  <Badge
+                    variant="outline"
+                    className={`text-[11px] ${JOB_STATUS_CONFIG[workflow.jobStatus].badgeClass}`}
+                  >
+                    Saved: {JOB_STATUS_CONFIG[workflow.jobStatus].label}
+                  </Badge>
+                )}
               </div>
 
               <CardTitle className="text-xl font-extrabold tracking-tight break-words">
@@ -128,26 +147,48 @@ export function WorkflowDetail({
               <p className="text-xs text-muted-foreground">
                 Started {workflow.createdAt ? new Date(workflow.createdAt).toLocaleString() : "—"}
                 {workflow.matchedRole ? ` · Matched Role: ${workflow.matchedRole}` : ""}
+                {workflow.externalJobId ? ` · Job ID: ${workflow.externalJobId}` : ""}
+                {workflow.jobUrl ? (
+                  <>
+                    {" · "}
+                    <a
+                      href={workflow.jobUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-indigo-600 dark:text-indigo-400 hover:underline"
+                    >
+                      Job Link
+                    </a>
+                  </>
+                ) : null}
               </p>
             </div>
 
-            {isDeletableStatus(workflow.status) && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={isDeleting}
-                onClick={() => {
-                  if (confirm("Delete this workflow record and its generated resume?")) {
-                    void onDelete(workflow.id);
-                  }
-                }}
-                className="text-xs text-destructive hover:bg-destructive/10 border-destructive/25 shrink-0 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5 mr-1.5" />
-                Delete
-              </Button>
-            )}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <WorkflowJobStatusControl
+                workflow={workflow}
+                onSaveStatus={onSaveJobStatus}
+                isSaving={isSavingJobStatus}
+              />
+
+              {isDeletableStatus(workflow.status) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isDeleting}
+                  onClick={() => {
+                    if (confirm("Delete this workflow record and its generated resume?")) {
+                      void onDelete(workflow.id);
+                    }
+                  }}
+                  className="text-xs h-8 text-destructive hover:bg-destructive/10 border-destructive/25 shrink-0 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5 mr-1.5" />
+                  Delete
+                </Button>
+              )}
+            </div>
           </div>
         </CardHeader>
 

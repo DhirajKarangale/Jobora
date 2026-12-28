@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { JOB_STATUS_CONFIG } from "@/components/jobStatusMeta";
 import type { WorkflowFilterCategory } from "@/api/resumeCreation";
 import type { ResumeCreationWorkflow } from "@/types";
 import {
@@ -234,6 +235,13 @@ export function WorkflowList({
                       {wf.finalSelectionProbability !== null && (
                         <span className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-semibold">
                           {wf.finalSelectionProbability.toFixed(1)}% Sel
+                        </span>
+                      )}
+                      {wf.jobStatus && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded border font-semibold ${JOB_STATUS_CONFIG[wf.jobStatus].badgeClass}`}
+                        >
+                          {JOB_STATUS_CONFIG[wf.jobStatus].label}
                         </span>
                       )}
                     </div>

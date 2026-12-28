@@ -151,6 +151,10 @@ export interface ResumeCreationWorkflow {
   matchedKeywords: string[];
   missingKeywords: string[];
   gapAnalysis: Record<string, unknown> | null;
+  jobStatus: JobStatus | null;
+  jobUrl: string | null;
+  externalJobId: string | null;
+  jobRecordId: string | null;
   errorMessage: string | null;
   createdAt: string | null;
   startedAt: string | null;

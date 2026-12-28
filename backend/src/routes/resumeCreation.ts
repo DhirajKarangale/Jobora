@@ -10,10 +10,12 @@ import {
   getResumeWorkflowById,
   listResumeWorkflows,
   markWorkflowFailed,
+  saveWorkflowJobStatus,
   submitWorkflowApprovalDecision,
   type ResumeCreationWorkflowDTO,
   type WorkflowFilterCategory,
 } from "../cloud/db/resumeCreation.ts";
+import { isValidJobStatus } from "../utils/constants.ts";
 import {
   dispatchResumeWorkflow,
   dispatchStartWorkflow,
@@ -247,6 +249,43 @@ export async function deleteWorkflowsByCategoryHandler(req: Request, res: Respon
   } catch (error) {
     console.error("Failed to delete workflows by category:", error);
     res.status(500).json({ error: "Failed to delete workflows in category" });
+  }
+}
+
+export async function updateWorkflowJobStatusHandler(req: Request, res: Response): Promise<void> {
+  try {
+    const workflowId = String(req.params.workflowId || "").trim();
+    const { status, jobUrl, externalJobId } = req.body ?? {};
+
+    if (!workflowId || !isValidJobStatus(status)) {
+      res.status(400).json({
+        error:
+          "Invalid or missing status. Must be one of: review_pending, open_to_apply, applied, expired, not_eligible",
+      });
+      return;
+    }
+
+    const updated = await saveWorkflowJobStatus(workflowId, {
+      status,
+      jobUrl: typeof jobUrl === "string" ? jobUrl : undefined,
+      externalJobId: typeof externalJobId === "string" ? externalJobId : undefined,
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: "Workflow not found" });
+      return;
+    }
+
+    broadcastWorkflowEvent("workflow_updated", updated);
+    res.json({ workflow: updated });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to save job status";
+    const statusCode =
+      message.includes("Job URL") || message.includes("Job ID") ? 400 : 500;
+    if (statusCode === 500) {
+      console.error("Failed to save workflow job status:", error);
+    }
+    res.status(statusCode).json({ error: message });
   }
 }
 

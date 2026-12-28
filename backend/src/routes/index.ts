@@ -13,6 +13,7 @@ import {
   listWorkflowsHandler,
   streamWorkflowsHandler,
   submitWorkflowDecisionHandler,
+  updateWorkflowJobStatusHandler,
 } from "./resumeCreation.ts";
 
 const router = Router();
@@ -41,6 +42,7 @@ router.get("/resume-creation/workflows/stream", streamWorkflowsHandler);
 router.post("/resume-creation/workflows", createWorkflowHandler);
 router.get("/resume-creation/workflows/:workflowId", getWorkflowHandler);
 router.post("/resume-creation/workflows/:workflowId/decision", submitWorkflowDecisionHandler);
+router.patch("/resume-creation/workflows/:workflowId/job-status", updateWorkflowJobStatusHandler);
 router.get("/resume-creation/workflows/:workflowId/download", downloadWorkflowResumeHandler);
 router.delete("/resume-creation/workflows/:workflowId", deleteWorkflowHandler);
 router.post("/resume-creation/internal/events", internalWorkflowEventHandler);

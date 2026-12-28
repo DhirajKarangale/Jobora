@@ -19,6 +19,7 @@ export const ENDPOINTS = {
   RESUME_CREATION_STREAM: "/api/resume-creation/workflows/stream",
   RESUME_CREATION_WORKFLOW: (id: string) => `/api/resume-creation/workflows/${encodeURIComponent(id)}`,
   RESUME_CREATION_DECISION: (id: string) => `/api/resume-creation/workflows/${encodeURIComponent(id)}/decision`,
+  RESUME_CREATION_JOB_STATUS: (id: string) => `/api/resume-creation/workflows/${encodeURIComponent(id)}/job-status`,
   RESUME_CREATION_DOWNLOAD: (id: string) => `/api/resume-creation/workflows/${encodeURIComponent(id)}/download`,
 };
 

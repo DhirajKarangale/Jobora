@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./queries";
 import { ENDPOINTS, getApiUrl } from "./constants";
-import type { ResumeCreationWorkflow } from "@/types";
+import type { JobStatus, ResumeCreationWorkflow } from "@/types";
 
 export const RESUME_WORKFLOWS_QUERY_KEY = ["resumeCreationWorkflows"] as const;
 
@@ -54,6 +54,23 @@ export async function deleteWorkflowsByCategoryRequest(
     { params: { category } }
   );
   return response.data;
+}
+
+export async function updateWorkflowJobStatusRequest(payload: {
+  workflowId: string;
+  status: JobStatus;
+  jobUrl?: string;
+  externalJobId?: string;
+}): Promise<ResumeCreationWorkflow> {
+  const response = await api.patch<{ workflow: ResumeCreationWorkflow }>(
+    ENDPOINTS.RESUME_CREATION_JOB_STATUS(payload.workflowId),
+    {
+      status: payload.status,
+      jobUrl: payload.jobUrl,
+      externalJobId: payload.externalJobId,
+    }
+  );
+  return response.data.workflow;
 }
 
 export function getWorkflowResumeDownloadUrl(workflowId: string, inline = false): string {
@@ -209,6 +226,18 @@ export function useResumeCreationWorkflows() {
     },
   });
 
+  const jobStatusMutation = useMutation({
+    mutationFn: updateWorkflowJobStatusRequest,
+    onSuccess: (updated) => {
+      queryClient.setQueryData<ResumeCreationWorkflow[]>(
+        RESUME_WORKFLOWS_QUERY_KEY,
+        (old) => upsertWorkflow(old, updated)
+      );
+      queryClient.invalidateQueries({ queryKey: ["eligibleJobs"] });
+      queryClient.invalidateQueries({ queryKey: ["analytics"] });
+    },
+  });
+
   return {
     workflows: query.data || [],
     isLoading: query.isLoading,
@@ -225,5 +254,7 @@ export function useResumeCreationWorkflows() {
     deletingWorkflowId: deleteMutation.variables,
     deleteWorkflowsByCategory: deleteCategoryMutation.mutateAsync,
     isDeletingCategory: deleteCategoryMutation.isPending,
+    updateJobStatus: jobStatusMutation.mutateAsync,
+    isUpdatingJobStatus: jobStatusMutation.isPending,
   };
 }

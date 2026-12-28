@@ -21,6 +21,8 @@ export function ResumeCreation() {
     deletingWorkflowId,
     deleteWorkflowsByCategory,
     isDeletingCategory,
+    updateJobStatus,
+    isUpdatingJobStatus,
   } = useResumeCreationWorkflows();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -163,6 +165,8 @@ export function ResumeCreation() {
           isDeciding={isDeciding}
           onDelete={deleteWorkflow}
           isDeleting={isDeleting}
+          onSaveJobStatus={updateJobStatus}
+          isSavingJobStatus={isUpdatingJobStatus}
         />
       )}
     </div>

@@ -52,6 +52,10 @@ CREATE TABLE IF NOT EXISTS resume_creation_workflows (
   matched_keywords JSONB NOT NULL DEFAULT '[]'::jsonb,
   missing_keywords JSONB NOT NULL DEFAULT '[]'::jsonb,
   gap_analysis JSONB,
+  job_status TEXT,
+  job_url TEXT,
+  external_job_id TEXT,
+  job_record_id UUID,
   error_message TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   started_at TIMESTAMPTZ,
@@ -66,6 +70,10 @@ CREATE TABLE IF NOT EXISTS resume_creation_workflows (
 );
 CREATE INDEX IF NOT EXISTS idx_rcw_created_at ON resume_creation_workflows (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_rcw_status ON resume_creation_workflows (status);
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS job_status TEXT;
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS job_url TEXT;
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS external_job_id TEXT;
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS job_record_id UUID;
 """
 
 _JSONB_COLUMNS = frozenset({
