@@ -1,15 +1,21 @@
+"""FastAPI service replacing stdlib ThreadingHTTPServer for concurrent external resume workflows."""
+
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json
+from contextlib import asynccontextmanager
+import hmac
 import logging
 import os
-import signal
 import sys
 import threading
 import time
+from typing import Optional
+
 from dotenv import load_dotenv
+from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field
+import uvicorn
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 SRC_DIR = os.path.abspath(os.path.join(CURRENT_DIR, ".."))
@@ -26,6 +32,7 @@ if not logging.getLogger().handlers:
 from agents.coordinator.coordinator import get_default_coordinator
 from external_resume.repository import WorkflowRepository
 from external_resume.workflow_runner import ExternalResumeWorkflowRunner
+from utils.db import close_db_pool
 from utils.profile_parser import parse_candidate_profile
 
 logger = logging.getLogger(__name__)
@@ -41,6 +48,23 @@ def _parse_int_env(name: str, default: int, minimum: int = 1) -> int:
         return default
 
 
+class StartWorkflowRequest(BaseModel):
+    workflow_id: Optional[str] = None
+    workflowId: Optional[str] = None
+
+    def resolved_id(self) -> str:
+        return str(self.workflow_id or self.workflowId or "").strip()
+
+
+class ResumeWorkflowRequest(StartWorkflowRequest):
+    profile_name: Optional[str] = Field(default=None)
+    profileName: Optional[str] = Field(default=None)
+
+    def resolved_profile(self) -> Optional[str]:
+        val = self.profile_name or self.profileName
+        return str(val).strip() if val else None
+
+
 class ExternalResumeServiceState:
     def __init__(self, max_workers: int) -> None:
         self.repo = WorkflowRepository()
@@ -49,7 +73,6 @@ class ExternalResumeServiceState:
         if interrupted:
             logger.warning("Marked %d stale running workflow(s) as failed after restart.", interrupted)
 
-        # Warm shared caches once on startup before concurrent tasks arrive.
         parse_candidate_profile()
         self.coordinator = get_default_coordinator()
         self.runner = ExternalResumeWorkflowRunner(self.repo, coordinator=self.coordinator)
@@ -83,7 +106,7 @@ class ExternalResumeServiceState:
 
         self.executor.submit(_task)
 
-    def submit_resume(self, workflow_id: str, profile_name: str | None = None) -> None:
+    def submit_resume(self, workflow_id: str, profile_name: Optional[str] = None) -> None:
         enqueued_mono = time.monotonic()
         with self._lock:
             self._queued_count += 1
@@ -109,83 +132,72 @@ class ExternalResumeServiceState:
                 "queuedTasks": self._queued_count,
             }
 
+    def shutdown(self) -> None:
+        self.executor.shutdown(wait=False)
+        close_db_pool()
 
-def make_handler(state: ExternalResumeServiceState):
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args) -> None:
-            logger.debug("HTTP %s", format % args)
 
-        def _send_json(self, status_code: int, payload: dict) -> None:
-            body = json.dumps(payload).encode("utf-8")
-            self.send_response(status_code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+def _verify_token(x_internal_token: Optional[str]) -> None:
+    expected = os.getenv("EXTERNAL_RESUME_AUTH_TOKEN", "").strip()
+    if not expected:
+        return
+    if not x_internal_token or not hmac.compare_digest(x_internal_token.strip(), expected):
+        raise HTTPException(status_code=401, detail="Unauthorized internal request")
 
-        def _read_json(self) -> dict:
-            length = int(self.headers.get("Content-Length", "0") or 0)
-            if length <= 0:
-                return {}
-            raw = self.rfile.read(length).decode("utf-8")
-            return json.loads(raw) if raw else {}
 
-        def do_GET(self) -> None:
-            if self.path == "/health":
-                self._send_json(200, state.stats())
-                return
-            self._send_json(404, {"error": "Not found"})
+def create_app() -> FastAPI:
+    state_holder: dict[str, ExternalResumeServiceState] = {}
 
-        def do_POST(self) -> None:
-            try:
-                data = self._read_json()
-            except Exception as err:
-                self._send_json(400, {"error": f"Invalid JSON body: {err}"})
-                return
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        max_workers = _parse_int_env("EXTERNAL_RESUME_MAX_WORKERS", 4, minimum=1)
+        state = ExternalResumeServiceState(max_workers=max_workers)
+        state_holder["state"] = state
+        logger.info("External resume FastAPI service ready (max_workers=%d)", max_workers)
+        try:
+            yield
+        finally:
+            state.shutdown()
 
-            workflow_id = str(data.get("workflow_id") or data.get("workflowId") or "").strip()
-            if not workflow_id:
-                self._send_json(400, {"error": "Missing workflow_id"})
-                return
+    app = FastAPI(title="Jobora External Resume Service", lifespan=lifespan)
 
-            if self.path == "/workflows/start":
-                state.submit_start(workflow_id)
-                self._send_json(202, {"accepted": True, "workflowId": workflow_id})
-                return
+    @app.get("/health")
+    def health():
+        return state_holder["state"].stats()
 
-            if self.path == "/workflows/resume":
-                profile_name = data.get("profile_name") or data.get("profileName")
-                state.submit_resume(workflow_id, profile_name=profile_name)
-                self._send_json(202, {"accepted": True, "workflowId": workflow_id})
-                return
+    @app.post("/workflows/start", status_code=202)
+    def start_workflow(
+        body: StartWorkflowRequest,
+        x_internal_token: Optional[str] = Header(default=None),
+    ):
+        _verify_token(x_internal_token)
+        wf_id = body.resolved_id()
+        if not wf_id:
+            raise HTTPException(status_code=400, detail="Missing workflow_id")
+        state_holder["state"].submit_start(wf_id)
+        return {"accepted": True, "workflowId": wf_id}
 
-            self._send_json(404, {"error": "Not found"})
+    @app.post("/workflows/resume", status_code=202)
+    def resume_workflow(
+        body: ResumeWorkflowRequest,
+        x_internal_token: Optional[str] = Header(default=None),
+    ):
+        _verify_token(x_internal_token)
+        wf_id = body.resolved_id()
+        if not wf_id:
+            raise HTTPException(status_code=400, detail="Missing workflow_id")
+        state_holder["state"].submit_resume(wf_id, profile_name=body.resolved_profile())
+        return {"accepted": True, "workflowId": wf_id}
 
-    return Handler
+    return app
+
+
+app = create_app()
 
 
 def main() -> None:
     port = _parse_int_env("EXTERNAL_RESUME_SERVICE_PORT", 2405, minimum=1024)
-    max_workers = _parse_int_env("EXTERNAL_RESUME_MAX_WORKERS", 4, minimum=1)
-
-    state = ExternalResumeServiceState(max_workers=max_workers)
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(state))
-    server.daemon_threads = True
-
-    def _shutdown(signum, frame):
-        logger.info("Shutting down external resume service (signal %s)...", signum)
-        threading.Thread(target=server.shutdown, daemon=True).start()
-
-    signal.signal(signal.SIGINT, _shutdown)
-    signal.signal(signal.SIGTERM, _shutdown)
-
-    logger.info("External resume service listening on http://127.0.0.1:%d (max_workers=%d)", port, max_workers)
-    sys.stdout.flush()
-    try:
-        server.serve_forever()
-    finally:
-        server.server_close()
-        state.executor.shutdown(wait=False)
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
 
 
 if __name__ == "__main__":

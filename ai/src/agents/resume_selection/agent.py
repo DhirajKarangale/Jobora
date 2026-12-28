@@ -102,38 +102,52 @@ class ResumeSelectionAgent(BaseAgent[ResumeSelectionRequest, ResumeSelectionResu
         reasoning = ""
         used_fallback = False
 
-        allow_llm = bool(request.allow_llm and self.config.get("allow_llm", True))
-        if allow_llm and request.raw_text.strip():
-            try:
-                prompt = get_resume_selection_prompt(
-                    request.structured_data,
-                    resume_profiles_text,
-                    job_role=request.job_role,
-                    role_category=role_category if role_category in VALID_RESUMES else "",
-                )
-                models = self.config.get("models", ELIGIBILITY_MODELS)
-                llm_result = self._llm_provider.generate_json(
-                    prompt,
-                    temperature=0.0,
-                    model_names=models,
-                )
-                if isinstance(llm_result, dict) and llm_result:
-                    fit_resume = _normalize_resume_choice(llm_result.get("fit_resume", ""))
-                    secondary_raw = _normalize_resume_choice(llm_result.get("secondary_resume", ""))
-                    secondary_resume = secondary_raw if secondary_raw and secondary_raw != fit_resume else None
-                    reasoning = str(llm_result.get("reasoning") or "").strip()
-                else:
-                    raise ValueError("LLM output did not return valid non-empty JSON dict.")
-            except AllTokensExhaustedException:
-                raise
-            except Exception as err:
-                logger.warning(
-                    "Resume selector LLM failed for role '%s'; using deterministic fallback: %s",
-                    request.job_role,
-                    err,
-                )
-                reasoning = f"Fallback selection used ({str(err)[:120]})."
-                used_fallback = True
+        # When role_category is already verified ('AI', 'MERN', 'Java'), skip the redundant LLM call
+        # because the strict alignment invariant below always enforces fit_resume == role_category.
+        if role_category in VALID_RESUMES:
+            _, fb_secondary = select_resume_deterministically(
+                request.structured_data,
+                job_role=request.job_role,
+                raw_text=request.raw_text,
+                role_category=role_category,
+            )
+            fit_resume = role_category
+            secondary_resume = fb_secondary if (fb_secondary in VALID_RESUMES and fb_secondary != fit_resume) else None
+            reasoning = f"Aligned deterministically to classified track '{fit_resume}'."
+            used_fallback = False
+        else:
+            allow_llm = bool(request.allow_llm and self.config.get("allow_llm", True))
+            if allow_llm and request.raw_text.strip():
+                try:
+                    prompt = get_resume_selection_prompt(
+                        request.structured_data,
+                        resume_profiles_text,
+                        job_role=request.job_role,
+                        role_category="",
+                    )
+                    models = self.config.get("models", ELIGIBILITY_MODELS)
+                    llm_result = self._llm_provider.generate_json(
+                        prompt,
+                        temperature=0.0,
+                        model_names=models,
+                    )
+                    if isinstance(llm_result, dict) and llm_result:
+                        fit_resume = _normalize_resume_choice(llm_result.get("fit_resume", ""))
+                        secondary_raw = _normalize_resume_choice(llm_result.get("secondary_resume", ""))
+                        secondary_resume = secondary_raw if secondary_raw and secondary_raw != fit_resume else None
+                        reasoning = str(llm_result.get("reasoning") or "").strip()
+                    else:
+                        raise ValueError("LLM output did not return valid non-empty JSON dict.")
+                except AllTokensExhaustedException:
+                    raise
+                except Exception as err:
+                    logger.warning(
+                        "Resume selector LLM failed for role '%s'; using deterministic fallback: %s",
+                        request.job_role,
+                        err,
+                    )
+                    reasoning = f"Fallback selection used ({str(err)[:120]})."
+                    used_fallback = True
 
         # Strict alignment invariant: classified AI -> AI, MERN -> MERN, Java -> Java
         if role_category in VALID_RESUMES and fit_resume != role_category:

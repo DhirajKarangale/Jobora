@@ -15,10 +15,7 @@ from agents.resume_optimization.prompts import (
     get_resume_rules_repair_prompt,
     get_resume_slot_optimization_prompt,
 )
-from agents.resume_optimization.rules_validator import (
-    load_resume_creation_rules,
-    validate_latex_against_rules,
-)
+from agents.resume_optimization.rules_validator import validate_latex_against_rules
 from agents.resume_optimization.template import (
     ResumeContentSlots,
     ResumeTemplate,
@@ -32,7 +29,7 @@ from utils.profile_parser import parse_candidate_profile
 
 logger = logging.getLogger(__name__)
 
-_MAX_RULE_REPAIR_ROUNDS = 2
+_MAX_RULE_REPAIR_ROUNDS = 1
 
 
 def _strip_thinking_and_fences(raw_text: str) -> str:
@@ -338,15 +335,69 @@ def _build_factual_profile_truth() -> str:
     parsed = parse_candidate_profile()
     compact = str(parsed.get("compact_profile") or "").strip()
     if compact:
-        # Remove redundant projects/skills repetition already passed in PROJECT_CATALOG and template
         marker = re.search(r"(?m)^PROJECTS(?: CATALOG)?:", compact)
         if marker:
             compact = compact[: marker.start()].strip()
-        if len(compact) > 4500:
-            compact = compact[:4500].rsplit("\n", 1)[0].strip()
+        if len(compact) > 3000:
+            compact = compact[:3000].rsplit("\n", 1)[0].strip()
         return compact
-    evidence = str(parsed.get("evidence_summary") or "").strip()
-    return (evidence or str(parsed.get("profile_text") or ""))[:4500]
+    return str(parsed.get("profile_text") or "")[:3000]
+
+
+def _select_relevant_catalog_projects(
+    catalog_payload: List[Dict[str, Any]],
+    job_info: Dict[str, Any],
+    template_titles: Set[str],
+    max_projects: int = 4,
+) -> List[Dict[str, Any]]:
+    """Select the top-K most relevant catalog projects (always keeping current template projects) to save tokens."""
+    if len(catalog_payload) <= max_projects:
+        return catalog_payload
+
+    jd_terms = {
+        tok
+        for field in ("required_core_skills", "preferred_skills", "secondary_skills", "domain", "role")
+        for tok in re.findall(
+            r"[a-z0-9+#.-]{2,}",
+            (
+                " ".join(str(x) for x in (job_info.get(field) or []))
+                if isinstance(job_info.get(field), list)
+                else str(job_info.get(field) or "")
+            ).lower(),
+        )
+    }
+
+    jd_query = " ".join(
+        str(job_info.get(f) or "")
+        for f in ("role", "domain", "required_core_skills", "preferred_skills")
+    )
+    emb_scores: Dict[str, float] = {}
+    try:
+        from matching.embeddings import cosine_similarity, embed_documents, embed_query
+
+        q_vec = embed_query(jd_query)
+        proj_texts = [
+            f"{p.get('title', '')}. {p.get('default_tech_stack', '')}. {p.get('summary', '')}"
+            for p in catalog_payload
+        ]
+        p_vecs = embed_documents(proj_texts)
+        if q_vec is not None and p_vecs and len(p_vecs) == len(proj_texts):
+            for p, p_vec in zip(catalog_payload, p_vecs):
+                emb_scores[str(p.get("title") or "").strip().lower()] = max(0.0, cosine_similarity(q_vec, p_vec))
+    except Exception:
+        emb_scores = {}
+
+    def _score_proj(proj: Dict[str, Any]) -> Tuple[float, int]:
+        title = str(proj.get("title") or "").strip().lower()
+        is_current = 1 if title in template_titles else 0
+        blob = f"{title} {proj.get('default_tech_stack', '')} {proj.get('summary', '')} {' '.join(str(h) for h in (proj.get('highlights') or []))}".lower()
+        proj_tokens = set(re.findall(r"[a-z0-9+#.-]{2,}", blob))
+        overlap = float(len(jd_terms & proj_tokens)) if jd_terms else 0.0
+        sem_boost = emb_scores.get(title, 0.0) * 6.0
+        return (overlap + sem_boost + (2.0 if is_current else 0.0), is_current)
+
+    ranked = sorted(catalog_payload, key=_score_proj, reverse=True)
+    return ranked[:max_projects]
 
 
 def _normalize_infy_role(raw_role: Any, orig_role: str) -> str:
@@ -847,12 +898,12 @@ def repair_resume_latex_with_llm(
     reference_latex: str = "",
     *,
     llm_text_fn: Optional[Callable[[str, float], str]] = None,
+    max_rounds: Optional[int] = None,
 ) -> str:
-    """Ask the LLM (with FULL Resume_Creation_Rules.md) to fix specific LaTeX or PDF rule violations."""
+    """Ask the LLM to fix specific LaTeX or PDF rule violations using surgical patches."""
     if not violations:
         return latex_source
 
-    rules_text = load_resume_creation_rules()
     allowed_urls = _get_allowed_catalog_urls()
     current = latex_source
     _, pre_latex_violations = validate_latex_against_rules(
@@ -861,12 +912,12 @@ def repair_resume_latex_with_llm(
         allowed_urls=allowed_urls,
     )
     current_violations = list(dict.fromkeys(list(violations) + pre_latex_violations))
+    rounds = max(1, int(max_rounds if max_rounds is not None else _MAX_RULE_REPAIR_ROUNDS))
 
-    for rnd in range(1, _MAX_RULE_REPAIR_ROUNDS + 1):
+    for rnd in range(1, rounds + 1):
         prompt = get_resume_rules_repair_prompt(
             latex_source=current,
             violations=current_violations,
-            rules_text=rules_text,
         )
         try:
             if llm_text_fn is not None:
@@ -955,7 +1006,13 @@ def optimize_resume_latex(
     template = parse_resume_template(profile_name, latex_source)
     template_payload = template_to_prompt_payload(template)
     truth = candidate_profile_truth or _build_factual_profile_truth()
-    rules_text = load_resume_creation_rules()
+    template_titles = {p.title.strip().lower() for p in template.projects}
+    relevant_catalog = _select_relevant_catalog_projects(
+        build_project_catalog_prompt_payload(),
+        job_info,
+        template_titles,
+        max_projects=4,
+    )
 
     prompt = get_resume_slot_optimization_prompt(
         profile_name=profile_name,
@@ -964,8 +1021,7 @@ def optimize_resume_latex(
         evaluation=evaluation,
         candidate_profile_truth=truth,
         attempt=attempt,
-        project_catalog=build_project_catalog_prompt_payload(),
-        rules_text=rules_text,
+        project_catalog=relevant_catalog,
         attempt_notes=attempt_notes,
     )
 
@@ -1107,8 +1163,7 @@ def tighten_resume_latex_with_llm(
     """Condense bullet wording while preserving tailored keywords and layout."""
     template = parse_resume_template("Resume", latex_source)
     payload = template_to_prompt_payload(template)
-    rules_text = load_resume_creation_rules()
-    prompt = get_one_page_content_condense_prompt(payload, page_count, rules_text=rules_text)
+    prompt = get_one_page_content_condense_prompt(payload, page_count)
 
     try:
         raw_slots = _invoke_slots_json(prompt, temperature=0.1, llm_text_fn=llm_text_fn)

@@ -64,7 +64,7 @@ class RedisClient:
             "socket_connect_timeout": 15,
         }
         if self.redis_url.startswith("rediss://"):
-            cert_reqs = os.getenv("REDIS_SSL_CERT_REQS", "none").strip().lower()
+            cert_reqs = os.getenv("REDIS_SSL_CERT_REQS", "required").strip().lower()
             connection_kwargs["ssl_cert_reqs"] = None if cert_reqs == "none" else cert_reqs
 
         self.client = redis.Redis.from_url(self.redis_url, **connection_kwargs)
@@ -83,14 +83,27 @@ class RedisClient:
                 raise
 
     def claim_abandoned_job(self):
-        result = self.client.xautoclaim(
-            name=self.stream_process,
-            groupname=self.consumer_group,
-            consumername=self.consumer_name,
-            min_idle_time=self.claim_min_idle_ms,
-            start_id=self._claim_cursor,
-            count=1,
-        )
+        try:
+            result = self.client.xautoclaim(
+                name=self.stream_process,
+                groupname=self.consumer_group,
+                consumername=self.consumer_name,
+                min_idle_time=self.claim_min_idle_ms,
+                start_id=self._claim_cursor,
+                count=1,
+            )
+        except redis.exceptions.ResponseError as err:
+            if "NOGROUP" in str(err):
+                logger.warning(
+                    "[Worker %d] Consumer group '%s' missing on stream '%s'; recreating.",
+                    self.worker_id,
+                    self.consumer_group,
+                    self.stream_process,
+                )
+                self._init_consumer_group()
+                self._claim_cursor = "0-0"
+                return None
+            raise
         next_id = result[0] if result else "0-0"
         messages = result[1] if len(result) > 1 else []
         self._claim_cursor = next_id or "0-0"
@@ -121,13 +134,25 @@ class RedisClient:
             if self._claim_cursor == "0-0":
                 self._next_claim_check = now + self._claim_interval_s
 
-        response = self.client.xreadgroup(
-            groupname=self.consumer_group,
-            consumername=self.consumer_name,
-            streams={self.stream_process: ">"},
-            count=1,
-            block=self.check_rate_ms
-        )
+        try:
+            response = self.client.xreadgroup(
+                groupname=self.consumer_group,
+                consumername=self.consumer_name,
+                streams={self.stream_process: ">"},
+                count=1,
+                block=self.check_rate_ms
+            )
+        except redis.exceptions.ResponseError as err:
+            if "NOGROUP" in str(err):
+                logger.warning(
+                    "[Worker %d] Consumer group '%s' missing on stream '%s'; recreating.",
+                    self.worker_id,
+                    self.consumer_group,
+                    self.stream_process,
+                )
+                self._init_consumer_group()
+                return None
+            raise
 
         if not response:
             return None

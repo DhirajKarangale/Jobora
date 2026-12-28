@@ -1,8 +1,8 @@
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-TARGET_MATCH_SCORE = 97.0
-MAX_OPTIMIZATION_ATTEMPTS = 3
+TARGET_MATCH_SCORE = 92.0
+MAX_OPTIMIZATION_ATTEMPTS = 2
 SHORTLISTING_LEVELS = ("LOW", "MEDIUM", "HIGH", "VERY_HIGH")
 SHORTLISTING_RANK: Dict[str, int] = {
     "LOW": 1,

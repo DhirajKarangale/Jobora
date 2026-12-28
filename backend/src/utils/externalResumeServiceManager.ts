@@ -228,11 +228,20 @@ export async function ensureExternalResumeService(): Promise<void> {
   return startPromise;
 }
 
+function buildInternalHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const token = process.env.EXTERNAL_RESUME_AUTH_TOKEN?.trim();
+  if (token) {
+    headers["X-Internal-Token"] = token;
+  }
+  return headers;
+}
+
 export async function dispatchStartWorkflow(workflowId: string): Promise<void> {
   await ensureExternalResumeService();
   const res = await fetch(`${SERVICE_BASE_URL}/workflows/start`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: buildInternalHeaders(),
     body: JSON.stringify({ workflow_id: workflowId }),
     signal: AbortSignal.timeout(5000),
   });
@@ -249,7 +258,7 @@ export async function dispatchResumeWorkflow(
   await ensureExternalResumeService();
   const res = await fetch(`${SERVICE_BASE_URL}/workflows/resume`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: buildInternalHeaders(),
     body: JSON.stringify({ workflow_id: workflowId, profile_name: profileName }),
     signal: AbortSignal.timeout(5000),
   });

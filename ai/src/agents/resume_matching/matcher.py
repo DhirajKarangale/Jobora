@@ -1,43 +1,7 @@
-import logging
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
-from llm import AllTokensExhaustedException, get_llm_response
-from shared.job_parsing import ELIGIBILITY_MODELS
 from shared.resume_analysis import DIMENSION_WEIGHTS
 from shared.resume_models import SHORTLISTING_RANK, downgrade_tier
-from utils.parser import extract_json
-
-logger = logging.getLogger(__name__)
-
-
-def _invoke_json_with_retry(
-    prompt: str,
-    max_attempts: int = 2,
-    llm_text_fn: Optional[Callable[[str, float], str]] = None,
-) -> Dict[str, Any]:
-    last_err: Optional[Exception] = None
-    for attempt in range(1, max_attempts + 1):
-        try:
-            req_prompt = (
-                prompt
-                if attempt == 1
-                else prompt + "\n\nCRITICAL: Your previous output had invalid JSON syntax. Return strictly valid JSON with properly escaped characters and commas."
-            )
-            # Keep temperature=0.0 across retries for repeatable evaluations.
-            if llm_text_fn is not None:
-                raw = llm_text_fn(req_prompt, 0.0)
-            else:
-                raw = get_llm_response(req_prompt, temperature=0.0, model_names=ELIGIBILITY_MODELS)
-            parsed = extract_json(raw)
-            if isinstance(parsed, dict) and parsed:
-                return parsed
-            last_err = ValueError("LLM returned empty JSON object.")
-        except AllTokensExhaustedException:
-            raise
-        except Exception as err:
-            last_err = err
-            logger.warning("Matching JSON parse attempt %d/%d failed: %s", attempt, max_attempts, err)
-    raise last_err or ValueError("Failed to get valid JSON from LLM.")
 
 
 def _parse_requirement_assessment(raw_list: Any) -> Dict[str, Any]:

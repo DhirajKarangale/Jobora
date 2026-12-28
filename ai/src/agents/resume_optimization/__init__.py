@@ -1,5 +1,4 @@
 from agents.resume_optimization.agent import ResumeOptimizationAgent
-from agents.resume_optimization.config import ResumeOptimizationAgentConfig
 from agents.resume_optimization.latex_to_pdf import (
     apply_layout_tightening,
     compile_latex_to_pdf,
@@ -40,11 +39,7 @@ from agents.resume_optimization.prompts import (
     get_resume_rules_repair_prompt,
     get_resume_slot_optimization_prompt,
 )
-from agents.resume_optimization.reevaluation import (
-    build_baseline_candidate,
-    is_better_candidate,
-    optimize_and_reevaluate,
-)
+from agents.resume_optimization.reevaluation import is_better_candidate
 from agents.resume_optimization.rules_validator import (
     RESUME_RULES_PATH,
     extract_pdf_text,
@@ -80,10 +75,8 @@ __all__ = [
     "RESUME_RULES_PATH",
     "ResumeContentSlots",
     "ResumeOptimizationAgent",
-    "ResumeOptimizationAgentConfig",
     "ResumeTemplate",
     "apply_layout_tightening",
-    "build_baseline_candidate",
     "build_project_catalog_prompt_payload",
     "build_resume_filename",
     "compile_latex_to_pdf",
@@ -107,7 +100,6 @@ __all__ = [
     "lookup_catalog_project",
     "markdown_inline_to_latex",
     "normalize_pdf_resume_text",
-    "optimize_and_reevaluate",
     "optimize_resume_latex",
     "parse_resume_template",
     "persist_resume_metadata",

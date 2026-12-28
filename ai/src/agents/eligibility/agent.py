@@ -13,6 +13,7 @@ from agents.eligibility.filters import (
     validate_llm_eligibility,
 )
 from agents.eligibility.prompts import get_eligibility_prompt, get_structuring_prompt
+from agents.eligibility.triage import pre_llm_triage
 from shared.experience import _normalize_structured_data
 from shared.job_parsing import (
     ELIGIBILITY_MODELS,
@@ -146,6 +147,34 @@ class JobEligibilityAgent(BaseAgent[EligibilityRequest, EligibilityAssessment]):
             return assessment
 
         cleaned_text = _deterministic_clean_jd(raw_text) if raw_text else ""
+
+        # Layer -1: Conservative zero-token pre-LLM triage for obvious non-target titles/YOE.
+        if not pre_structured:
+            triage_hit = pre_llm_triage(job_role, cleaned_text or raw_text)
+            if triage_hit is not None:
+                triage_cat, triage_reason = triage_hit
+                logger.info("[PreLLMTriage] Skipped job %s (%s): %s", jid, job_role, triage_reason)
+                assessment = EligibilityAssessment(
+                    id=jid,
+                    source_job_id=sjid,
+                    eligible="NO",
+                    is_eligible=False,
+                    match_tier="NO",
+                    role_category=triage_cat,
+                    role_priority=ROLE_CATEGORY_PRIORITY.get(triage_cat, 4),
+                    reasoning=triage_reason,
+                    cleaned_description=cleaned_text,
+                    structured_data={
+                        "role": job_role or "Not provided",
+                        "match_tier": "NO",
+                        "role_category": triage_cat,
+                        "role_priority": ROLE_CATEGORY_PRIORITY.get(triage_cat, 4),
+                        "eligibility_reason": triage_reason[: int(self.config.get("max_reasoning_chars", 1200))],
+                    },
+                    validation_flags=["pre_llm_triage"],
+                )
+                self._publish_context(context, assessment)
+                return assessment
 
         if skip_structuring and isinstance(pre_structured, dict) and pre_structured:
             structured_data = _normalize_structured_data(dict(pre_structured), job_role=job_role)

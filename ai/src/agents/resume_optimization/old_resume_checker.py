@@ -1,3 +1,4 @@
+from collections import OrderedDict
 import datetime
 import hashlib
 import logging
@@ -132,17 +133,18 @@ _TOKEN_CANONICAL_MAP: Dict[str, str] = {
     for syn in (canon, *syns)
 }
 
-_PDF_TEXT_CACHE: Dict[str, Tuple[Tuple[int, int], int, str]] = {}
-_RESUME_CTX_CACHE: Dict[str, Dict[str, Any]] = {}
-_MAX_PDF_CACHE_ENTRIES = 512
+_PDF_TEXT_CACHE: "OrderedDict[str, Tuple[Tuple[int, int], int, str]]" = OrderedDict()
+_RESUME_CTX_CACHE: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+_MAX_PDF_CACHE_ENTRIES = 2048
 
 
 def _get_cached_resume_context(resume_text: str) -> Dict[str, Any]:
-    """Return cached parsed sections and lowercase/raw slices for a normalized resume."""
+    """Return LRU-cached parsed sections and lowercase/raw slices for a normalized resume."""
     text = resume_text or ""
     key = hashlib.sha1(text.encode("utf-8", errors="ignore")).hexdigest()
     cached = _RESUME_CTX_CACHE.get(key)
     if cached is not None and cached.get("text_len") == len(text):
+        _RESUME_CTX_CACHE.move_to_end(key)
         return cached
 
     sections = _parse_resume_sections(text)
@@ -158,9 +160,10 @@ def _get_cached_resume_context(resume_text: str) -> Dict[str, Any]:
         "skills_raw": skills_raw,
         "skills_lower": skills_raw.lower(),
     }
-    if len(_RESUME_CTX_CACHE) >= _MAX_PDF_CACHE_ENTRIES:
-        _RESUME_CTX_CACHE.clear()
     _RESUME_CTX_CACHE[key] = ctx
+    _RESUME_CTX_CACHE.move_to_end(key)
+    while len(_RESUME_CTX_CACHE) > _MAX_PDF_CACHE_ENTRIES:
+        _RESUME_CTX_CACHE.popitem(last=False)
     return ctx
 
 
@@ -376,14 +379,16 @@ def load_pdf_resume_text(pdf_path: str) -> Tuple[int, str]:
 
     cached = _PDF_TEXT_CACHE.get(abs_path)
     if cached and cached[0] == sig:
+        _PDF_TEXT_CACHE.move_to_end(abs_path)
         return cached[1], cached[2]
 
     page_count, raw_text = extract_pdf_text(abs_path)
     normalized = normalize_pdf_resume_text(raw_text)
 
-    if len(_PDF_TEXT_CACHE) >= _MAX_PDF_CACHE_ENTRIES:
-        _PDF_TEXT_CACHE.clear()
     _PDF_TEXT_CACHE[abs_path] = (sig, page_count, normalized)
+    _PDF_TEXT_CACHE.move_to_end(abs_path)
+    while len(_PDF_TEXT_CACHE) > _MAX_PDF_CACHE_ENTRIES:
+        _PDF_TEXT_CACHE.popitem(last=False)
     return page_count, normalized
 
 
@@ -1198,7 +1203,7 @@ def _build_direct_reuse_evaluation(
         llm_selection_prob=None,
         is_eligible=True,
     )
-    chances = "VERY_HIGH" if (score_rounded >= 95.0 and sel_prob >= 85.0 and not missing_mand) else "HIGH"
+    chances = "VERY_HIGH" if (score_rounded >= 92.0 and sel_prob >= 75.0 and not missing_mand) else "HIGH"
     matched_role = best.headline[:80] if best.headline else _derive_default_matched_role(profile_name, job_info)
     gap_dict, gap_bullets, rejection_reasons, resume_improvements = _build_structured_diagnostics(
         telemetry,
@@ -1277,7 +1282,31 @@ def find_matching_existing_resume(
     else:
         effective_profile = str(job_info.get("fit_resume") or "MERN")
 
-    resume_records = scan_generated_resumes(resumes_dir=resumes_dir)
+    # Fast path: query indexed pgvector / JSONB resume embeddings first (avoids scanning 460+ PDFs on disk).
+    resume_records: List[Dict[str, Any]] = []
+    try:
+        from matching.reuse_index import backfill_directory_embeddings, query_similar_resumes
+
+        jd_probe = str(job_info.get("description_text") or job_info.get("role") or "")
+        indexed_hits = query_similar_resumes(jd_probe, top_k=25)
+        if indexed_hits:
+            resume_records = [
+                {
+                    "path": str(h["resume_path"]),
+                    "filename": str(h["filename"]),
+                    "page_count": int(h.get("page_count") or 1),
+                    "normalized_text": str(h["plain_text"]),
+                    "headline": str(h.get("headline") or ""),
+                }
+                for h in indexed_hits
+            ]
+        else:
+            resume_records = scan_generated_resumes(resumes_dir=resumes_dir)
+            if resume_records:
+                backfill_directory_embeddings(get_generated_resumes_dir(resumes_dir), resume_records)
+    except Exception:
+        resume_records = scan_generated_resumes(resumes_dir=resumes_dir)
+
     if not resume_records:
         return OldResumeCheckResult(
             found=False,

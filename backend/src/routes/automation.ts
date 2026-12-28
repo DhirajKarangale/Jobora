@@ -17,6 +17,21 @@ import { getJobLinksById, getJobsByIds, setJobsIneligibleStatus, setJobAppliedFr
 import { invalidateRedisQueueCache, resetInFlightJobTracking } from "../utils/jobDuplicateChecker.ts";
 
 const GLOBAL_STREAM_KEY = process.env.REDIS_CONSUMER_PROCESS;
+const GLOBAL_CONSUMER_GROUP = GLOBAL_STREAM_KEY ? `${GLOBAL_STREAM_KEY}_group` : "";
+
+async function ackAndDeleteStreamEntry(streamKey: string, messageId: string): Promise<void> {
+  if (GLOBAL_CONSUMER_GROUP) {
+    try {
+      await redis.xack(streamKey, GLOBAL_CONSUMER_GROUP, messageId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes("NOGROUP")) {
+        console.warn(`[Queue] Failed XACK for ${messageId}: ${msg}`);
+      }
+    }
+  }
+  await redis.xdel(streamKey, messageId);
+}
 const AUTO_STOP_CHECK_INTERVAL_MS = 3000;
 const AUTO_STOP_GRACE_MS = 3000;
 
@@ -333,7 +348,9 @@ export async function getPendingJobs(_req: Request, res: Response): Promise<void
           portalLink: jobDbData.portal_link || null
         });
       } else {
-        redis.xdel(GLOBAL_STREAM_KEY, messageId).catch(() => { });
+        if (GLOBAL_STREAM_KEY) {
+          ackAndDeleteStreamEntry(GLOBAL_STREAM_KEY, messageId).catch(() => { });
+        }
       }
     }
 
@@ -355,7 +372,7 @@ export async function removePendingJob(req: Request, res: Response): Promise<voi
     }
 
     await connectRedis();
-    await redis.xdel(GLOBAL_STREAM_KEY, messageId);
+    await ackAndDeleteStreamEntry(GLOBAL_STREAM_KEY, messageId);
     invalidateRedisQueueCache();
     await setJobsIneligibleStatus([dbId]);
 
@@ -376,7 +393,7 @@ export async function markPendingJobApplied(req: Request, res: Response): Promis
     }
 
     await connectRedis();
-    await redis.xdel(GLOBAL_STREAM_KEY, messageId);
+    await ackAndDeleteStreamEntry(GLOBAL_STREAM_KEY, messageId);
     invalidateRedisQueueCache();
     await setJobAppliedFromPending(dbId);
 
@@ -413,7 +430,7 @@ export async function clearAllPendingJobs(_req: Request, res: Response): Promise
       }
     }
 
-    await redis.del(GLOBAL_STREAM_KEY);
+    await redis.xtrim(GLOBAL_STREAM_KEY, "MAXLEN", 0);
     invalidateRedisQueueCache();
     res.json({ success: true });
   } catch (error) {

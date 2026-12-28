@@ -833,7 +833,6 @@ def _parse_candidate_profile_unlocked(sig: Tuple[Tuple[str, float], ...]) -> Dic
     expanded_skills.difference_update(incompatible)
 
     compact_profile = build_compact_profile_summary(profile_text)
-    evidence_summary = build_evidence_summary(profile_text)
     resume_profiles = build_resume_profiles()
 
     parsed = {
@@ -847,7 +846,6 @@ def _parse_candidate_profile_unlocked(sig: Tuple[Tuple[str, float], ...]) -> Dic
         "target_roles": expanded_target_roles,
         "allowed_skills": expanded_skills,
         "rules_config": rules_config,
-        "evidence_summary": evidence_summary,
     }
     _PROFILE_CACHE["signature"] = sig
     _PROFILE_CACHE["parsed"] = parsed

@@ -21,6 +21,7 @@ from llm.models import (
     ProviderConfig,
 )
 from llm.providers import DEFAULT_PROVIDER_REGISTRY, BaseLLMProvider
+from llm.usage_logger import record_llm_usage
 from utils.parser import clean_text, extract_json
 
 logger = logging.getLogger(__name__)
@@ -172,6 +173,16 @@ class LLMManager:
                         usage=dict(response.usage or {}),
                         finish_reason=response.finish_reason,
                     )
+                    record_llm_usage(
+                        provider=normalized.provider,
+                        model=normalized.model,
+                        key_index=normalized.key_index,
+                        success=True,
+                        latency_ms=normalized.latency_ms,
+                        usage=normalized.usage,
+                        finish_reason=normalized.finish_reason,
+                        metadata=request.metadata,
+                    )
                     logger.info(
                         "LLM request succeeded via %s key %d/%d (model='%s', latency=%.0fms).",
                         normalized.provider,
@@ -184,12 +195,26 @@ class LLMManager:
                 except Exception as err:
                     error_info = provider.classify_error(err, known_secrets=api_keys)
                     last_category = error_info.category.value
+                    record_llm_usage(
+                        provider=provider.name,
+                        model=model_label,
+                        key_index=key_index,
+                        success=False,
+                        error_category=error_info.category.value,
+                        metadata=request.metadata,
+                    )
+                    cooldown_s = (
+                        self._key_manager.default_rate_limit_cooldown(error_info.retry_after_seconds)
+                        if error_info.category == ErrorCategory.RATE_LIMIT
+                        else None
+                    )
                     self._key_manager.record_outcome(
                         provider.name,
                         key_index=key_index,
                         api_key=api_key,
                         total_keys=total_keys,
                         permanent_fail=error_info.permanent_key_failure,
+                        cooldown_seconds=cooldown_s,
                     )
                     status_part = f", status={error_info.status_code}" if error_info.status_code is not None else ""
                     retry_part = (
@@ -253,7 +278,12 @@ class LLMManager:
     ) -> LLMResponse:
         """Routes a structured LLMRequest across configured providers in priority order."""
         manager_config = self._get_config()
-        priority = self.get_provider_priority(override=provider_priority)
+        tier_priority = None
+        if provider_priority is None and request.tier:
+            tier_priority = manager_config.task_tiers.get(request.tier.strip().lower())
+        priority = self.get_provider_priority(
+            override=provider_priority if provider_priority is not None else tier_priority
+        )
         summaries: list[str] = []
 
         for provider_name in priority:
@@ -303,6 +333,59 @@ class LLMManager:
             timeout=timeout,
         )
         return self.complete(request, provider_priority=provider_priority).text
+
+    def generate_structured(
+        self,
+        prompt: str,
+        schema,
+        *,
+        temperature: float = 0.0,
+        model_names: Optional[list[str]] = None,
+        system_prompt: Optional[str] = None,
+        max_tokens: Optional[int] = None,
+        timeout: Optional[float] = None,
+        provider_priority: Optional[list[str]] = None,
+        tier: Optional[str] = None,
+        metadata: Optional[dict] = None,
+        max_validation_retries: int = 1,
+    ):
+        """Invoke LLM with native JSON Schema / Pydantic v2 validation and bounded error-feedback retry."""
+        last_err: Optional[Exception] = None
+        active_prompt = prompt
+        for attempt in range(max_validation_retries + 1):
+            req = LLMRequest(
+                prompt=active_prompt,
+                temperature=temperature,
+                model_names=model_names,
+                system_prompt=system_prompt,
+                max_tokens=max_tokens,
+                timeout=timeout,
+                response_schema=schema,
+                tier=tier,
+                metadata=dict(metadata or {}),
+            )
+            resp = self.complete(req, provider_priority=provider_priority)
+            try:
+                parsed = extract_json(resp.text)
+                return schema.model_validate(parsed)
+            except Exception as err:
+                last_err = err
+                if attempt >= max_validation_retries:
+                    break
+                logger.warning(
+                    "Structured output validation failed for %s (attempt %d/%d): %s",
+                    getattr(schema, "__name__", schema),
+                    attempt + 1,
+                    max_validation_retries + 1,
+                    err,
+                )
+                active_prompt = (
+                    f"{prompt}\n\nVALIDATION ERROR FROM PREVIOUS OUTPUT:\n{err}\n"
+                    "Return strictly valid JSON conforming to the required schema."
+                )
+        raise ValueError(
+            f"Failed to produce valid {getattr(schema, '__name__', 'structured')} output: {last_err}"
+        )
 
     def invoke_parsed(
         self,

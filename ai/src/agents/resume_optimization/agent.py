@@ -22,6 +22,7 @@ from agents.resume_optimization.optimizer import (
 )
 from agents.resume_optimization.storage import save_generated_resume
 from llm import AllTokensExhaustedException
+from resume.grounding_verifier import verify_tailored_resume_grounding
 from shared.job_parsing import ELIGIBILITY_MODELS
 from shared.resume_analysis import extract_resume_text_for_matching
 from shared.resume_models import ResumeMatchEvaluation
@@ -119,6 +120,7 @@ class ResumeOptimizationAgent(BaseAgent[ResumeOptimizationRequest, ResumeOptimiz
                 violations,
                 reference_latex=reference_latex,
                 llm_text_fn=self._llm_text_adapter,
+                max_rounds=1,
             )
 
         def _tighten_fn(tex: str, page_count: int) -> str:
@@ -264,6 +266,34 @@ class ResumeOptimizationAgent(BaseAgent[ResumeOptimizationRequest, ResumeOptimiz
         plain_text = extract_resume_text_for_matching(final_latex)
         is_valid = bool(pdf_res.success and pdf_res.page_count == 1 and pdf_res.pdf_bytes)
 
+        def _grounding_llm_fn(prompt: str, schema):
+            from llm.manager import get_default_manager
+
+            return get_default_manager().generate_structured(
+                prompt,
+                schema,
+                temperature=0.0,
+                tier="fast",
+                metadata={"stage": "grounding_verify"},
+            )
+
+        grounding = verify_tailored_resume_grounding(
+            latex_source=final_latex,
+            baseline_latex=reference_latex,
+            plain_text=plain_text,
+            llm_json_fn=_grounding_llm_fn,
+        )
+        error_msg = pdf_res.error
+        if grounding.hard_issues:
+            is_valid = False
+            error_msg = f"Grounding verification failed: {'; '.join(grounding.hard_issues[:3])}"
+        elif grounding.warnings:
+            logger.info(
+                "[ResumeOptimizationAgent] Grounding notes (attempt %d): %s",
+                req.attempt,
+                "; ".join(grounding.warnings[:3]),
+            )
+
         res = ResumeOptimizationResult(
             attempt=req.attempt,
             profile_name=req.profile_name,
@@ -272,8 +302,8 @@ class ResumeOptimizationAgent(BaseAgent[ResumeOptimizationRequest, ResumeOptimiz
             pdf_result=pdf_res,
             is_valid_one_page_pdf=is_valid,
             page_count=pdf_res.page_count,
-            success=bool(pdf_res.success),
-            error=pdf_res.error,
+            success=bool(pdf_res.success) and not grounding.hard_issues,
+            error=error_msg,
         )
         if context is not None:
             context.set_artifact("last_resume_optimization", res)

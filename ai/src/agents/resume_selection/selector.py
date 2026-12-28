@@ -9,9 +9,9 @@ from shared.job_parsing import (
 from shared.role_classifier import classify_job_role
 
 # Keyword families aligned faithfully to the 3 content-verified resumes:
-# - AI: AI/Agentic/LLM/RAG/Evals/ML/FDE + Python/FastAPI + light React/Node/SQL
-# - MERN (currently Resume_DhirajKarangale_Java.txt): React/Next.js/TS/Node.js/Express.js/NestJS/GraphQL/MongoDB/SQL + light AI
-# - Java (currently Resume_DhirajKarangale_MERN.txt): Java 17/21/Spring Boot/Security/JPA/Hibernate/JUnit/Distributed + light React/AI
+# - AI (Resume_DhirajKarangale_AI.txt): AI/Agentic/LLM/RAG/Evals/ML/FDE + Python/FastAPI + light React/Node/SQL
+# - MERN (Resume_DhirajKarangale_MERN.txt): React/Next.js/TS/Node.js/Express.js/NestJS/GraphQL/MongoDB/SQL + light AI
+# - Java (Resume_DhirajKarangale_Java.txt): Java 17/21/Spring Boot/Security/JPA/Hibernate/JUnit/Distributed + light React/AI
 _DEEP_AI_KW = (
     "langchain", "langgraph", "mcp", "model context protocol", "google adk",
     "claude agent sdk", "a2a", "agentic", "multi-agent", "react agent", "react agents",

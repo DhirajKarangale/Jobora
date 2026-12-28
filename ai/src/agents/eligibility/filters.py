@@ -500,10 +500,8 @@ def check_core_skill_overlap(
     raw_text: str = "",
     role_category: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Compute core skill overlap against required_core_skills ONLY, using role-tier strictness:
-    - AI: flexible ratio (0.25) & relaxes adjacent ML/data/systems tools (Spark/Databricks/Airflow/C++/CUDA).
-    - MERN: moderate ratio (0.35).
-    - Java: strict ratio (0.45) & stricter single-incompatible threshold (0.60).
+    """Compute core skill overlap against required_core_skills ONLY, using role-tier strictness
+    configured in `rules_config.json` (defaults: AI 0.40, MERN 0.45, Java 0.50).
     """
     rules_config = rules_config or {}
     effective_cat = role_category if role_category in ("AI", "MERN", "Java") else "MERN"
@@ -562,7 +560,7 @@ def check_core_skill_overlap(
 
     match_ratio = len(matched) / len(grouped_core)
     non_generic_matched = [m for m in matched if m not in generic_skills]
-    non_mobile_incompat = [s for s in incompatible_missing if s not in {"android", "ios"}]
+    non_mobile_incompat = list(incompatible_missing)
 
     # Guard 1: 2+ distinct hard-incompatible primary stacks required
     if len(non_mobile_incompat) >= 2:
@@ -774,7 +772,7 @@ def validate_llm_eligibility(
     if effective_missing and final_category != "OTHER":
         bad_missing = [
             s for s in effective_missing
-            if _is_incompatible_skill(s, incompatible_stacks) and s.lower().strip() not in {"android", "ios"}
+            if _is_incompatible_skill(s, incompatible_stacks)
         ]
         if len(bad_missing) >= 2:
             hard_rejection_reasons.append(f"Missing multiple incompatible primary stacks: {', '.join(bad_missing[:5])}.")
@@ -792,10 +790,15 @@ def validate_llm_eligibility(
 
     # Tiered core skill ratio & seniority checks
     if not hard_rejection_reasons:
-        if ratio_val is not None and len(effective_missing) == len(missing_core if isinstance(missing_core, list) else []):
-            if ratio_val < min_ratio:
+        raw_missing_count = len(missing_core) if isinstance(missing_core, list) else 0
+        if ratio_val is not None:
+            effective_ratio = ratio_val
+            if len(effective_missing) != raw_missing_count and req_list:
+                # Recompute ratio after stripping preferred/OR-sibling items instead of skipping the guard.
+                effective_ratio = max(0.0, min(1.0, 1.0 - (len(effective_missing) / max(1, len(req_list)))))
+            if effective_ratio < min_ratio:
                 hard_rejection_reasons.append(
-                    f"{final_category} check: core skill match ratio ({ratio_val:.0%}) is below minimum {min_ratio:.0%}."
+                    f"{final_category} check: core skill match ratio ({effective_ratio:.0%}) is below minimum {min_ratio:.0%}."
                 )
 
         if seniority_compatible is False:

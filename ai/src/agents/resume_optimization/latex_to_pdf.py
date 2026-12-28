@@ -17,8 +17,8 @@ from agents.resume_optimization.rules_validator import validate_latex_against_ru
 logger = logging.getLogger(__name__)
 
 _DEFAULT_ENGINE = "lualatex"
-_MAX_LLM_TIGHTEN_ROUNDS = 2
-_MAX_RULE_REPAIR_ROUNDS = 2
+_MAX_LLM_TIGHTEN_ROUNDS = 1
+_MAX_RULE_REPAIR_ROUNDS = 1
 _REQUIRED_TINYTEX_PACKAGES = (
     "tex-gyre",
     "lua-ul",
@@ -422,25 +422,70 @@ def compile_latex_to_pdf(
         last_pdf_path = pdf_path
         last_pages = pages
 
-        # Step 2: Ensure 1-page fit AND extracted-PDF-text rule compliance
+        # Step 2: Ensure 1-page fit (FREE deterministic layout/condense FIRST, LLM LAST) AND PDF/LaTeX rule compliance
         while True:
-            # First try gentle level-1 layout tightening if enabled so tailored keywords are never lost
+            # 2a. Try gentle layout tightening levels 1-2 first (zero tokens, keeps all keywords)
             if last_pages != 1 and allow_layout_override:
-                tightened_l1 = apply_layout_tightening(current_latex, 1)
-                ok_l1, cand_pdf_l1, cand_pages_l1, _ = _compile_once(
-                    tightened_l1, tmpdir, engine=engine, auto_install=auto_install
-                )
-                if ok_l1 and cand_pages_l1 == 1 and cand_pdf_l1:
-                    adjustments.append(_LAYOUT_LEVELS[0]["name"])
-                    current_latex = tightened_l1
-                    last_pdf_path = cand_pdf_l1
-                    last_pages = cand_pages_l1
+                for level in (1, 2):
+                    if level > len(_LAYOUT_LEVELS):
+                        continue
+                    tightened = apply_layout_tightening(current_latex, level)
+                    ok_l, cand_pdf_l, cand_pages_l, cand_err_l = _compile_once(
+                        tightened, tmpdir, engine=engine, auto_install=auto_install
+                    )
+                    if not ok_l:
+                        logger.warning("Layout tightening level %d failed to compile: %s", level, cand_err_l)
+                        continue
+                    adjustments.append(_LAYOUT_LEVELS[level - 1]["name"])
+                    current_latex = tightened
+                    last_pdf_path = cand_pdf_l
+                    last_pages = cand_pages_l
+                    if cand_pages_l == 1 and cand_pdf_l:
+                        break
 
+            # 2b. Free deterministic bullet/project condensation BEFORE spending LLM tokens
+            if last_pages != 1 and deterministic_condense_fn is not None:
+                for d_rnd in range(1, 7):
+                    try:
+                        det_condensed = deterministic_condense_fn(current_latex)
+                    except Exception as det_err:
+                        logger.warning("Deterministic 1-page condense round %d failed: %s", d_rnd, det_err)
+                        break
+                    if not det_condensed or det_condensed == current_latex:
+                        break
+                    ok, cand_pdf, cand_pages, cand_err = _compile_once(
+                        det_condensed, tmpdir, engine=engine, auto_install=auto_install
+                    )
+                    if not ok:
+                        logger.warning("Deterministic condensed LaTeX round %d failed to compile: %s", d_rnd, cand_err)
+                        break
+                    adjustments.append(f"deterministic_condense_round_{d_rnd}")
+                    current_latex = det_condensed
+                    last_pdf_path = cand_pdf
+                    last_pages = cand_pages
+                    if cand_pages == 1 and cand_pdf:
+                        break
+
+            # 2c. Ultra-compact layout override level 3 (still zero tokens)
+            if last_pages != 1 and allow_layout_override and len(_LAYOUT_LEVELS) >= 3:
+                tightened_l3 = apply_layout_tightening(current_latex, 3)
+                ok_l3, cand_pdf_l3, cand_pages_l3, cand_err_l3 = _compile_once(
+                    tightened_l3, tmpdir, engine=engine, auto_install=auto_install
+                )
+                if ok_l3 and cand_pdf_l3:
+                    adjustments.append(_LAYOUT_LEVELS[2]["name"])
+                    current_latex = tightened_l3
+                    last_pdf_path = cand_pdf_l3
+                    last_pages = cand_pages_l3
+                elif not ok_l3:
+                    logger.warning("Layout tightening level 3 failed to compile: %s", cand_err_l3)
+
+            # 2d. Last resort: at most 1 LLM wording-condense pass
             if last_pages != 1 and llm_tighten_fn is not None:
                 llm_base_latex = current_latex
                 for rnd in range(1, _MAX_LLM_TIGHTEN_ROUNDS + 1):
                     logger.info(
-                        "Resume is %d pages; condensing wording round %d.",
+                        "Resume is %d pages after deterministic passes; condensing wording round %d.",
                         last_pages,
                         rnd,
                     )
@@ -462,46 +507,6 @@ def compile_latex_to_pdf(
                     adjustments.append(f"llm_content_condense_round_{rnd}")
                     llm_base_latex = condensed_latex
                     current_latex = condensed_latex
-                    last_pdf_path = cand_pdf
-                    last_pages = cand_pages
-                    if cand_pages == 1 and cand_pdf:
-                        break
-
-            # Progressive layout override levels 1-3 BEFORE dropping any content
-            if last_pages != 1 and allow_layout_override:
-                for level in range(1, len(_LAYOUT_LEVELS) + 1):
-                    tightened = apply_layout_tightening(current_latex, level)
-                    ok, cand_pdf, cand_pages, cand_err = _compile_once(
-                        tightened, tmpdir, engine=engine, auto_install=auto_install
-                    )
-                    if not ok:
-                        logger.warning("Layout tightening level %d failed to compile: %s", level, cand_err)
-                        continue
-                    adjustments.append(_LAYOUT_LEVELS[level - 1]["name"])
-                    current_latex = tightened
-                    last_pdf_path = cand_pdf
-                    last_pages = cand_pages
-                    if cand_pages == 1 and cand_pdf:
-                        break
-
-            # Deterministic 1-page condensation fallback if still > 1 page
-            if last_pages != 1 and deterministic_condense_fn is not None:
-                for d_rnd in range(1, 9):
-                    try:
-                        det_condensed = deterministic_condense_fn(current_latex)
-                    except Exception as det_err:
-                        logger.warning("Deterministic 1-page condense round %d failed: %s", d_rnd, det_err)
-                        break
-                    if not det_condensed or det_condensed == current_latex:
-                        break
-                    ok, cand_pdf, cand_pages, cand_err = _compile_once(
-                        det_condensed, tmpdir, engine=engine, auto_install=auto_install
-                    )
-                    if not ok:
-                        logger.warning("Deterministic condensed LaTeX round %d failed to compile: %s", d_rnd, cand_err)
-                        break
-                    adjustments.append(f"deterministic_condense_round_{d_rnd}")
-                    current_latex = det_condensed
                     last_pdf_path = cand_pdf
                     last_pages = cand_pages
                     if cand_pages == 1 and cand_pdf:

@@ -241,9 +241,18 @@ def load_llm_manager_config(config_path: Optional[str] = None) -> LLMManagerConf
     except (TypeError, ValueError):
         max_timeouts = DEFAULT_MAX_TIMEOUTS_PER_PROVIDER
 
+    raw_tiers = raw.get("task_tiers")
+    task_tiers: dict[str, list[str]] = {}
+    if isinstance(raw_tiers, dict):
+        for tier_name, tier_val in raw_tiers.items():
+            parsed_tier = parse_provider_priority(tier_val)
+            if parsed_tier:
+                task_tiers[str(tier_name).strip().lower()] = parsed_tier
+
     return LLMManagerConfig(
         provider_priority=priority,
         timeout_seconds=timeout_seconds,
         max_timeouts_per_provider=max_timeouts,
         providers=providers,
+        task_tiers=task_tiers,
     )

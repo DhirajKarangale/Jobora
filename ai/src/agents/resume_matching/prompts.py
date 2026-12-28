@@ -61,10 +61,10 @@ CRITICAL BLOCKERS & REJECTION REASONS:
 - rejection_reasons: Concrete, prioritized risks (empty [] if minimal/no risks).
 
 SHORTLISTING CHANCES GUIDE:
-- VERY_HIGH: >=95% match AND >=85% selection probability AND zero critical blockers.
-- HIGH: >=80% match AND >=65% selection probability AND zero critical blockers.
-- MEDIUM: >=60% match AND >=40% selection probability.
-- LOW: <60% match OR <40% selection probability OR severe blocker.
+- VERY_HIGH: >=92% match AND >=75% selection probability AND zero critical blockers / missing mandatory items.
+- HIGH: >=78% match AND >=58% selection probability AND zero critical blockers.
+- MEDIUM: >=55% match AND >=35% selection probability.
+- LOW: <55% match OR <35% selection probability OR severe blocker.
 
 DETERMINISTIC AUDIT TELEMETRY (strict lexical check; verify against full resume & JD):
 {json.dumps(compact_telemetry, ensure_ascii=False)}

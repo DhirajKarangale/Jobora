@@ -29,8 +29,6 @@ from utils.profile_parser import PROFILE_DIR, get_verified_resume_files, parse_c
 
 logger = logging.getLogger(__name__)
 
-logger = logging.getLogger(__name__)
-
 # Authoritative scoring weights (sum = 1.00)
 DIMENSION_WEIGHTS: Dict[str, float] = {
     "mandatory_skills": 0.35,
@@ -959,6 +957,7 @@ def fetch_job_information(
         "portal_link": str(job.get("portal_link") or ""),
         "added_date": added_date_str,
         "fit_resume": str(job.get("fit_resume") or ""),
+        "role_category": str(sd.get("role_category") or ""),
         "domain": str(sd.get("domain") or "Not provided"),
         "experience": str(sd.get("experience") or "Not provided"),
         "required_min_exp_years": sd.get("required_min_exp_years"),

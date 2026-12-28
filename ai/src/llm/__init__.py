@@ -21,15 +21,18 @@ from llm.models import (
     ProviderConfig,
 )
 from llm.providers import (
-    DEFAULT_PROVIDER_REGISTRY,
+    AnthropicProvider,
     BaseLLMProvider,
+    DEFAULT_PROVIDER_REGISTRY,
     GeminiProvider,
     GroqProvider,
     HuggingFaceProvider,
+    OpenAICompatibleProvider,
 )
 
 __all__ = [
     "AllTokensExhaustedException",
+    "AnthropicProvider",
     "BaseLLMProvider",
     "DEFAULT_CONFIG_PATH",
     "DEFAULT_PROVIDER_PRIORITY",
@@ -44,6 +47,7 @@ __all__ = [
     "LLMManagerConfig",
     "LLMRequest",
     "LLMResponse",
+    "OpenAICompatibleProvider",
     "ProviderConfig",
     "complete_llm",
     "get_default_manager",

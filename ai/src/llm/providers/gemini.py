@@ -1,55 +1,68 @@
+"""Native Google Gemini provider powered by `google-genai` SDK with client caching & JSON Schema."""
+
+from __future__ import annotations
+
 import time
-import warnings
 from typing import Any, ClassVar
 
 from llm.models import LLMRequest, LLMResponse
 from llm.providers.base import (
     BaseLLMProvider,
-    build_langchain_input,
     extract_finish_reason,
-    extract_message_text,
     extract_usage,
+    fingerprint_secret,
+    get_cached_client,
     is_module_installed,
 )
 
 
 class GeminiProvider(BaseLLMProvider):
-    """Google Gemini provider backed by langchain_google_genai."""
-
     adapter_name: ClassVar[str] = "gemini"
 
     def is_available(self) -> tuple[bool, str]:
-        if not is_module_installed("langchain_google_genai"):
-            return False, "langchain_google_genai is not installed"
+        if not is_module_installed("google.genai"):
+            return False, "google-genai is not installed"
         return True, ""
 
+    def _get_client(self, api_key: str, timeout: float):
+        from google import genai
+        from google.genai import types
+
+        timeout_ms = max(1000, int(timeout * 1000))
+        key = ("gemini", fingerprint_secret(api_key), str(timeout_ms))
+        return get_cached_client(
+            key,
+            lambda: genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(timeout=timeout_ms),
+            ),
+        )
+
     def invoke(self, request: LLMRequest, model: Any, api_key: str, timeout: float) -> LLMResponse:
-        from langchain_google_genai import ChatGoogleGenerativeAI
+        from google.genai import types
 
         model_name = self.model_display_name(model)
-        kwargs: dict[str, Any] = {
-            "model": model_name,
-            "google_api_key": api_key,
+        cfg_kwargs: dict[str, Any] = {
             "temperature": request.temperature,
-            "max_retries": 0,
-            "timeout": timeout,
         }
+        if request.system_prompt:
+            cfg_kwargs["system_instruction"] = request.system_prompt
         if request.max_tokens is not None:
-            kwargs["max_output_tokens"] = request.max_tokens
+            cfg_kwargs["max_output_tokens"] = request.max_tokens
+        if request.response_schema is not None:
+            cfg_kwargs["response_mime_type"] = "application/json"
+            cfg_kwargs["response_schema"] = request.response_schema
 
-        payload = build_langchain_input(request)
+        client = self._get_client(api_key, timeout)
         start = time.perf_counter()
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore",
-                message=r".*uses fixed sampling defaults.*",
-                category=UserWarning,
-            )
-            llm = ChatGoogleGenerativeAI(**kwargs)
-            raw_response = llm.invoke(payload)
+        raw_response = client.models.generate_content(
+            model=model_name,
+            contents=request.prompt,
+            config=types.GenerateContentConfig(**cfg_kwargs),
+        )
         latency_ms = round((time.perf_counter() - start) * 1000.0, 2)
 
-        text = extract_message_text(raw_response)
+        text = str(getattr(raw_response, "text", None) or "")
         if not text.strip():
             raise ValueError("Empty response returned by Gemini.")
 

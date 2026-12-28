@@ -113,10 +113,18 @@ def compute_selection_probability_breakdown(
     if job_info:
         loc_val = str(job_info.get("location") or "")
         extra_list = job_info.get("extra") if isinstance(job_info.get("extra"), list) else []
+        raw_cat = str(
+            job_info.get("role_category")
+            or (job_info.get("structured_data") or {}).get("role_category")
+            or job_info.get("fit_resume")
+            or "MERN"
+        ).strip()
+        loc_category = raw_cat if raw_cat in ("AI", "MERN", "Java") else "MERN"
         if loc_val and loc_val.lower() not in ("not provided", "none", "n/a"):
-            loc_eval = evaluate_location_fit(loc_val, category="MERN", extra=extra_list)
+            loc_eval = evaluate_location_fit(loc_val, category=loc_category, extra=extra_list)
             if loc_eval.get("is_restricted_non_india"):
-                loc_mult = 0.55
+                # AI policy permits non-India roles as STRETCH with softer friction than MERN/Java.
+                loc_mult = 0.85 if loc_category == "AI" else 0.55
                 sel *= loc_mult
         emp_text = f"{job_info.get('employment_type') or ''} {' '.join(str(x) for x in extra_list)}".lower()
         if re.search(r"\b(?:intern|internship|trainee)\b", emp_text):

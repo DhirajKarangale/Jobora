@@ -34,20 +34,20 @@
     "resume_creation": {
       "enabled": true,
       "options": {
-        "max_attempts": 3
+        "max_attempts": 2
       }
     },
     "resume_evaluation": {
       "enabled": true,
       "options": {
-        "target_match_score": 97.0,
+        "target_match_score": 92.0,
         "target_shortlisting_chances": "VERY_HIGH"
       }
     },
     "resume_optimization": {
       "enabled": true,
       "options": {
-        "max_attempts": 3
+        "max_attempts": 2
       }
     }
   },

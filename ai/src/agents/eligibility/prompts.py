@@ -91,7 +91,7 @@ def get_eligibility_prompt(
     company: str = "",
     context_notes: str = "",
 ) -> str:
-    jd_str = json.dumps(structured_jd, indent=2, ensure_ascii=False)
+    jd_str = json.dumps(structured_jd, separators=(",", ":"), ensure_ascii=False)
     portal_ctx = ""
     if job_role or company:
         portal_ctx = f"PORTAL TITLE: {job_role or 'N/A'} | COMPANY: {company or 'N/A'}\n"
@@ -102,82 +102,32 @@ def get_eligibility_prompt(
     if evidence_summary and len(profile_text) + len(evidence_summary) < 18000:
         evidence_block = f"\nCANDIDATE EVIDENCE:\n{evidence_summary}\n"
 
-    return f"""You are a sharp, calibrated technical recruiter evaluating whether this candidate should apply to the job below.
-Classify the job into EXACTLY ONE category based on its ACTUAL responsibilities and required technologies (NOT isolated keywords):
-1. "AI" (HIGHEST priority — MAXIMUM reasonable flexibility)
-2. "MERN" (MEDIUM priority — MODERATE flexibility)
-3. "Java" (LOWEST priority — STRICT eligibility checks)
-4. "OTHER" (COMPLETELY IGNORE — MUST return eligible="NO", match_tier="NO")
+    # Keep static instructions + candidate profile FIRST for provider prompt-prefix caching.
+    return f"""You are a calibrated technical recruiter. Classify the job into EXACTLY ONE category by ACTUAL responsibilities & required_core_skills (NOT buzzwords) and judge eligibility:
+1. "AI" (Priority 1 — FLEXIBLE): AI/ML/Agentic/LLM/RAG/GenAI/Applied AI/FDE (even paired with React/Node/Python/Java).
+2. "MERN" (Priority 2 — MODERATE): React/Next.js/Node.js/Express/NestJS/GraphQL/TS/JS frontend or full-stack (including light LLM API or Cursor/Copilot).
+3. "Java" (Priority 3 — STRICT): Java/Spring Boot backend, microservices, or Java+React full-stack.
+4. "OTHER" (Priority 4 — IGNORE): Unrelated stack/discipline -> MUST return eligible="NO", match_tier="NO".
 
-CANDIDATE PROFILE SUMMARY:
+CANDIDATE PROFILE:
 {profile_text}
 {evidence_block}
+ANTI-FALSE-POSITIVE & TRACK RULES:
+- Ignore "AI-native"/"AI-powered" taglines, coding tools (Cursor/Copilot/Claude Code), "AI Team" labels on pure Java/MERN roles, and preferred_skills when classifying or rejecting.
+- Java+Spring+React -> "Java" (never "MERN"); Node/Express/NestJS/GraphQL backend -> "MERN" (never "Java").
+- Pure Python/Django/Flask (no AI), Go/Rust/Scala/Elixir/C++, PHP/Laravel, C#/.NET, Ruby/Rails, Mobile-only (Swift/iOS/Kotlin/Android/Flutter/RN), Data Eng (Spark/Databricks/Airflow/dbt without AI/ML), DevOps/SRE, QA/SDET, Embedded/AUTOSAR, Game/3D/Avatar/XR (Unity/Unreal/Three.js/WebGL), WebRTC/LiveKit/GStreamer, Robotics/ROS, Web3/Solidity, ERP/CRM/Low-code (Salesforce/SAP/ServiceNow/Shopify/UiPath/Power BI/Copilot Studio) -> "OTHER" (REJECT).
+- OR-alternatives (e.g., "Java / C++ / Python", "React / Angular / Vue") match if candidate holds any listed option.
+
+TIERED ELIGIBILITY (ALL TRACKS: STRICT Full-Time ONLY — reject Intern/Trainee/Apprentice/Co-op/Freelance/Part-time/Contract/C2H/C2C):
+- "AI": HIGH 0-3.5y min; STRETCH 3.5-4.9y min; NO >=5y min (or 4-8+ senior), Principal/Director/VP/Head/Manager. Location FULLY FLEXIBLE (non-India = STRETCH). Skills >=40% required core; allow 1 adjacent ML/Data/Infra tool as STRETCH.
+- "MERN": HIGH 0-3.5y min; STRETCH 3.5-4.9y min; NO >=5y min (or 4-8+ senior), Staff/Principal/Director/VP/Head/Manager/Tech Lead/SDE-3. India + non-restricted remote only (reject US/UK/EU-only). Skills >=45% required core; allow 1 adjacent web tool as STRETCH.
+- "Java": HIGH 0-3y min; STRETCH 3-4.9y min (max <7); NO >=5y min (or 4-7+ senior), Staff/Principal/Director/VP/Head/Manager/Architect/Lead/SDE-3. Remote or Bangalore/Pune/Hyderabad (other India = STRETCH; reject non-India). Skills >=50% required core.
+- "OTHER": ALWAYS role_category="OTHER", eligible="NO", match_tier="NO".
+
+OUTPUT ONLY valid JSON (no markdown fences):
+{{"role_category":"AI|MERN|Java|OTHER","role_domain":"","role_domain_match":true,"core_skills_required":[],"candidate_has_core_skills":[],"candidate_missing_core_skills":[],"core_skill_match_ratio":0.0,"seniority_level":"junior|mid|senior|staff|principal|lead|manager|intern","seniority_compatible":true,"match_tier":"HIGH|STRETCH|NO","reasoning":"2 concise sentences on track, responsibilities, stack, exp/location tier, and verdict.","eligible":"YES|NO"}}
+
 {portal_ctx}STRUCTURED JOB DESCRIPTION:
 {jd_str}
-{notes_block}
-CANDIDATE'S THREE VERIFIED TRACKS (~2.8 years total: 2+ yrs full-time at Infosys + 6 mo internship):
-1. "AI" — AI / Agentic AI / ML / Applied AI / Forward Deployed Engineer (FDE) / GenAI / LLM:
-   - Python (AsyncIO), FastAPI, GenAI/LLMs, Multi-Agent Orchestration, LangGraph, LangChain, ReAct, MCP, Claude Agent SDK, Google ADK, A2A, Function Calling, Agent Memory, LLM Gateway, Hybrid RAG (Qdrant, FAISS, BM25, TF-IDF, Cross-Encoder Reranking), VLMs, OCR/IDP, Voice AI (Faster-Whisper STT, TTS), Prompt/Context Engineering, Structured Outputs (Pydantic), Caching, Evals (LangSmith, Langfuse, Ragas, LLM-as-a-Judge), Guardrails, PyTorch, Hugging Face, AWS Bedrock, GCP Vertex AI/Cloud Run, Snowflake Cortex/SPCS, paired with React & Node.js.
-2. "MERN" — React, Next.js, Node.js, Express.js, NestJS, GraphQL, SQL, MongoDB, Frontend & Full-Stack JS/TS Web Dev:
-   - React 18/19, Next.js, TypeScript, JavaScript (ES6+), Redux Toolkit, Zustand, TanStack Query, React Router, Module Federation MFEs, Tailwind CSS, Vite, Jest, React Testing Library, Node.js, Express.js, NestJS, GraphQL, gRPC, WebSockets, SSE, Stripe API, PostgreSQL, MongoDB, Cassandra, MySQL, MSSQL, SQLite, Redis, Docker, Kubernetes, CI/CD, AWS, GCP.
-3. "Java" — Java / Spring / Spring Boot Backend & Java Full-Stack:
-   - Java (17/21), Spring Boot, Spring Security, Spring Data JPA, Hibernate, JUnit 5, Mockito, REST APIs, gRPC (Protobuf), Microservices, Distributed Systems, Redis Streams/Pub-Sub/DLQ, Transactional Outbox, Idempotency, Rate Limiting, PostgreSQL, MySQL, MSSQL, MongoDB, B-Tree Indexing, EXPLAIN ANALYZE, HikariCP, ACID, CTEs, JWT/OAuth2/RBAC, Docker, Jenkins/GitHub Actions, AWS, GCP, plus React/TS/Redux Toolkit/TanStack Query.
-
-PRIORITY CLASSIFICATION & ANTI-FALSE-POSITIVE RULES:
-- Analyze actual day-to-day RESPONSIBILITIES, mandatory `required_core_skills`, `domain`, and title together.
-- Do NOT classify as "AI" solely from: "AI-native" / "AI-powered" company buzzwords, AI coding tools (Cursor, GitHub Copilot, Claude Code), an "AI Team" label on a pure Java/MERN backend role, or a preferred/bonus AI bullet.
-- Java + Spring Boot + React full-stack MUST be classified as "Java" (NOT "MERN").
-- Node.js / Express.js / NestJS / Next.js / GraphQL backend (even if titled "Backend Engineer") MUST be classified as "MERN" (NOT "Java").
-- React + Node.js + Express + SQL full-stack with only light OpenAI/LLM API calls or Cursor/Copilot MUST be classified as "MERN".
-- Pure AI/ML/Agentic/LLM/RAG/GenAI/Applied AI/Forward Deployed Engineer roles (even if paired with React/Node/Python/Java) MUST be classified as "AI".
-- Classify as "OTHER" (and REJECT: eligible="NO", match_tier="NO") if the job is unrelated to AI, MERN, or Java:
-  * Pure Python/Django/Flask backend with NO AI/ML/LLM/Agentic work and NO React/Node/Java.
-  * Pure Go/Rust/Scala/Elixir/C++ backend, PHP/Laravel/WordPress, C#/.NET/ASP.NET, Ruby/Rails.
-  * Native/cross-platform Mobile-only (Swift/iOS/Kotlin/Android/Flutter/React Native).
-  * Pure Data Engineering (ETL/PySpark/Spark/Databricks/Airflow/dbt without AI/ML engineering), pure DevOps/SRE/Infra, QA/SDET, Embedded/AUTOSAR, Game/3D/Avatar/XR Dev (Unity/Unreal Engine/Three.js/WebGL/Godot/Blender/visemes/blendshapes), real-time A/V media engines (WebRTC/LiveKit/Agora/GStreamer), Robotics (ROS/Gazebo/SLAM), Blockchain/Web3 (Solidity), ERP/CRM/Low-Code (Salesforce/SAP/ServiceNow/Shopify/UiPath/Power BI/Copilot Studio), Sales/Support/Non-coding roles — REJECT as OTHER even if the JD also mentions LLM/STT/TTS/AI.
-  * Note: OR-alternatives like "Java / C++ / Python" or "React / Angular / Vue" satisfy the track if the candidate matches a listed option (Java, React, Node.js, TypeScript).
-  * Ignore `preferred_skills` / bonus tools when rejecting.
-
-TIERED ELIGIBILITY RULES (STRICTLY DIFFERENTIATED):
-- GLOBAL EMPLOYMENT TYPE RULE (ALL TRACKS): STRICT Full-Time only. ALWAYS REJECT Intern/Internship/Trainee/Apprentice/Co-op, Freelance/Freelancer, Part-time, Contract/Temporary/C2H/C2C roles across AI, MERN, and Java.
-
-1. "AI" (Priority 1 — FLEXIBLE):
-   - Experience: HIGH for 0-3.5 yrs min; STRETCH for 3.5-4.9 yrs min (e.g., 4+ or 4-6). NO for 5+ yrs min (or 4-8+/5-10+ senior ranges), Principal/Director/VP/Head of/Manager/Intern/Trainee/Freelance.
-   - Location: FULLY FLEXIBLE — accept Remote (India/Worldwide), India on-site/hybrid, AND international/relocation/US/EU roles (mark non-India locations as STRETCH rather than rejecting).
-   - Employment Type: STRICT Full-Time only (reject Contract/Freelance/Part-time/Intern).
-   - Skills: Require >= 40% mandatory core skill match. Allow at most 1 adjacent ML/Data/Infra tool (Databricks, Airflow, PySpark, C++, CUDA, Go, Kafka) as STRETCH when genuine AI/ML/LLM/Agentic fit exists. Reject specialized non-target primary disciplines (Unity/Unreal/Three.js/WebGL/3D avatar/WebRTC/LiveKit/ROS/Solidity/ERP).
-   - When torn between STRETCH and NO on a real AI/ML/Agentic/FDE role meeting experience, full-time & core stack floors, choose "STRETCH".
-
-2. "MERN" (Priority 2 — MODERATE FLEXIBILITY):
-   - Experience: HIGH for 0-3.5 yrs min; STRETCH for 3.5-4.9 yrs min. NO for 5+ yrs min (or 4-8+ senior ranges), Staff/Principal/Director/VP/Head of/Manager/Tech Lead/Team Lead/SDE-3/Intern/Trainee/Freelance.
-   - Location: Accept Remote (India/Worldwide/APAC) and all Indian cities. Reject explicit non-India on-site/hybrid or non-India-restricted remote (e.g. US-only, UK-only, EU-only).
-   - Employment Type: STRICT Full-Time only (reject Contract/Freelance/Part-time/Intern).
-   - Skills: Require >= 45% mandatory core skill match. Allow 1 adjacent web tool (Angular/Vue alongside TS/Node, Prisma, Kafka, Django/Flask alongside Node) as STRETCH. Reject off-stack PHP/.NET/Ruby/Salesforce/Unity/Unreal/WebRTC/etc.
-
-3. "Java" (Priority 3 — STRICT):
-   - Experience: HIGH for 0-3 yrs min (or 0-4/1-3/2-4 ranges); STRETCH only for 3-4.9 yrs min (max < 7). NO for 5+ yrs min (or 4-7+ senior ranges), Staff/Principal/Director/VP/Head of/Manager/Technical Architect/Tech Lead/Team Lead/Engineering Lead/SDE-3/Intern/Trainee/Freelance.
-   - Location: Accept Remote (India/Worldwide) and Bangalore/Bengaluru/Pune/Hyderabad; mark other Indian cities as STRETCH; REJECT non-India on-site/hybrid or non-India-restricted remote.
-   - Employment Type: STRICT Full-Time only (reject Contract/Freelance/Part-time/Intern).
-   - Skills: Require strong core Java/Spring Boot match (ratio >= 50%). Do NOT give free passes on incompatible primary stacks or seniority mismatches.
-
-4. "OTHER" (Priority 4 — IGNORE):
-   - ALWAYS return role_category="OTHER", eligible="NO", match_tier="NO".
-
-OUTPUT FORMAT:
-Output ONLY a valid JSON object (no markdown fences):
-{{
-  "role_category": "AI" or "MERN" or "Java" or "OTHER",
-  "role_domain": "Actual domain/discipline of this job",
-  "role_domain_match": true or false,
-  "core_skills_required": ["ONLY mandatory core skills for this role"],
-  "candidate_has_core_skills": ["mandatory skills the candidate has"],
-  "candidate_missing_core_skills": ["ONLY mandatory skills the candidate truly lacks — exclude preferred/bonus/OR-siblings"],
-  "core_skill_match_ratio": 0.0 to 1.0,
-  "seniority_level": "intern/junior/mid/senior/staff/principal/lead/manager",
-  "seniority_compatible": true or false,
-  "match_tier": "HIGH" or "STRETCH" or "NO",
-  "reasoning": "2-3 concise sentences explaining role category, responsibilities, stack, exp/location tier fit, and verdict.",
-  "eligible": "YES or NO"
-}}
-"""
+{notes_block}"""
 

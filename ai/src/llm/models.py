@@ -44,6 +44,8 @@ class LLMRequest:
     system_prompt: Optional[str] = None
     max_tokens: Optional[int] = None
     timeout: Optional[float] = None
+    response_schema: Optional[Any] = None
+    tier: Optional[str] = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
@@ -78,9 +80,10 @@ class ProviderConfig:
 
 @dataclass
 class LLMManagerConfig:
-    """Top-level configuration controlling provider priority, defaults, and providers."""
+    """Top-level configuration controlling provider priority, task tiers, defaults, and providers."""
 
     provider_priority: list[str]
     timeout_seconds: float = 60.0
     max_timeouts_per_provider: int = 2
     providers: dict[str, ProviderConfig] = field(default_factory=dict)
+    task_tiers: dict[str, list[str]] = field(default_factory=dict)
