@@ -1,25 +1,49 @@
 import { useMemo, useState } from "react";
-import { Clock, CheckCircle2, AlertTriangle, Loader2, XCircle, Sparkles } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  Sparkles,
+  Trash2,
+  XCircle,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import type { WorkflowFilterCategory } from "@/api/resumeCreation";
 import type { ResumeCreationWorkflow } from "@/types";
 import {
   computeLiveTotalMs,
   formatDurationMs,
   getWorkflowStatusMeta,
+  isDeletableStatus,
   isOngoingStatus,
 } from "../utils";
-
-type FilterTab = "all" | "ongoing" | "approval" | "completed" | "stopped";
 
 interface WorkflowListProps {
   workflows: ResumeCreationWorkflow[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onDeleteOne: (workflowId: string) => Promise<unknown>;
+  deletingWorkflowId?: string;
+  isDeleting: boolean;
+  onDeleteCategory: (category: WorkflowFilterCategory) => Promise<unknown>;
+  isDeletingCategory: boolean;
   nowMs: number;
 }
 
-export function WorkflowList({ workflows, selectedId, onSelect, nowMs }: WorkflowListProps) {
-  const [filter, setFilter] = useState<FilterTab>("all");
+export function WorkflowList({
+  workflows,
+  selectedId,
+  onSelect,
+  onDeleteOne,
+  deletingWorkflowId,
+  isDeleting,
+  onDeleteCategory,
+  isDeletingCategory,
+  nowMs,
+}: WorkflowListProps) {
+  const [filter, setFilter] = useState<WorkflowFilterCategory>("all");
 
   const filtered = useMemo(() => {
     switch (filter) {
@@ -36,15 +60,28 @@ export function WorkflowList({ workflows, selectedId, onSelect, nowMs }: Workflo
     }
   }, [workflows, filter]);
 
-  const tabs: { key: FilterTab; label: string; count: number }[] = [
+  const deletableInCategory = useMemo(
+    () => filtered.filter((w) => isDeletableStatus(w.status)),
+    [filtered]
+  );
+
+  const tabs: { key: WorkflowFilterCategory; label: string; count: number }[] = [
     { key: "all", label: "All", count: workflows.length },
-    { key: "ongoing", label: "Ongoing", count: workflows.filter((w) => isOngoingStatus(w.status)).length },
+    {
+      key: "ongoing",
+      label: "Ongoing",
+      count: workflows.filter((w) => isOngoingStatus(w.status)).length,
+    },
     {
       key: "approval",
       label: "Approval",
       count: workflows.filter((w) => w.status === "awaiting_approval").length,
     },
-    { key: "completed", label: "Completed", count: workflows.filter((w) => w.status === "completed").length },
+    {
+      key: "completed",
+      label: "Completed",
+      count: workflows.filter((w) => w.status === "completed").length,
+    },
     {
       key: "stopped",
       label: "Stopped",
@@ -52,14 +89,52 @@ export function WorkflowList({ workflows, selectedId, onSelect, nowMs }: Workflo
     },
   ];
 
+  const activeTabLabel = tabs.find((t) => t.key === filter)?.label || "All";
+
+  const handleDeleteAllInCategory = () => {
+    if (deletableInCategory.length === 0 || isDeletingCategory) return;
+    const msg =
+      filter === "all"
+        ? `Delete all ${deletableInCategory.length} completed/paused/stopped workflow(s) and their generated resumes? (Running/queued workflows will be kept.)`
+        : `Delete all ${deletableInCategory.length} workflow(s) in "${activeTabLabel}" and their generated resumes?`;
+    if (confirm(msg)) {
+      void onDeleteCategory(filter);
+    }
+  };
+
   return (
     <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex flex-col h-full min-h-[320px] max-h-[420px]">
       <div className="p-4 border-b border-border/60 space-y-2.5 shrink-0">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold tracking-tight">Ongoing & Previous Workflows</h3>
-          <span className="text-[11px] text-muted-foreground font-medium">
-            {filtered.length} shown
-          </span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <h3 className="text-sm font-bold tracking-tight truncate">
+              Ongoing & Previous Workflows
+            </h3>
+            <span className="text-[11px] text-muted-foreground font-medium shrink-0">
+              ({filtered.length})
+            </span>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={deletableInCategory.length === 0 || isDeletingCategory}
+            onClick={handleDeleteAllInCategory}
+            title={
+              deletableInCategory.length === 0
+                ? "No deletable workflows in this category (running/queued workflows cannot be deleted)"
+                : `Delete all ${deletableInCategory.length} workflow(s) in ${activeTabLabel}`
+            }
+            className="h-7 px-2.5 text-[11px] font-semibold text-destructive hover:bg-destructive/10 border-destructive/25 shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            {isDeletingCategory ? (
+              <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+            ) : (
+              <Trash2 className="w-3 h-3 mr-1" />
+            )}
+            Delete All{deletableInCategory.length > 0 ? ` (${deletableInCategory.length})` : ""}
+          </Button>
         </div>
 
         <div className="flex flex-wrap gap-1.5">
@@ -85,45 +160,55 @@ export function WorkflowList({ workflows, selectedId, onSelect, nowMs }: Workflo
           <div className="p-10 text-center text-muted-foreground space-y-2">
             <Sparkles className="w-8 h-8 mx-auto text-indigo-500/30" />
             <p className="text-sm font-medium">No workflows match this filter.</p>
-            <p className="text-xs">Paste a job description above to start a resume creation workflow.</p>
+            <p className="text-xs">Paste a job description to start a resume creation workflow.</p>
           </div>
         ) : (
           filtered.map((wf) => {
             const meta = getWorkflowStatusMeta(wf.status);
             const isSelected = wf.id === selectedId;
             const liveTotal = computeLiveTotalMs(wf, nowMs);
+            const canDelete = isDeletableStatus(wf.status);
+            const isRowDeleting = isDeleting && deletingWorkflowId === wf.id;
 
             return (
-              <button
+              <div
                 key={wf.id}
-                type="button"
-                onClick={() => onSelect(wf.id)}
-                className={`w-full text-left p-4 transition-all cursor-pointer space-y-2.5 ${
+                className={`flex items-stretch transition-all ${
                   isSelected
                     ? "bg-indigo-500/8 border-l-4 border-l-indigo-500"
                     : "hover:bg-muted/30 border-l-4 border-l-transparent"
                 }`}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-foreground truncate" title={wf.title}>
-                      {wf.title}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground truncate mt-0.5">
-                      {wf.currentActivity || wf.currentStage}
-                    </p>
+                <button
+                  type="button"
+                  onClick={() => onSelect(wf.id)}
+                  className="flex-1 min-w-0 text-left p-3.5 cursor-pointer space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-foreground truncate" title={wf.title}>
+                        {wf.title}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                        {wf.currentActivity || wf.currentStage}
+                      </p>
+                    </div>
+                    <Badge variant="outline" className={`text-[10px] shrink-0 ${meta.badgeClass}`}>
+                      {wf.status === "running" && <Loader2 className="w-2.5 h-2.5 mr-1 animate-spin" />}
+                      {wf.status === "awaiting_approval" && (
+                        <AlertTriangle className="w-2.5 h-2.5 mr-1" />
+                      )}
+                      {wf.status === "completed" && <CheckCircle2 className="w-2.5 h-2.5 mr-1" />}
+                      {(wf.status === "failed" || wf.status === "cancelled") && (
+                        <XCircle className="w-2.5 h-2.5 mr-1" />
+                      )}
+                      {meta.label}
+                    </Badge>
                   </div>
-                  <Badge variant="outline" className={`text-[10px] shrink-0 ${meta.badgeClass}`}>
-                    {wf.status === "running" && <Loader2 className="w-2.5 h-2.5 mr-1 animate-spin" />}
-                    {wf.status === "awaiting_approval" && <AlertTriangle className="w-2.5 h-2.5 mr-1" />}
-                    {wf.status === "completed" && <CheckCircle2 className="w-2.5 h-2.5 mr-1" />}
-                    {(wf.status === "failed" || wf.status === "cancelled") && <XCircle className="w-2.5 h-2.5 mr-1" />}
-                    {meta.label}
-                  </Badge>
-                </div>
 
-                {(wf.status === "running" || wf.status === "queued" || wf.status === "awaiting_approval") && (
-                  <div className="space-y-1">
+                  {(wf.status === "running" ||
+                    wf.status === "queued" ||
+                    wf.status === "awaiting_approval") && (
                     <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
                       <div
                         className={`h-full transition-all duration-300 rounded-full ${
@@ -132,34 +217,61 @@ export function WorkflowList({ workflows, selectedId, onSelect, nowMs }: Workflo
                         style={{ width: `${Math.max(4, Math.min(100, wf.progressPercent))}%` }}
                       />
                     </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {wf.selectedProfile && (
+                        <span className="px-1.5 py-0.5 rounded bg-muted font-semibold text-foreground/80">
+                          {wf.selectedProfile}
+                        </span>
+                      )}
+                      {wf.finalMatchScore !== null && (
+                        <span className="px-1.5 py-0.5 rounded bg-teal-500/10 text-teal-700 dark:text-teal-300 font-semibold">
+                          {wf.finalMatchScore.toFixed(1)}% Match
+                        </span>
+                      )}
+                      {wf.finalSelectionProbability !== null && (
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-semibold">
+                          {wf.finalSelectionProbability.toFixed(1)}% Sel
+                        </span>
+                      )}
+                    </div>
+
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Clock className="w-3 h-3" />
+                      {formatDurationMs(liveTotal)}
+                    </span>
+                  </div>
+                </button>
+
+                {canDelete && (
+                  <div className="flex items-center pr-2.5">
+                    <button
+                      type="button"
+                      disabled={isRowDeleting || isDeletingCategory}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (
+                          confirm(
+                            `Delete "${wf.title}" and its generated resume?`
+                          )
+                        ) {
+                          void onDeleteOne(wf.id);
+                        }
+                      }}
+                      title="Delete workflow"
+                      className="p-2 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      {isRowDeleting ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
+                    </button>
                   </div>
                 )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {wf.selectedProfile && (
-                      <span className="px-1.5 py-0.5 rounded bg-muted font-semibold text-foreground/80">
-                        {wf.selectedProfile}
-                      </span>
-                    )}
-                    {wf.finalMatchScore !== null && (
-                      <span className="px-1.5 py-0.5 rounded bg-teal-500/10 text-teal-700 dark:text-teal-300 font-semibold">
-                        {wf.finalMatchScore.toFixed(1)}% Match
-                      </span>
-                    )}
-                    {wf.finalSelectionProbability !== null && (
-                      <span className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-semibold">
-                        {wf.finalSelectionProbability.toFixed(1)}% Sel
-                      </span>
-                    )}
-                  </div>
-
-                  <span className="inline-flex items-center gap-1 tabular-nums">
-                    <Clock className="w-3 h-3" />
-                    {formatDurationMs(liveTotal)}
-                  </span>
-                </div>
-              </button>
+              </div>
             );
           })
         )}

@@ -40,8 +40,20 @@ export async function submitResumeDecisionRequest(payload: {
   return response.data.workflow;
 }
 
+export type WorkflowFilterCategory = "all" | "ongoing" | "approval" | "completed" | "stopped";
+
 export async function deleteResumeWorkflowRequest(workflowId: string): Promise<void> {
   await api.delete(ENDPOINTS.RESUME_CREATION_WORKFLOW(workflowId));
+}
+
+export async function deleteWorkflowsByCategoryRequest(
+  category: WorkflowFilterCategory
+): Promise<{ deletedIds: string[]; deletedCount: number }> {
+  const response = await api.delete<{ deletedIds: string[]; deletedCount: number }>(
+    ENDPOINTS.RESUME_CREATION_WORKFLOWS,
+    { params: { category } }
+  );
+  return response.data;
 }
 
 export function getWorkflowResumeDownloadUrl(workflowId: string, inline = false): string {
@@ -100,6 +112,7 @@ export function useResumeCreationWorkflows() {
             event?: string;
             workflow?: ResumeCreationWorkflow;
             workflowId?: string;
+            deletedIds?: string[];
           };
 
           if (
@@ -118,6 +131,15 @@ export function useResumeCreationWorkflows() {
             queryClient.setQueryData<ResumeCreationWorkflow[]>(
               RESUME_WORKFLOWS_QUERY_KEY,
               (old) => (old ? old.filter((w) => w.id !== deletedId) : [])
+            );
+          } else if (
+            payload.event === "workflows_deleted_bulk" &&
+            Array.isArray(payload.deletedIds)
+          ) {
+            const deletedSet = new Set(payload.deletedIds);
+            queryClient.setQueryData<ResumeCreationWorkflow[]>(
+              RESUME_WORKFLOWS_QUERY_KEY,
+              (old) => (old ? old.filter((w) => !deletedSet.has(w.id)) : [])
             );
           }
         } catch {
@@ -175,6 +197,18 @@ export function useResumeCreationWorkflows() {
     },
   });
 
+  const deleteCategoryMutation = useMutation({
+    mutationFn: deleteWorkflowsByCategoryRequest,
+    onSuccess: (res) => {
+      const deletedSet = new Set(res.deletedIds || []);
+      if (deletedSet.size === 0) return;
+      queryClient.setQueryData<ResumeCreationWorkflow[]>(
+        RESUME_WORKFLOWS_QUERY_KEY,
+        (old) => (old ? old.filter((w) => !deletedSet.has(w.id)) : [])
+      );
+    },
+  });
+
   return {
     workflows: query.data || [],
     isLoading: query.isLoading,
@@ -188,5 +222,8 @@ export function useResumeCreationWorkflows() {
     decidingWorkflowId: decisionMutation.variables?.workflowId,
     deleteWorkflow: deleteMutation.mutateAsync,
     isDeleting: deleteMutation.isPending,
+    deletingWorkflowId: deleteMutation.variables,
+    deleteWorkflowsByCategory: deleteCategoryMutation.mutateAsync,
+    isDeletingCategory: deleteCategoryMutation.isPending,
   };
 }

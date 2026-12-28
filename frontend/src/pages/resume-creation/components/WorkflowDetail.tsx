@@ -30,7 +30,7 @@ import {
   formatDurationMs,
   getPipelineSteps,
   getWorkflowStatusMeta,
-  isTerminalStatus,
+  isDeletableStatus,
 } from "../utils";
 
 interface WorkflowDetailProps {
@@ -131,7 +131,7 @@ export function WorkflowDetail({
               </p>
             </div>
 
-            {isTerminalStatus(workflow.status) && (
+            {isDeletableStatus(workflow.status) && (
               <Button
                 type="button"
                 variant="outline"

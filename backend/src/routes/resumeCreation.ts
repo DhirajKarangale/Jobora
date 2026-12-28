@@ -6,11 +6,13 @@ import { type Request, type Response } from "express";
 import {
   createResumeWorkflow,
   deleteResumeWorkflow,
+  deleteResumeWorkflowsByCategory,
   getResumeWorkflowById,
   listResumeWorkflows,
   markWorkflowFailed,
   submitWorkflowApprovalDecision,
   type ResumeCreationWorkflowDTO,
+  type WorkflowFilterCategory,
 } from "../cloud/db/resumeCreation.ts";
 import {
   dispatchResumeWorkflow,
@@ -205,6 +207,46 @@ export async function deleteWorkflowHandler(req: Request, res: Response): Promis
   } catch (error) {
     console.error("Failed to delete workflow:", error);
     res.status(500).json({ error: "Failed to delete workflow" });
+  }
+}
+
+const VALID_CATEGORIES = new Set<WorkflowFilterCategory>([
+  "all",
+  "ongoing",
+  "approval",
+  "completed",
+  "stopped",
+]);
+
+export async function deleteWorkflowsByCategoryHandler(req: Request, res: Response): Promise<void> {
+  try {
+    const rawCategory = String(req.query.category || "all").trim().toLowerCase() as WorkflowFilterCategory;
+    if (!VALID_CATEGORIES.has(rawCategory)) {
+      res.status(400).json({ error: "Invalid category. Expected all, ongoing, approval, completed, or stopped." });
+      return;
+    }
+
+    const { deletedIds, resumePaths } = await deleteResumeWorkflowsByCategory(rawCategory);
+
+    for (const resumePath of resumePaths) {
+      const safePath = resolveSafeResumePath(resumePath);
+      if (safePath && safePath.includes(`${path.sep}external${path.sep}`)) {
+        await fs.promises.unlink(safePath).catch(() => undefined);
+      }
+    }
+
+    if (deletedIds.length > 0) {
+      workflowEvents.emit("sse", {
+        event: "workflows_deleted_bulk",
+        deletedIds,
+        category: rawCategory,
+      });
+    }
+
+    res.json({ success: true, deletedIds, deletedCount: deletedIds.length, category: rawCategory });
+  } catch (error) {
+    console.error("Failed to delete workflows by category:", error);
+    res.status(500).json({ error: "Failed to delete workflows in category" });
   }
 }
 

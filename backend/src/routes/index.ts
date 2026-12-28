@@ -6,6 +6,7 @@ import { downloadResume } from "./resume.ts";
 import {
   createWorkflowHandler,
   deleteWorkflowHandler,
+  deleteWorkflowsByCategoryHandler,
   downloadWorkflowResumeHandler,
   getWorkflowHandler,
   internalWorkflowEventHandler,
@@ -35,6 +36,7 @@ router.get("/analytics/filters", getFilterOptionsHandler);
 
 // External Resume Creation Module
 router.get("/resume-creation/workflows", listWorkflowsHandler);
+router.delete("/resume-creation/workflows", deleteWorkflowsByCategoryHandler);
 router.get("/resume-creation/workflows/stream", streamWorkflowsHandler);
 router.post("/resume-creation/workflows", createWorkflowHandler);
 router.get("/resume-creation/workflows/:workflowId", getWorkflowHandler);

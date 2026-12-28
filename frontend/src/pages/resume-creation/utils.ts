@@ -26,6 +26,10 @@ export function isOngoingStatus(status: ResumeWorkflowStatus): boolean {
   return status === "queued" || status === "running" || status === "awaiting_approval";
 }
 
+export function isDeletableStatus(status: ResumeWorkflowStatus): boolean {
+  return status !== "running" && status !== "queued";
+}
+
 export function computeLiveTotalMs(workflow: ResumeCreationWorkflow, nowMs: number): number {
   if (isTerminalStatus(workflow.status)) {
     return workflow.totalDurationMs;

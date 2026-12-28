@@ -442,3 +442,44 @@ export async function deleteResumeWorkflow(id: string): Promise<{ deleted: boole
   if (rows.length === 0) return { deleted: false, resumePath: null };
   return { deleted: true, resumePath: rows[0].resume_path ?? null };
 }
+
+export type WorkflowFilterCategory = "all" | "ongoing" | "approval" | "completed" | "stopped";
+
+export async function deleteResumeWorkflowsByCategory(
+  category: WorkflowFilterCategory
+): Promise<{ deletedIds: string[]; resumePaths: string[] }> {
+  await ensureResumeCreationTable();
+
+  let whereClause: string;
+  switch (category) {
+    case "ongoing":
+    case "approval":
+      whereClause = "status = 'awaiting_approval'";
+      break;
+    case "completed":
+      whereClause = "status = 'completed'";
+      break;
+    case "stopped":
+      whereClause = "status IN ('cancelled', 'failed')";
+      break;
+    case "all":
+    default:
+      whereClause = "status NOT IN ('running', 'queued')";
+      break;
+  }
+
+  const { rows } = await pool.query<{ id: string; resume_path: string | null }>(
+    `
+    DELETE FROM resume_creation_workflows
+    WHERE ${whereClause}
+    RETURNING id, resume_path;
+    `
+  );
+
+  return {
+    deletedIds: rows.map((r) => String(r.id)),
+    resumePaths: rows
+      .map((r) => r.resume_path)
+      .filter((p): p is string => typeof p === "string" && p.trim().length > 0),
+  };
+}
