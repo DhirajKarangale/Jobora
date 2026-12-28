@@ -274,9 +274,11 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
 
     def run(
         self,
-        request: MatchEvaluationRequest,
+        request: MatchEvaluationRequest | Dict[str, Any],
         context: Optional[SharedAgentContext] = None,
     ) -> MatchEvaluationResult:
+        if isinstance(request, dict):
+            request = MatchEvaluationRequest(**request)
         profile_name, latex_source, resume_text, job_info = self._resolve_inputs(request)
         telemetry = compute_deterministic_keyword_overlap(
             resume_text,

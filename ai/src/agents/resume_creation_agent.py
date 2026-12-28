@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Callable, ClassVar, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 
 from agents.base import AgentConfig, BaseAgent
 from agents.context import SharedAgentContext
@@ -38,11 +38,13 @@ class ResumeCreationAgent(BaseAgent[ResumeCreationRequest, ResumeCreationPayload
         llm_provider: Optional[LLMProviderProtocol] = None,
         match_evaluator: Optional[MatchEvaluatorFn] = None,
         selection_probability_fn: Optional[Callable[..., float]] = None,
+        iterative_runner: Optional[Callable[[ResumeCreationRequest, Optional[SharedAgentContext]], ResumeCreationPayload]] = None,
     ) -> None:
         super().__init__(config=config)
         self._llm_provider: LLMProviderProtocol = llm_provider or DefaultLLMInvokerAdapter()
         self._match_evaluator: Optional[MatchEvaluatorFn] = match_evaluator
         self._selection_probability_fn: Optional[Callable[..., float]] = selection_probability_fn
+        self._iterative_runner = iterative_runner
 
     def set_llm_provider(self, llm_provider: LLMProviderProtocol) -> None:
         self._llm_provider = llm_provider
@@ -66,26 +68,29 @@ class ResumeCreationAgent(BaseAgent[ResumeCreationRequest, ResumeCreationPayload
 
     def run(
         self,
-        request: ResumeCreationRequest,
+        request: ResumeCreationRequest | Dict[str, Any],
         context: Optional[SharedAgentContext] = None,
     ) -> ResumeCreationPayload:
+        req = ResumeCreationRequest(**request) if isinstance(request, dict) else request
+        if self._iterative_runner is not None:
+            return self._iterative_runner(req, context)
         max_attempts = (
-            request.max_attempts
-            if request.max_attempts is not None
+            req.max_attempts
+            if req.max_attempts is not None
             else int(self.config.get("max_attempts", MAX_OPTIMIZATION_ATTEMPTS))
         )
         result: ResumeCreationResult = run_resume_creation_pipeline(
-            job=request.job,
-            profile_name=request.profile_name,
-            structured_data=request.structured_data,
-            cleaned_text=request.cleaned_text,
-            output_dir=request.output_dir,
+            job=req.job,
+            profile_name=req.profile_name,
+            structured_data=req.structured_data,
+            cleaned_text=req.cleaned_text,
+            output_dir=req.output_dir,
             max_attempts=max_attempts,
-            conn=request.conn,
-            persist_path=request.persist_path,
-            require_direct_link=request.require_direct_link,
-            reuse_existing=request.reuse_existing,
-            force_optimize=request.force_optimize,
+            conn=req.conn,
+            persist_path=req.persist_path,
+            require_direct_link=req.require_direct_link,
+            reuse_existing=req.reuse_existing,
+            force_optimize=req.force_optimize,
             evaluate_fn=self._match_evaluator,
             llm_text_fn=self._llm_text_adapter,
             selection_probability_fn=self._selection_probability_fn,

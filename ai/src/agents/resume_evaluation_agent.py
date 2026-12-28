@@ -17,7 +17,8 @@ from agents.messages import (
 from agents.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
 from graphs.constants import ELIGIBILITY_MODELS
 from resume_creation.matching import (
-    compute_deterministic_match_report,
+    _build_deterministic_evaluation_from_telemetry,
+    compute_deterministic_keyword_overlap,
     compute_selection_probability_breakdown,
     evaluate_resume_match,
     extract_resume_text_for_matching,
@@ -139,64 +140,70 @@ class ResumeEvaluationAgent(BaseAgent[ResumeEvaluationRequest, ResumeEvaluationR
 
     def run(
         self,
-        request: ResumeEvaluationRequest,
+        request: ResumeEvaluationRequest | Dict[str, Any],
         context: Optional[SharedAgentContext] = None,
     ) -> ResumeEvaluationResult:
-        profile_name, latex_source, resume_text, job_info = self._resolve_inputs(request)
+        req = ResumeEvaluationRequest(**request) if isinstance(request, dict) else request
+        profile_name, latex_source, resume_text, job_info = self._resolve_inputs(req)
         factor_breakdown: Dict[str, Any] = {}
 
         if self._match_runner is not None and self._probability_runner is not None:
             match_req = MatchEvaluationRequest(
                 profile_name=profile_name,
-                job=request.job,
+                job=req.job,
                 job_info=job_info,
-                structured_data=request.structured_data,
-                cleaned_text=request.cleaned_text,
+                structured_data=req.structured_data,
+                cleaned_text=req.cleaned_text,
                 resume_text=resume_text,
                 latex_source=latex_source,
-                deterministic_only=request.deterministic_only,
-                is_eligible=request.is_eligible,
-                extra_rejection_reasons=request.extra_rejection_reasons,
-                reference_date=request.reference_date,
+                deterministic_only=req.deterministic_only,
+                is_eligible=req.is_eligible,
+                extra_rejection_reasons=req.extra_rejection_reasons,
+                reference_date=req.reference_date,
             )
             match_res = self._match_runner(match_req, context)
             prob_res = self._probability_runner(match_res, context)
             evaluation: ResumeMatchEvaluation = prob_res.evaluation
             factor_breakdown = dict(prob_res.factor_breakdown or {})
         else:
-            if request.deterministic_only:
-                evaluation = compute_deterministic_match_report(
-                    profile_name=profile_name,
-                    job=request.job or {},
-                    structured_data=request.structured_data or job_info.get("structured_data"),
-                    cleaned_text=request.cleaned_text or str(job_info.get("cleaned_description") or ""),
-                    extra_rejection_reasons=request.extra_rejection_reasons,
-                    is_eligible=request.is_eligible,
-                    reference_date=request.reference_date,
+            telemetry = compute_deterministic_keyword_overlap(
+                resume_text,
+                job_info,
+                reference_date=req.reference_date,
+            )
+            if req.deterministic_only:
+                evaluation = _build_deterministic_evaluation_from_telemetry(
+                    profile_name,
+                    job_info,
+                    telemetry,
+                    reason="deterministic_audit" if req.is_eligible else "eligibility_gate_deterministic",
+                    extra_rejection_reasons=req.extra_rejection_reasons,
+                    is_eligible=req.is_eligible,
                 )
             else:
                 evaluation = evaluate_resume_match(
                     profile_name=profile_name,
                     resume_text=resume_text,
                     job_info=job_info,
-                    reference_date=request.reference_date,
+                    reference_date=req.reference_date,
                     llm_text_fn=self._llm_text_adapter,
                 )
             factor_breakdown = dict(
                 compute_selection_probability_breakdown(
                     matching_score=evaluation.matching_score,
                     exp_fit=evaluation.experience_fit or {},
-                    domain_fit={},
-                    education_fit={},
+                    domain_fit=telemetry.get("domain_fit") or {},
+                    education_fit=telemetry.get("education_fit") or {},
                     missing_mandatory=evaluation.missing_mandatory or [],
                     critical_blockers=evaluation.critical_blockers or [],
-                    effective_mand_ratio=None,
-                    is_eligible=request.is_eligible,
+                    effective_mand_ratio=telemetry.get("required_concrete_ratio"),
+                    is_eligible=req.is_eligible,
                     job_info=job_info,
                 )["factors"]
             )
+            factor_breakdown["final_selection_probability"] = float(evaluation.selection_probability or 0.0)
 
-        feedback = self.build_feedback(evaluation, attempt_notes=request.attempt_notes)
+        feedback = self.build_feedback(evaluation, attempt_notes=req.attempt_notes)
         meets_target = self._meets_target(evaluation)
         feedback.meets_target = meets_target
 

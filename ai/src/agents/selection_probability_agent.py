@@ -91,9 +91,11 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
 
     def run(
         self,
-        request: SelectionProbabilityRequest | MatchEvaluationResult,
+        request: SelectionProbabilityRequest | MatchEvaluationResult | Dict[str, Any],
         context: Optional[SharedAgentContext] = None,
     ) -> SelectionProbabilityResult:
+        if isinstance(request, dict):
+            request = SelectionProbabilityRequest(**request)
         if isinstance(request, MatchEvaluationResult):
             mr = request
             req = SelectionProbabilityRequest(

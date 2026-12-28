@@ -193,23 +193,24 @@ class ResumeOptimizationAgent(BaseAgent[ResumeOptimizationRequest, ResumeOptimiz
 
     def run(
         self,
-        request: ResumeOptimizationRequest,
+        request: ResumeOptimizationRequest | Dict[str, Any],
         context: Optional[SharedAgentContext] = None,
     ) -> ResumeOptimizationResult:
-        reference_latex = request.baseline_latex or request.latex_source
-        eval_obj = self._feedback_to_evaluation(request.feedback, request.evaluation)
-        notes = list(request.attempt_notes)
-        if not notes and request.feedback and request.feedback.attempt_notes:
-            notes = list(request.feedback.attempt_notes)
+        req = ResumeOptimizationRequest(**request) if isinstance(request, dict) else request
+        reference_latex = req.baseline_latex or req.latex_source
+        eval_obj = self._feedback_to_evaluation(req.feedback, req.evaluation)
+        notes = list(req.attempt_notes)
+        if not notes and req.feedback and req.feedback.attempt_notes:
+            notes = list(req.feedback.attempt_notes)
 
         try:
             opt_latex = optimize_resume_latex(
-                profile_name=request.profile_name,
-                latex_source=request.latex_source,
-                job_info=request.job_info,
+                profile_name=req.profile_name,
+                latex_source=req.latex_source,
+                job_info=req.job_info,
                 evaluation=eval_obj,
-                attempt=request.attempt,
-                candidate_profile_truth=request.candidate_profile_truth,
+                attempt=req.attempt,
+                candidate_profile_truth=req.candidate_profile_truth,
                 attempt_notes=notes,
                 llm_text_fn=self._llm_text_adapter,
             )
@@ -218,15 +219,15 @@ class ResumeOptimizationAgent(BaseAgent[ResumeOptimizationRequest, ResumeOptimiz
         except Exception as opt_err:
             logger.warning(
                 "[ResumeOptimizationAgent] Attempt %d failed for '%s - %s': %s",
-                request.attempt,
-                request.job_info.get("company"),
-                request.job_info.get("role"),
+                req.attempt,
+                req.job_info.get("company"),
+                req.job_info.get("role"),
                 opt_err,
             )
             res = ResumeOptimizationResult(
-                attempt=request.attempt,
-                profile_name=request.profile_name,
-                latex_source=request.latex_source,
+                attempt=req.attempt,
+                profile_name=req.profile_name,
+                latex_source=req.latex_source,
                 plain_text="",
                 pdf_result=None,
                 is_valid_one_page_pdf=False,
@@ -238,11 +239,11 @@ class ResumeOptimizationAgent(BaseAgent[ResumeOptimizationRequest, ResumeOptimiz
                 context.set_artifact("last_resume_optimization", res)
             return res
 
-        if not request.compile_pdf:
+        if not req.compile_pdf:
             plain_text = extract_resume_text_for_matching(opt_latex)
             res = ResumeOptimizationResult(
-                attempt=request.attempt,
-                profile_name=request.profile_name,
+                attempt=req.attempt,
+                profile_name=req.profile_name,
                 latex_source=opt_latex,
                 plain_text=plain_text,
                 pdf_result=None,
@@ -257,15 +258,15 @@ class ResumeOptimizationAgent(BaseAgent[ResumeOptimizationRequest, ResumeOptimiz
         pdf_res = self._compile_pdf(
             opt_latex,
             reference_latex=reference_latex,
-            job_info=request.job_info,
+            job_info=req.job_info,
         )
         final_latex = pdf_res.latex_source or opt_latex
         plain_text = extract_resume_text_for_matching(final_latex)
         is_valid = bool(pdf_res.success and pdf_res.page_count == 1 and pdf_res.pdf_bytes)
 
         res = ResumeOptimizationResult(
-            attempt=request.attempt,
-            profile_name=request.profile_name,
+            attempt=req.attempt,
+            profile_name=req.profile_name,
             latex_source=final_latex,
             plain_text=plain_text,
             pdf_result=pdf_res,

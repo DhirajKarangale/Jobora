@@ -183,6 +183,7 @@ class AgentCoordinator:
             llm_provider=self._llm_bridge,
             match_evaluator=self.evaluate_resume_match_and_probability,
             selection_probability_fn=self._selection_probability_callback,
+            iterative_runner=lambda req, ctx: self.run_iterative_resume_workflow(req, context=ctx),
         )
 
         for agent in (
@@ -512,11 +513,12 @@ class AgentCoordinator:
             if request.reuse_existing is not None
             else os.getenv("REUSE_EXISTING_RESUMES", "false").strip().lower() in ("1", "true", "yes", "on")
         )
-        max_attempts = (
+        raw_max_attempts = (
             request.max_attempts
             if request.max_attempts is not None
             else int(self.config.get_agent_config("resume_optimization").get("max_attempts", MAX_OPTIMIZATION_ATTEMPTS))
         )
+        max_attempts = max(0, min(MAX_OPTIMIZATION_ATTEMPTS, int(raw_max_attempts)))
 
         try:
             baseline_latex = load_resume_latex(profile_name)

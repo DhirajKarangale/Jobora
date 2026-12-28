@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import ClassVar, Optional, Tuple
+from typing import ClassVar, Dict, Optional, Tuple
 
 from agents.base import AgentConfig, BaseAgent
 from agents.context import SharedAgentContext
@@ -74,9 +74,11 @@ class ResumeSelectionAgent(BaseAgent[ResumeSelectionRequest, ResumeSelectionResu
 
     def run(
         self,
-        request: ResumeSelectionRequest,
+        request: ResumeSelectionRequest | Dict[str, object],
         context: Optional[SharedAgentContext] = None,
     ) -> ResumeSelectionResult:
+        if isinstance(request, dict):
+            request = ResumeSelectionRequest(**request)
         if not request.is_eligible:
             res = ResumeSelectionResult(
                 fit_resume=None,
