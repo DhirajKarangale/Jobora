@@ -6,13 +6,10 @@ import os
 import threading
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from agents.base import BaseAgent
-from agents.config import CoordinatorConfig, load_coordinator_config
-from agents.context import SharedAgentContext
-from agents.eligibility_agent import JobEligibilityAgent
-from agents.llm_provider_agent import LLMProviderAgent
-from agents.matching_agent import ResumeMatchingAgent
-from agents.messages import (
+from agents.core.base import BaseAgent
+from agents.core.config import CoordinatorConfig, load_coordinator_config
+from agents.core.context import SharedAgentContext
+from agents.core.messages import (
     AgentMessage,
     EligibilityAssessment,
     EligibilityRequest,
@@ -32,35 +29,38 @@ from agents.messages import (
     SelectionProbabilityRequest,
     SelectionProbabilityResult,
 )
-from agents.protocols import LLMProviderProtocol
-from agents.registry import AgentRegistry
-from agents.resume_creation_agent import ResumeCreationAgent
-from agents.resume_evaluation_agent import ResumeEvaluationAgent
-from agents.resume_optimization_agent import ResumeOptimizationAgent
-from agents.resume_selection_agent import ResumeSelectionAgent
-from agents.selection_probability_agent import SelectionProbabilityAgent
-from graphs.constants import ROLE_CATEGORY_PRIORITY, VALID_RESUMES, VALID_ROLE_CATEGORIES
+from agents.core.protocols import LLMProviderProtocol
+from agents.core.registry import AgentRegistry
+from agents.eligibility.agent import JobEligibilityAgent
+from agents.llm_provider.agent import LLMProviderAgent
+from agents.resume_creation.agent import ResumeCreationAgent
+from agents.resume_evaluation.agent import ResumeEvaluationAgent
+from agents.resume_matching.agent import ResumeMatchingAgent
+from agents.resume_optimization.agent import ResumeOptimizationAgent
+from agents.resume_optimization.old_resume_checker import find_matching_existing_resume
+from agents.resume_optimization.reevaluation import is_better_candidate
+from agents.resume_optimization.storage import persist_resume_metadata
+from agents.resume_selection.agent import ResumeSelectionAgent
+from agents.selection_probability.agent import SelectionProbabilityAgent
 from llm import AllTokensExhaustedException
-from resume_creation.filters import (
-    check_direct_company_apply_link,
-    check_ignored_resume_apply_link,
-)
-from resume_creation.manager import persist_resume_metadata
-from resume_creation.matching import (
+from shared.job_parsing import ROLE_CATEGORY_PRIORITY, VALID_RESUMES, VALID_ROLE_CATEGORIES
+from shared.resume_analysis import (
     extract_resume_text_for_matching,
     fetch_job_information,
     load_resume_latex,
 )
-from resume_creation.models import (
+from shared.resume_filters import (
+    check_direct_company_apply_link,
+    check_ignored_resume_apply_link,
+)
+from shared.resume_models import (
     MAX_OPTIMIZATION_ATTEMPTS,
     ResumeCandidate,
     ResumeCreationResult,
     ResumeMatchEvaluation,
     TARGET_MATCH_SCORE,
+    evaluation_result_kwargs as _evaluation_result_kwargs,
 )
-from resume_creation.old_resume_checker import find_matching_existing_resume
-from resume_creation.pipeline import _evaluation_result_kwargs
-from resume_creation.reevaluation import is_better_candidate
 
 logger = logging.getLogger(__name__)
 

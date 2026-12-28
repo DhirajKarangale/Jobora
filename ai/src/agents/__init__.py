@@ -1,55 +1,56 @@
-from agents.base import AgentConfig, BaseAgent
-from agents.config import CoordinatorConfig, DEFAULT_AGENTS_CONFIG_PATH, load_coordinator_config
-from agents.context import SharedAgentContext
 from agents.coordinator import (
     AgentCoordinator,
     create_default_coordinator,
     get_default_coordinator,
 )
-from agents.eligibility_agent import JobEligibilityAgent
-from agents.llm_provider_agent import LLMProviderAgent
-from agents.matching_agent import ResumeMatchingAgent
-from agents.messages import (
+from agents.core import (
+    AgentConfig,
     AgentMessage,
+    AgentRegistry,
     AgentResult,
     AgentStatus,
+    BaseAgent,
+    CoordinatorConfig,
+    DEFAULT_AGENTS_CONFIG_PATH,
+    DefaultLLMInvokerAdapter,
     EligibilityAssessment,
+    EligibilityCheckerProtocol,
     EligibilityRequest,
     JobWorkflowResult,
     LLMCallRequest,
     LLMCallResponse,
+    LLMProviderProtocol,
     MatchEvaluationRequest,
     MatchEvaluationResult,
+    MessageBusProtocol,
     ResumeCreationPayload,
     ResumeCreationRequest,
+    ResumeCreatorProtocol,
     ResumeEvaluationFeedback,
+    ResumeEvaluationProtocol,
     ResumeEvaluationRequest,
     ResumeEvaluationResult,
+    ResumeMatcherProtocol,
+    ResumeOptimizationProtocol,
     ResumeOptimizationRequest,
     ResumeOptimizationResult,
     ResumeSelectionRequest,
     ResumeSelectionResult,
-    SelectionProbabilityRequest,
-    SelectionProbabilityResult,
-)
-from agents.protocols import (
-    DefaultLLMInvokerAdapter,
-    EligibilityCheckerProtocol,
-    LLMProviderProtocol,
-    MessageBusProtocol,
-    ResumeCreatorProtocol,
-    ResumeEvaluationProtocol,
-    ResumeMatcherProtocol,
-    ResumeOptimizationProtocol,
     ResumeSelectorProtocol,
     SelectionProbabilityProtocol,
+    SelectionProbabilityRequest,
+    SelectionProbabilityResult,
+    SharedAgentContext,
+    load_coordinator_config,
 )
-from agents.registry import AgentRegistry
-from agents.resume_creation_agent import ResumeCreationAgent
-from agents.resume_evaluation_agent import ResumeEvaluationAgent
-from agents.resume_optimization_agent import ResumeOptimizationAgent
-from agents.resume_selection_agent import ResumeSelectionAgent
-from agents.selection_probability_agent import SelectionProbabilityAgent
+from agents.eligibility import JobEligibilityAgent
+from agents.llm_provider import LLMProviderAgent
+from agents.resume_creation import ResumeCreationAgent
+from agents.resume_evaluation import ResumeEvaluationAgent
+from agents.resume_matching import ResumeMatchingAgent
+from agents.resume_optimization import ResumeOptimizationAgent
+from agents.resume_selection import ResumeSelectionAgent
+from agents.selection_probability import SelectionProbabilityAgent
 
 __all__ = [
     "AgentConfig",

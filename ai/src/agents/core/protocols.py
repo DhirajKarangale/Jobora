@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, Optional, Protocol, runtime_checkable
 
-from agents.messages import (
+from agents.core.messages import (
     AgentMessage,
     EligibilityAssessment,
     EligibilityRequest,

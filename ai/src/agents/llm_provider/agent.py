@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from typing import Any, ClassVar, Dict, Optional, Tuple, Type
 
-from agents.base import AgentConfig, BaseAgent
-from agents.context import SharedAgentContext
-from agents.messages import AgentMessage, LLMCallRequest, LLMCallResponse
+from agents.core.base import AgentConfig, BaseAgent
+from agents.core.context import SharedAgentContext
+from agents.core.messages import AgentMessage, LLMCallRequest, LLMCallResponse
 from llm.config import load_llm_manager_config
 from llm.key_manager import KeyManager
 from llm.manager import LLMManager, get_default_manager

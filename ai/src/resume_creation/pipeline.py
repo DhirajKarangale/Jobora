@@ -2,58 +2,25 @@ import logging
 import os
 from typing import Any, Callable, Dict, Optional
 
-from graphs.constants import VALID_RESUMES
-from resume_creation.filters import (
+from shared.job_parsing import VALID_RESUMES
+from shared.resume_filters import (
     check_direct_company_apply_link,
     check_ignored_resume_apply_link,
 )
-from resume_creation.manager import persist_resume_metadata, save_generated_resume
-from resume_creation.matching import select_and_match_resume
-from resume_creation.models import MAX_OPTIMIZATION_ATTEMPTS, TARGET_MATCH_SCORE, ResumeCandidate, ResumeCreationResult, ResumeMatchEvaluation
-from resume_creation.old_resume_checker import find_matching_existing_resume
-from resume_creation.reevaluation import build_baseline_candidate, optimize_and_reevaluate
+from agents.resume_optimization.storage import persist_resume_metadata, save_generated_resume
+from shared.resume_models import (
+    MAX_OPTIMIZATION_ATTEMPTS,
+    TARGET_MATCH_SCORE,
+    ResumeCandidate,
+    ResumeCreationResult,
+    ResumeMatchEvaluation,
+    evaluation_result_kwargs as _evaluation_result_kwargs,
+)
+from agents.resume_optimization.old_resume_checker import find_matching_existing_resume
+from agents.resume_optimization.reevaluation import build_baseline_candidate, optimize_and_reevaluate
 from llm import AllTokensExhaustedException
 
 logger = logging.getLogger(__name__)
-
-
-def _evaluation_result_kwargs(
-    ev: ResumeMatchEvaluation,
-    *,
-    baseline_eval: Optional[ResumeMatchEvaluation] = None,
-) -> Dict[str, Any]:
-    # Always report diagnostics from the ACTUAL final returned resume's evaluation (`ev`)
-    # so score, selection probability, gaps, and improvement suggestions stay strictly consistent.
-    gap_analysis = dict(ev.gap_analysis or {})
-    rejection_reasons = list(ev.rejection_reasons or [])
-    resume_improvements = list(ev.resume_improvements or [])
-    summary_text = ev.summary
-    if ev.matching_score < TARGET_MATCH_SCORE:
-        gap_note = (
-            f" Tailored score: {ev.matching_score:.1f}% (< {TARGET_MATCH_SCORE:.0f}% target); remaining gap(s) listed in gap_analysis."
-        )
-        if "target)" not in (summary_text or "").lower():
-            summary_text = f"{summary_text}{gap_note}".strip()
-    return {
-        "matched_role": ev.matched_role,
-        "matching_score": ev.matching_score,
-        "shortlisting_chances": ev.shortlisting_chances,
-        "summary": summary_text,
-        "matched_keywords": ev.matched_keywords,
-        "missing_keywords": ev.missing_keywords,
-        "selection_probability": float(ev.selection_probability or 0.0),
-        "baseline_match_score": baseline_eval.matching_score if baseline_eval else ev.matching_score,
-        "baseline_selection_probability": baseline_eval.selection_probability if baseline_eval else ev.selection_probability,
-        "dimension_scores": dict(ev.dimension_scores or {}),
-        "experience_fit": dict(ev.experience_fit or {}),
-        "partial_matches": list(ev.partial_matches or []),
-        "missing_mandatory": list(ev.missing_mandatory or []),
-        "critical_blockers": list(ev.critical_blockers or []),
-        "applied_caps": list(ev.applied_caps or []),
-        "gap_analysis": gap_analysis,
-        "rejection_reasons": rejection_reasons,
-        "resume_improvements": resume_improvements,
-    }
 
 
 def _finalize_candidate_result(
@@ -208,6 +175,8 @@ def run_resume_creation_pipeline(
     )
 
     try:
+        from resume_creation.matching import select_and_match_resume
+
         # Step 1: Resume Score Check on the selected base resume
         baseline_latex, baseline_text, job_info, baseline_eval = select_and_match_resume(
             profile_name=profile_name,

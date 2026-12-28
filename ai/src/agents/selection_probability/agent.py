@@ -2,20 +2,22 @@ from __future__ import annotations
 
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
-from agents.base import AgentConfig, BaseAgent
-from agents.context import SharedAgentContext
-from agents.messages import (
+from agents.core.base import AgentConfig, BaseAgent
+from agents.core.context import SharedAgentContext
+from agents.core.messages import (
     MatchEvaluationResult,
     SelectionProbabilityRequest,
     SelectionProbabilityResult,
 )
-from resume_creation.matching import (
-    _build_structured_diagnostics,
-    _clean_str_list,
+from agents.selection_probability.calculator import (
     _reconcile_tier_with_score,
     compute_selection_probability_breakdown,
 )
-from resume_creation.models import ResumeMatchEvaluation
+from shared.resume_analysis import (
+    _build_structured_diagnostics,
+    _clean_str_list,
+)
+from shared.resume_models import ResumeMatchEvaluation
 
 
 class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, SelectionProbabilityResult]):

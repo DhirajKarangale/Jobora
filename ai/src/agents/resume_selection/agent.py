@@ -4,13 +4,13 @@ import logging
 import os
 from typing import ClassVar, Dict, Optional, Tuple
 
-from agents.base import AgentConfig, BaseAgent
-from agents.context import SharedAgentContext
-from agents.messages import AgentMessage, ResumeSelectionRequest, ResumeSelectionResult
-from agents.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
-from graphs.constants import ELIGIBILITY_MODELS, ROLE_CATEGORY_PRIORITY, VALID_RESUMES, VALID_ROLE_CATEGORIES
-from graphs.prompts import get_resume_selection_prompt
-from graphs.resume_selector import _normalize_resume_choice, select_resume_deterministically
+from agents.core.base import AgentConfig, BaseAgent
+from agents.core.context import SharedAgentContext
+from agents.core.messages import AgentMessage, ResumeSelectionRequest, ResumeSelectionResult
+from agents.core.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
+from agents.resume_selection.prompts import get_resume_selection_prompt
+from agents.resume_selection.selector import _normalize_resume_choice, select_resume_deterministically
+from shared.job_parsing import ELIGIBILITY_MODELS, ROLE_CATEGORY_PRIORITY, VALID_RESUMES, VALID_ROLE_CATEGORIES
 from llm import AllTokensExhaustedException
 from utils.profile_parser import PROFILE_DIR, build_resume_profiles, get_verified_resume_files, parse_candidate_profile
 

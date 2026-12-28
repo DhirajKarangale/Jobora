@@ -3,8 +3,8 @@ from typing import Optional
 import psycopg2
 
 from agents import AgentCoordinator, get_default_coordinator
+from agents.resume_optimization.storage import ensure_resume_path_column
 from llm import AllTokensExhaustedException
-from resume_creation import ensure_resume_path_column
 from utils.db import init_db, get_job, update_job, ensure_job_status_column, safe_close
 
 logger = logging.getLogger(__name__)

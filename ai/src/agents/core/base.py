@@ -6,9 +6,9 @@ import logging
 import time
 from typing import Any, ClassVar, Dict, Generic, Optional, Tuple, TypeVar
 
-from agents.context import SharedAgentContext
-from agents.messages import AgentMessage, AgentResult, AgentStatus
-from agents.protocols import MessageBusProtocol
+from agents.core.context import SharedAgentContext
+from agents.core.messages import AgentMessage, AgentResult, AgentStatus
+from agents.core.protocols import MessageBusProtocol
 from llm import AllTokensExhaustedException
 
 InputT = TypeVar("InputT")

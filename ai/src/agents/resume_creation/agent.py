@@ -2,13 +2,12 @@ from __future__ import annotations
 
 from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 
-from agents.base import AgentConfig, BaseAgent
-from agents.context import SharedAgentContext
-from agents.messages import ResumeCreationPayload, ResumeCreationRequest
-from agents.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol, MatchEvaluatorFn
-from graphs.constants import ELIGIBILITY_MODELS
-from resume_creation.models import MAX_OPTIMIZATION_ATTEMPTS, ResumeCreationResult
-from resume_creation.pipeline import run_resume_creation_pipeline
+from agents.core.base import AgentConfig, BaseAgent
+from agents.core.context import SharedAgentContext
+from agents.core.messages import ResumeCreationPayload, ResumeCreationRequest
+from agents.core.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol, MatchEvaluatorFn
+from shared.job_parsing import ELIGIBILITY_MODELS
+from shared.resume_models import MAX_OPTIMIZATION_ATTEMPTS, ResumeCreationResult
 
 
 class ResumeCreationAgent(BaseAgent[ResumeCreationRequest, ResumeCreationPayload]):
@@ -74,6 +73,8 @@ class ResumeCreationAgent(BaseAgent[ResumeCreationRequest, ResumeCreationPayload
         req = ResumeCreationRequest(**request) if isinstance(request, dict) else request
         if self._iterative_runner is not None:
             return self._iterative_runner(req, context)
+        from resume_creation.pipeline import run_resume_creation_pipeline
+
         max_attempts = (
             req.max_attempts
             if req.max_attempts is not None

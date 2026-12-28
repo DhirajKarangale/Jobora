@@ -4,30 +4,32 @@ import logging
 import re
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
-from agents.base import AgentConfig, BaseAgent
-from agents.context import SharedAgentContext
-from agents.messages import MatchEvaluationRequest, MatchEvaluationResult
-from agents.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
-from graphs.constants import ELIGIBILITY_MODELS
-from llm import AllTokensExhaustedException
-from resume_creation.matching import (
-    DIMENSION_WEIGHTS,
+from agents.core.base import AgentConfig, BaseAgent
+from agents.core.context import SharedAgentContext
+from agents.core.messages import MatchEvaluationRequest, MatchEvaluationResult
+from agents.core.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
+from agents.resume_matching.matcher import (
     _apply_experience_caps,
+    _compute_weighted_score,
+    _downgrade_tier,
+    _parse_requirement_assessment,
+)
+from agents.resume_matching.prompts import get_resume_matching_prompt
+from llm import AllTokensExhaustedException
+from shared.job_parsing import ELIGIBILITY_MODELS
+from shared.resume_analysis import (
+    DIMENSION_WEIGHTS,
     _clamp_score,
     _clean_str_list,
-    _compute_weighted_score,
     _derive_default_matched_role,
-    _downgrade_tier,
     _is_concrete_tech_requirement,
-    _parse_requirement_assessment,
     compute_deterministic_keyword_overlap,
     extract_resume_text_for_matching,
     fetch_job_information,
     list_available_resumes,
     load_resume_latex,
 )
-from resume_creation.models import normalize_shortlisting_chances
-from resume_creation.prompts import get_resume_matching_prompt
+from shared.resume_models import normalize_shortlisting_chances
 from utils.parser import extract_json
 
 logger = logging.getLogger(__name__)

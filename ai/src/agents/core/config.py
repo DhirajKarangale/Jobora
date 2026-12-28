@@ -7,12 +7,12 @@ import os
 import threading
 from typing import Any, Dict, List, Optional
 
-from agents.base import AgentConfig
+from agents.core.base import AgentConfig
+from config import AGENTS_CONFIG_PATH
 
 logger = logging.getLogger(__name__)
 
-_AGENTS_DIR = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_AGENTS_CONFIG_PATH = os.path.join(_AGENTS_DIR, "config.json")
+DEFAULT_AGENTS_CONFIG_PATH = AGENTS_CONFIG_PATH
 
 _CACHE_LOCK = threading.Lock()
 _CONFIG_CACHE: Dict[str, Any] = {"key": None, "data": None}

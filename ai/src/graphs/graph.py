@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from graphs.constants import (
+from shared.job_parsing import (
     ELIGIBILITY_MODELS,
     ROLE_CATEGORY_PRIORITY,
     STRUCTURING_MODELS,
@@ -13,30 +13,30 @@ from graphs.constants import (
     _deterministic_clean_jd,
     is_eligible_flag,
 )
-from graphs.eligibility import (
+from agents.eligibility.filters import (
     _group_interchangeable_core_skills,
     apply_hard_filters,
     check_core_skill_overlap,
     validate_llm_eligibility,
 )
-from graphs.experience import (
+from shared.experience import (
     _extract_exp_years_range,
     _normalize_structured_data,
     _parse_exp_phrase,
 )
-from graphs.role_classifier import (
+from shared.role_classifier import (
     classify_job_role,
     evaluate_location_fit,
     resolve_final_role_category,
 )
 
 logger = logging.getLogger(__name__)
-from graphs.prompts import (
+from agents.eligibility.prompts import (
     get_eligibility_prompt,
-    get_resume_selection_prompt,
     get_structuring_prompt,
 )
-from graphs.resume_selector import (
+from agents.resume_selection.prompts import get_resume_selection_prompt
+from agents.resume_selection.selector import (
     _normalize_resume_choice,
     select_resume_deterministically,
 )

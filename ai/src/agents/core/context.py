@@ -4,7 +4,7 @@ import threading
 from typing import Any, Dict, List, Optional
 import uuid
 
-from agents.messages import AgentMessage
+from agents.core.messages import AgentMessage
 
 
 class SharedAgentContext:

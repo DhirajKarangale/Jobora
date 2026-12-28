@@ -3,28 +3,28 @@ from __future__ import annotations
 import logging
 from typing import Any, ClassVar, Dict, Optional, Set, Tuple
 
-from agents.base import AgentConfig, BaseAgent
-from agents.context import SharedAgentContext
-from agents.messages import (
+from agents.core.base import AgentConfig, BaseAgent
+from agents.core.context import SharedAgentContext
+from agents.core.messages import (
     AgentMessage,
     ResumeEvaluationFeedback,
     ResumeOptimizationRequest,
     ResumeOptimizationResult,
 )
-from agents.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
-from graphs.constants import ELIGIBILITY_MODELS
-from llm import AllTokensExhaustedException
-from resume_creation.latex_to_pdf import compile_latex_to_pdf
-from resume_creation.manager import save_generated_resume
-from resume_creation.matching import extract_resume_text_for_matching
-from resume_creation.models import ResumeMatchEvaluation
-from resume_creation.optimizer import (
+from agents.core.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
+from agents.resume_optimization.latex_to_pdf import compile_latex_to_pdf
+from agents.resume_optimization.optimizer import (
     _get_allowed_catalog_urls,
     condense_latex_for_one_page,
     optimize_resume_latex,
     repair_resume_latex_with_llm,
     tighten_resume_latex_with_llm,
 )
+from agents.resume_optimization.storage import save_generated_resume
+from llm import AllTokensExhaustedException
+from shared.job_parsing import ELIGIBILITY_MODELS
+from shared.resume_analysis import extract_resume_text_for_matching
+from shared.resume_models import ResumeMatchEvaluation
 
 logger = logging.getLogger(__name__)
 

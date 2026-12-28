@@ -10,7 +10,7 @@ from utils.latex_cleaner import _strip_latex
 logger = logging.getLogger(__name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CONFIG_PATH = os.path.join(BASE_DIR, "rules_config.json")
+CONFIG_PATH = os.path.abspath(os.path.join(BASE_DIR, "..", "config", "rules_config.json"))
 PROFILE_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "..", "profile"))
 PROFILE_PATH = os.path.join(PROFILE_DIR, "Dhiraj_Karangale_Profile.md")
 

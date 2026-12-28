@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 
-from agents.base import AgentConfig, BaseAgent
-from agents.context import SharedAgentContext
-from agents.messages import (
+from agents.core.base import AgentConfig, BaseAgent
+from agents.core.context import SharedAgentContext
+from agents.core.messages import (
     AgentMessage,
     MatchEvaluationRequest,
     MatchEvaluationResult,
@@ -14,19 +14,16 @@ from agents.messages import (
     SelectionProbabilityRequest,
     SelectionProbabilityResult,
 )
-from agents.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
-from graphs.constants import ELIGIBILITY_MODELS
-from resume_creation.matching import (
-    _build_deterministic_evaluation_from_telemetry,
+from agents.core.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
+from shared.job_parsing import ELIGIBILITY_MODELS
+from shared.resume_analysis import (
     compute_deterministic_keyword_overlap,
-    compute_selection_probability_breakdown,
-    evaluate_resume_match,
     extract_resume_text_for_matching,
     fetch_job_information,
     list_available_resumes,
     load_resume_latex,
 )
-from resume_creation.models import ResumeMatchEvaluation, TARGET_MATCH_SCORE
+from shared.resume_models import ResumeMatchEvaluation, TARGET_MATCH_SCORE
 
 MatchRunnerFn = Callable[[MatchEvaluationRequest, Optional[SharedAgentContext]], MatchEvaluationResult]
 ProbabilityRunnerFn = Callable[[SelectionProbabilityRequest | MatchEvaluationResult, Optional[SharedAgentContext]], SelectionProbabilityResult]
@@ -172,6 +169,8 @@ class ResumeEvaluationAgent(BaseAgent[ResumeEvaluationRequest, ResumeEvaluationR
                 reference_date=req.reference_date,
             )
             if req.deterministic_only:
+                from resume_creation.matching import _build_deterministic_evaluation_from_telemetry
+
                 evaluation = _build_deterministic_evaluation_from_telemetry(
                     profile_name,
                     job_info,
@@ -181,6 +180,8 @@ class ResumeEvaluationAgent(BaseAgent[ResumeEvaluationRequest, ResumeEvaluationR
                     is_eligible=req.is_eligible,
                 )
             else:
+                from resume_creation.matching import evaluate_resume_match
+
                 evaluation = evaluate_resume_match(
                     profile_name=profile_name,
                     resume_text=resume_text,
@@ -188,6 +189,8 @@ class ResumeEvaluationAgent(BaseAgent[ResumeEvaluationRequest, ResumeEvaluationR
                     reference_date=req.reference_date,
                     llm_text_fn=self._llm_text_adapter,
                 )
+            from resume_creation.matching import compute_selection_probability_breakdown
+
             factor_breakdown = dict(
                 compute_selection_probability_breakdown(
                     matching_score=evaluation.matching_score,

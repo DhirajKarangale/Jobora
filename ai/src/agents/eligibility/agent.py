@@ -3,11 +3,18 @@ from __future__ import annotations
 import logging
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
-from agents.base import AgentConfig, BaseAgent
-from agents.context import SharedAgentContext
-from agents.messages import EligibilityAssessment, EligibilityRequest
-from agents.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
-from graphs.constants import (
+from agents.core.base import AgentConfig, BaseAgent
+from agents.core.context import SharedAgentContext
+from agents.core.messages import EligibilityAssessment, EligibilityRequest
+from agents.core.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
+from agents.eligibility.filters import (
+    apply_hard_filters,
+    check_core_skill_overlap,
+    validate_llm_eligibility,
+)
+from agents.eligibility.prompts import get_eligibility_prompt, get_structuring_prompt
+from shared.experience import _normalize_structured_data
+from shared.job_parsing import (
     ELIGIBILITY_MODELS,
     ROLE_CATEGORY_PRIORITY,
     STRUCTURING_MODELS,
@@ -17,14 +24,7 @@ from graphs.constants import (
     _deterministic_clean_jd,
     is_eligible_flag,
 )
-from graphs.eligibility import (
-    apply_hard_filters,
-    check_core_skill_overlap,
-    validate_llm_eligibility,
-)
-from graphs.experience import _normalize_structured_data
-from graphs.prompts import get_eligibility_prompt, get_structuring_prompt
-from graphs.role_classifier import classify_job_role
+from shared.role_classifier import classify_job_role
 from llm import AllTokensExhaustedException
 from utils.profile_parser import load_candidate_profile_text, parse_candidate_profile
 
