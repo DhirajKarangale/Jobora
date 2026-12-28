@@ -1,6 +1,6 @@
 import logging
 import os
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from graphs.constants import VALID_RESUMES
 from resume_creation.filters import (
@@ -140,6 +140,10 @@ def run_resume_creation_pipeline(
     require_direct_link: Optional[bool] = None,
     reuse_existing: Optional[bool] = None,
     force_optimize: bool = False,
+    *,
+    evaluate_fn: Optional[Callable[..., ResumeMatchEvaluation]] = None,
+    llm_text_fn: Optional[Callable[[str, float], str]] = None,
+    selection_probability_fn: Optional[Callable[..., float]] = None,
 ) -> ResumeCreationResult:
     """
     Execute the optimized Resume Creation workflow for a shortlisted job:
@@ -210,6 +214,7 @@ def run_resume_creation_pipeline(
             job=job,
             structured_data=structured_data,
             cleaned_text=cleaned_text,
+            evaluate_fn=evaluate_fn,
         )
 
         precompiled_baseline: Optional[ResumeCandidate] = None
@@ -227,6 +232,8 @@ def run_resume_creation_pipeline(
                 baseline_plain_text=baseline_text,
                 job_info=job_info,
                 baseline_evaluation=baseline_eval,
+                evaluate_fn=evaluate_fn,
+                llm_text_fn=llm_text_fn,
             )
             if precompiled_baseline.is_valid_one_page_pdf and precompiled_baseline.evaluation.meets_target():
                 return _finalize_candidate_result(
@@ -249,6 +256,8 @@ def run_resume_creation_pipeline(
                 job_info=job_info,
                 profile_name=profile_name,
                 resumes_dir=output_dir,
+                evaluate_fn=evaluate_fn,
+                selection_probability_fn=selection_probability_fn,
             )
             if old_resume_result.found and old_resume_result.selected_resume_path and old_resume_result.evaluation:
                 eval_obj = old_resume_result.evaluation
@@ -285,6 +294,8 @@ def run_resume_creation_pipeline(
             baseline_evaluation=precompiled_baseline.evaluation if precompiled_baseline else baseline_eval,
             max_attempts=max_attempts,
             baseline_candidate=precompiled_baseline,
+            evaluate_fn=evaluate_fn,
+            llm_text_fn=llm_text_fn,
         )
         return _finalize_candidate_result(
             best_candidate,

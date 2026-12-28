@@ -1,0 +1,224 @@
+from __future__ import annotations
+
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
+
+from agents.base import AgentConfig, BaseAgent
+from agents.context import SharedAgentContext
+from agents.messages import (
+    MatchEvaluationResult,
+    SelectionProbabilityRequest,
+    SelectionProbabilityResult,
+)
+from resume_creation.matching import (
+    _build_structured_diagnostics,
+    _clean_str_list,
+    _reconcile_tier_with_score,
+    compute_selection_probability_breakdown,
+)
+from resume_creation.models import ResumeMatchEvaluation
+
+
+class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, SelectionProbabilityResult]):
+    """
+    Specialized agent for candidate selection probability calculation, shortlisting
+    tier reconciliation (LOW/MEDIUM/HIGH/VERY_HIGH), and structured gap/risk diagnostics.
+    """
+
+    default_name: ClassVar[str] = "selection_probability"
+    capabilities: ClassVar[Tuple[str, ...]] = (
+        "selection_probability_calculation",
+        "shortlisting_tier_reconciliation",
+        "diagnostics_synthesis",
+    )
+    handled_message_types: ClassVar[Tuple[str, ...]] = (
+        "probability.calculate",
+    )
+
+    def __init__(self, config: Optional[AgentConfig] = None) -> None:
+        super().__init__(config=config)
+
+    def calculate_probability(
+        self,
+        matching_score: float,
+        exp_fit: Dict[str, Any],
+        domain_fit: Dict[str, Any],
+        education_fit: Dict[str, Any],
+        missing_mandatory: List[str],
+        critical_blockers: List[str],
+        effective_mand_ratio: Optional[float],
+        llm_selection_prob: Optional[float] = None,
+        is_eligible: bool = True,
+        job_info: Optional[Dict[str, Any]] = None,
+    ) -> float:
+        """Direct calculation helper compatible with `selection_probability_fn` callbacks."""
+        min_p = float(self.config.get("min_probability", 2.0))
+        max_p = float(self.config.get("max_probability", 88.0))
+        inelig_cap = float(self.config.get("ineligible_cap", 30.0))
+        return float(
+            compute_selection_probability_breakdown(
+                matching_score=matching_score,
+                exp_fit=exp_fit,
+                domain_fit=domain_fit,
+                education_fit=education_fit,
+                missing_mandatory=missing_mandatory,
+                critical_blockers=critical_blockers,
+                effective_mand_ratio=effective_mand_ratio,
+                llm_selection_prob=llm_selection_prob,
+                is_eligible=is_eligible,
+                job_info=job_info,
+                min_probability=min_p,
+                max_probability=max_p,
+                ineligible_cap=inelig_cap,
+            )["selection_probability"]
+        )
+
+    def reconcile_tier(
+        self,
+        score: float,
+        max_tier: str,
+        llm_tier: str,
+        *,
+        selection_probability: Optional[float] = None,
+        has_blockers_or_missing_mand: bool = False,
+    ) -> str:
+        return _reconcile_tier_with_score(
+            score,
+            max_tier,
+            llm_tier,
+            selection_probability=selection_probability,
+            has_blockers_or_missing_mand=has_blockers_or_missing_mand,
+        )
+
+    def run(
+        self,
+        request: SelectionProbabilityRequest | MatchEvaluationResult,
+        context: Optional[SharedAgentContext] = None,
+    ) -> SelectionProbabilityResult:
+        if isinstance(request, MatchEvaluationResult):
+            mr = request
+            req = SelectionProbabilityRequest(
+                matching_score=mr.matching_score,
+                experience_fit=mr.experience_fit,
+                domain_fit=mr.domain_fit,
+                education_fit=mr.education_fit,
+                missing_mandatory=mr.missing_mandatory,
+                critical_blockers=mr.critical_blockers,
+                effective_mand_ratio=mr.effective_mand_ratio,
+                llm_selection_probability=mr.llm_selection_probability,
+                is_eligible=mr.is_eligible,
+                job_info=mr.job_info,
+                max_tier=mr.max_tier,
+                llm_tier=mr.llm_tier,
+                is_incomplete_jd=mr.is_incomplete_jd,
+                match_result=mr,
+            )
+        else:
+            req = request
+            mr = req.match_result
+
+        min_p = float(self.config.get("min_probability", 2.0))
+        max_p = float(self.config.get("max_probability", 88.0))
+        inelig_cap = float(self.config.get("ineligible_cap", 30.0))
+
+        breakdown = compute_selection_probability_breakdown(
+            matching_score=req.matching_score,
+            exp_fit=req.experience_fit,
+            domain_fit=req.domain_fit,
+            education_fit=req.education_fit,
+            missing_mandatory=req.missing_mandatory,
+            critical_blockers=req.critical_blockers,
+            effective_mand_ratio=req.effective_mand_ratio,
+            llm_selection_prob=req.llm_selection_probability,
+            is_eligible=req.is_eligible,
+            job_info=req.job_info,
+            min_probability=min_p,
+            max_probability=max_p,
+            ineligible_cap=inelig_cap,
+        )
+        sel_prob = float(breakdown["selection_probability"])
+        factors = dict(breakdown["factors"])
+        if req.is_incomplete_jd:
+            sel_prob = min(sel_prob, 28.0)
+            factors["incomplete_jd_capped"] = True
+            factors["final_selection_probability"] = sel_prob
+
+        chances = _reconcile_tier_with_score(
+            req.matching_score,
+            req.max_tier,
+            req.llm_tier,
+            selection_probability=sel_prob,
+            has_blockers_or_missing_mand=bool(req.critical_blockers or req.missing_mandatory),
+        )
+
+        gap_analysis_dict: Dict[str, Any] = {}
+        gap_bullets: List[str] = []
+        rejection_reasons: List[str] = []
+        resume_improvements: List[str] = []
+        summary = ""
+        evaluation: Optional[ResumeMatchEvaluation] = None
+
+        if mr is not None:
+            gap_analysis_dict, gap_bullets, rejection_reasons, resume_improvements = _build_structured_diagnostics(
+                mr.telemetry,
+                mr.matching_score,
+                sel_prob,
+                mr.missing_mandatory,
+                mr.partial_matches,
+                mr.critical_blockers,
+                mr.applied_caps,
+                llm_gaps=mr.llm_gaps or None,
+                llm_rejection_reasons=mr.llm_rejection_reasons or None,
+                llm_suggestions=mr.llm_improvement_suggestions or None,
+                extra_rejection_reasons=mr.extra_rejection_reasons or None,
+            )
+            if mr.is_incomplete_jd and (mr.used_deterministic_fallback or mr.raw_llm_score is None):
+                gap_bullets.insert(0, "[Incomplete JD] Missing clear technical skills, responsibilities, and experience criteria.")
+                gap_analysis_dict["summary_items"] = gap_bullets[:10]
+                resume_improvements.insert(0, "Obtain complete JD details (mandatory stack, responsibilities, YOE) before tailoring.")
+
+            summary = mr.summary or (
+                f"JD Match {round(mr.matching_score, 1)}% | Est. Selection Probability {sel_prob}% ({chances}). "
+                + (rejection_reasons[0] if rejection_reasons else "Reasonable alignment with minor adjustments needed.")
+            )
+
+            evaluation = ResumeMatchEvaluation(
+                matching_score=mr.matching_score,
+                selection_probability=sel_prob,
+                shortlisting_chances=chances,
+                matched_role=mr.matched_role,
+                keyword_coverage_ratio=mr.keyword_coverage_ratio,
+                matched_keywords=mr.matched_keywords,
+                missing_keywords=mr.missing_keywords,
+                strengths=mr.strengths,
+                gaps=gap_bullets,
+                improvement_suggestions=resume_improvements,
+                gap_analysis=gap_analysis_dict,
+                rejection_reasons=rejection_reasons,
+                resume_improvements=resume_improvements,
+                summary=summary,
+                partial_matches=mr.partial_matches,
+                missing_mandatory=mr.missing_mandatory,
+                critical_blockers=_clean_str_list(mr.critical_blockers),
+                dimension_scores=mr.dimension_scores,
+                experience_fit=mr.experience_fit,
+                raw_llm_score=mr.raw_llm_score,
+                applied_caps=mr.applied_caps,
+                llm_missing_mandatory=mr.llm_missing_mandatory,
+            )
+
+        res = SelectionProbabilityResult(
+            selection_probability=sel_prob,
+            shortlisting_chances=chances,
+            factor_breakdown=factors,
+            gap_analysis=gap_analysis_dict,
+            gaps=gap_bullets,
+            rejection_reasons=rejection_reasons,
+            resume_improvements=resume_improvements,
+            summary=summary,
+            evaluation=evaluation,
+        )
+        if context is not None:
+            context.set_artifact("selection_probability", res)
+            if evaluation is not None:
+                context.set_artifact("resume_match_evaluation", evaluation)
+        return res

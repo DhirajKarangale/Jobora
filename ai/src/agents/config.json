@@ -1,0 +1,49 @@
+{
+  "agents": {
+    "llm_provider": {
+      "enabled": true,
+      "options": {}
+    },
+    "eligibility": {
+      "enabled": true,
+      "options": {
+        "max_reasoning_chars": 1200
+      }
+    },
+    "resume_selection": {
+      "enabled": true,
+      "options": {
+        "allow_llm": true,
+        "fallback_profile": "MERN"
+      }
+    },
+    "resume_matching": {
+      "enabled": true,
+      "options": {
+        "max_json_retries": 2
+      }
+    },
+    "selection_probability": {
+      "enabled": true,
+      "options": {
+        "min_probability": 2.0,
+        "max_probability": 88.0,
+        "ineligible_cap": 30.0
+      }
+    },
+    "resume_creation": {
+      "enabled": true,
+      "options": {
+        "max_attempts": 3
+      }
+    }
+  },
+  "workflow": {
+    "default_pipeline": [
+      "eligibility",
+      "resume_selection",
+      "resume_creation"
+    ],
+    "record_messages": true
+  }
+}

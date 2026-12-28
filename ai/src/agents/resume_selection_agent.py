@@ -1,0 +1,206 @@
+from __future__ import annotations
+
+import logging
+import os
+from typing import ClassVar, Optional, Tuple
+
+from agents.base import AgentConfig, BaseAgent
+from agents.context import SharedAgentContext
+from agents.messages import AgentMessage, ResumeSelectionRequest, ResumeSelectionResult
+from agents.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
+from graphs.constants import ELIGIBILITY_MODELS, ROLE_CATEGORY_PRIORITY, VALID_RESUMES, VALID_ROLE_CATEGORIES
+from graphs.prompts import get_resume_selection_prompt
+from graphs.resume_selector import _normalize_resume_choice, select_resume_deterministically
+from llm import AllTokensExhaustedException
+from utils.profile_parser import PROFILE_DIR, build_resume_profiles, get_verified_resume_files, parse_candidate_profile
+
+logger = logging.getLogger(__name__)
+
+
+class ResumeSelectionAgent(BaseAgent[ResumeSelectionRequest, ResumeSelectionResult]):
+    """
+    Specialized agent that selects the best content-verified resume track ('AI', 'MERN', 'Java')
+    and optional secondary track for a job, using LLM selection with deterministic fallback.
+    """
+
+    default_name: ClassVar[str] = "resume_selection"
+    capabilities: ClassVar[Tuple[str, ...]] = (
+        "resume_selection",
+        "track_alignment",
+    )
+    handled_message_types: ClassVar[Tuple[str, ...]] = (
+        "resume.select",
+        "resume.select_fallback",
+    )
+
+    def __init__(
+        self,
+        config: Optional[AgentConfig] = None,
+        *,
+        llm_provider: Optional[LLMProviderProtocol] = None,
+    ) -> None:
+        super().__init__(config=config)
+        self._llm_provider: LLMProviderProtocol = llm_provider or DefaultLLMInvokerAdapter()
+
+    def set_llm_provider(self, llm_provider: LLMProviderProtocol) -> None:
+        self._llm_provider = llm_provider
+
+    def select_fallback_track(self, request: ResumeSelectionRequest) -> ResumeSelectionResult:
+        """Select closest resume track deterministically (used for ineligible diagnostics or fallback)."""
+        role_cat = request.role_category if request.role_category in VALID_RESUMES else None
+        fb_primary, fb_secondary = select_resume_deterministically(
+            request.structured_data,
+            job_role=request.job_role,
+            raw_text=request.raw_text,
+            role_category=role_cat,
+        )
+        fallback_default = str(self.config.get("fallback_profile", "MERN"))
+        chosen = fb_primary or fallback_default
+        secondary = fb_secondary if (fb_secondary in VALID_RESUMES and fb_secondary != chosen) else None
+        verified_files = get_verified_resume_files()
+        file_entry = verified_files.get(chosen)
+        verified_path = os.path.join(PROFILE_DIR, file_entry[0]) if file_entry else None
+
+        resolved_cat = request.role_category if request.role_category in VALID_ROLE_CATEGORIES else chosen
+        return ResumeSelectionResult(
+            fit_resume=chosen,
+            secondary_resume=secondary,
+            role_category=resolved_cat,
+            role_priority=ROLE_CATEGORY_PRIORITY.get(resolved_cat, 4),
+            reasoning="Selected via deterministic content-verified track fallback.",
+            used_fallback=True,
+            verified_file_path=verified_path,
+        )
+
+    def run(
+        self,
+        request: ResumeSelectionRequest,
+        context: Optional[SharedAgentContext] = None,
+    ) -> ResumeSelectionResult:
+        if not request.is_eligible:
+            res = ResumeSelectionResult(
+                fit_resume=None,
+                secondary_resume=None,
+                role_category=request.role_category if request.role_category in VALID_ROLE_CATEGORIES else "OTHER",
+                role_priority=ROLE_CATEGORY_PRIORITY.get(request.role_category or "OTHER", 4),
+                reasoning="Job is not eligible; no primary resume selected.",
+                used_fallback=False,
+            )
+            if context is not None:
+                context.set_artifact("resume_selection", res)
+            return res
+
+        parsed_profile = parse_candidate_profile()
+        resume_profiles_text = parsed_profile.get("resume_profiles") or build_resume_profiles()
+        verified_files = get_verified_resume_files()
+
+        role_category = request.role_category
+        fit_resume: Optional[str] = None
+        secondary_resume: Optional[str] = None
+        reasoning = ""
+        used_fallback = False
+
+        allow_llm = bool(request.allow_llm and self.config.get("allow_llm", True))
+        if allow_llm and request.raw_text.strip():
+            try:
+                prompt = get_resume_selection_prompt(
+                    request.structured_data,
+                    resume_profiles_text,
+                    job_role=request.job_role,
+                    role_category=role_category if role_category in VALID_RESUMES else "",
+                )
+                models = self.config.get("models", ELIGIBILITY_MODELS)
+                llm_result = self._llm_provider.generate_json(
+                    prompt,
+                    temperature=0.0,
+                    model_names=models,
+                )
+                if isinstance(llm_result, dict) and llm_result:
+                    fit_resume = _normalize_resume_choice(llm_result.get("fit_resume", ""))
+                    secondary_raw = _normalize_resume_choice(llm_result.get("secondary_resume", ""))
+                    secondary_resume = secondary_raw if secondary_raw and secondary_raw != fit_resume else None
+                    reasoning = str(llm_result.get("reasoning") or "").strip()
+                else:
+                    raise ValueError("LLM output did not return valid non-empty JSON dict.")
+            except AllTokensExhaustedException:
+                raise
+            except Exception as err:
+                logger.warning(
+                    "Resume selector LLM failed for role '%s'; using deterministic fallback: %s",
+                    request.job_role,
+                    err,
+                )
+                reasoning = f"Fallback selection used ({str(err)[:120]})."
+                used_fallback = True
+
+        # Strict alignment invariant: classified AI -> AI, MERN -> MERN, Java -> Java
+        if role_category in VALID_RESUMES and fit_resume != role_category:
+            prev_choice = fit_resume
+            fit_resume = role_category
+            if prev_choice in VALID_RESUMES and prev_choice != fit_resume and not secondary_resume:
+                secondary_resume = prev_choice
+            if secondary_resume == fit_resume:
+                secondary_resume = None
+            if prev_choice:
+                logger.info(
+                    "Aligned resume selection for role '%s' from LLM choice '%s' to verified track '%s'.",
+                    request.job_role,
+                    prev_choice,
+                    fit_resume,
+                )
+
+        if fit_resume not in VALID_RESUMES:
+            used_fallback = True
+            fb_primary, fb_secondary = select_resume_deterministically(
+                request.structured_data,
+                job_role=request.job_role,
+                raw_text=request.raw_text,
+                role_category=role_category if role_category in VALID_RESUMES else None,
+            )
+            fit_resume = fb_primary
+            if secondary_resume == fit_resume:
+                secondary_resume = None
+            if not secondary_resume and fb_secondary and fb_secondary != fit_resume:
+                secondary_resume = fb_secondary
+            if not reasoning:
+                reasoning = "Selected via deterministic content-verified track fallback."
+
+        if fit_resume not in verified_files:
+            logger.error("Selected resume track '%s' is missing a verified resume file in ai/profile/!", fit_resume)
+
+        file_entry = verified_files.get(fit_resume or "")
+        verified_path = os.path.join(PROFILE_DIR, file_entry[0]) if file_entry else None
+        resolved_cat = role_category if role_category in VALID_ROLE_CATEGORIES else (fit_resume or "OTHER")
+
+        res = ResumeSelectionResult(
+            fit_resume=fit_resume,
+            secondary_resume=secondary_resume,
+            role_category=resolved_cat,
+            role_priority=ROLE_CATEGORY_PRIORITY.get(resolved_cat, 4),
+            reasoning=reasoning,
+            used_fallback=used_fallback,
+            verified_file_path=verified_path,
+        )
+        if context is not None:
+            context.set_artifact("resume_selection", res)
+        return res
+
+    def handle_message(
+        self,
+        message: AgentMessage,
+        context: Optional[SharedAgentContext] = None,
+    ) -> AgentMessage:
+        if message.message_type == "resume.select_fallback":
+            req = (
+                message.payload
+                if isinstance(message.payload, ResumeSelectionRequest)
+                else ResumeSelectionRequest(**dict(message.payload))
+            )
+            res = self.select_fallback_track(req)
+            if context is not None:
+                context.set_artifact("resume_selection_fallback", res)
+            reply = message.reply(sender=self.name, payload=res)
+            if context is not None:
+                context.record_message(reply)
+            return reply
+        return super().handle_message(message, context=context)

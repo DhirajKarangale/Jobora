@@ -4,7 +4,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from graphs.constants import _ATOMIC_SLASH_COMPOUNDS, _contains_token
 from graphs.experience import _extract_exp_years_range
@@ -1171,6 +1171,8 @@ def _build_direct_reuse_evaluation(
     best: OldResumeScore,
     profile_name: str,
     job_info: Dict[str, Any],
+    *,
+    selection_probability_fn: Optional[Callable[..., float]] = None,
 ) -> ResumeMatchEvaluation:
     score_rounded = round(best.keyword_match_score, 1)
     telemetry = best.telemetry or {}
@@ -1181,7 +1183,8 @@ def _build_direct_reuse_evaluation(
     missing_mand = list(best.missing_mandatory_concrete)
     caps = list(best.applied_caps)
 
-    sel_prob = _compute_selection_probability(
+    prob_fn = selection_probability_fn or _compute_selection_probability
+    sel_prob = prob_fn(
         score_rounded,
         exp_fit,
         domain_fit,
@@ -1250,6 +1253,8 @@ def find_matching_existing_resume(
     structured_data: Optional[Dict[str, Any]] = None,
     cleaned_text: str = "",
     reference_date: Optional[datetime.date] = None,
+    evaluate_fn: Optional[Callable[..., ResumeMatchEvaluation]] = None,
+    selection_probability_fn: Optional[Callable[..., float]] = None,
 ) -> OldResumeCheckResult:
     """Scan all generated resumes in `resumes_dir`, rank by importance-weighted JD match, and apply:
     - >= 95%: directly select and reuse the best matching resume.
@@ -1313,7 +1318,12 @@ def find_matching_existing_resume(
 
     # Rule 1: 95% or above AND clean domain/exp/degree fit -> directly select and reuse
     if clean_for_direct_reuse:
-        direct_eval = _build_direct_reuse_evaluation(best_overall, effective_profile, job_info)
+        direct_eval = _build_direct_reuse_evaluation(
+            best_overall,
+            effective_profile,
+            job_info,
+            selection_probability_fn=selection_probability_fn,
+        )
         logger.info(
             "[OldResumeCheck] Direct match >= %.0f%% for '%s - %s': reusing '%s' (score=%.2f%%).",
             DIRECT_REUSE_THRESHOLD,
@@ -1354,7 +1364,8 @@ def find_matching_existing_resume(
             len(shortlisted),
         )
         try:
-            llm_eval = evaluate_resume_match(
+            eval_callable = evaluate_fn or evaluate_resume_match
+            llm_eval = eval_callable(
                 profile_name=effective_profile,
                 resume_text=cand.normalized_text,
                 job_info=job_info,

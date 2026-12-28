@@ -88,7 +88,13 @@ def run_llm_json_step(text: str, prompt: str, models: List[str]) -> Dict[str, An
     if not text or not text.strip():
         return {}
     try:
-        result = invoke_llm(models, prompt, parse_as_json=True)
+        from agents import get_default_coordinator
+
+        llm_agent = get_default_coordinator().get_agent("llm_provider")
+        if llm_agent is not None:
+            result = llm_agent.generate_json(prompt, temperature=0.0, model_names=models)
+        else:
+            result = invoke_llm(models, prompt, parse_as_json=True)
         if isinstance(result, dict) and result:
             return result
         raise ValueError("LLM output did not return valid non-empty JSON dict.")
@@ -348,65 +354,10 @@ jd_cleaner_graph = builder.compile()
 
 
 def process_job_description(job_input: Any, job_id: str = "", source_job_id: str = "") -> Dict[str, Any]:
-    if isinstance(job_input, dict):
-        raw_text = job_input.get("description", "")
-        jid = str(job_input.get("id", job_id))
-        sjid = str(job_input.get("source_job_id", source_job_id))
-        job_role = _clean_portal_role(job_input.get("role", ""))
-        company = str(job_input.get("company") or "").strip()
-    else:
-        raw_text = str(job_input or "")
-        jid = job_id
-        sjid = source_job_id
-        job_role = ""
-        company = ""
+    from agents import get_default_coordinator
 
-    if not raw_text:
-        return {
-            "id": jid,
-            "source_job_id": sjid,
-            "eligible": "NO",
-            "match_tier": "NO",
-            "role_category": "OTHER",
-            "role_priority": ROLE_CATEGORY_PRIORITY["OTHER"],
-            "reasoning": "Empty job description.",
-        }
-
-    parsed_profile = parse_candidate_profile()
-    compact_profile = parsed_profile.get("compact_profile", "") or load_candidate_profile_text()
-
-    initial_state: JDState = {
-        "raw_text": raw_text,
-        "current_text": raw_text,
-        "job_role": job_role,
-        "company": company,
-        "structured_data": {},
-        "profile_data": compact_profile,
-        "eligibility_result": {},
-    }
-
-    final_state = jd_cleaner_graph.invoke(initial_state)
-    eligibility_result = final_state.get("eligibility_result", {})
-    eligible_val = eligibility_result.get("Eligible", eligibility_result.get("eligible", "NO"))
-    match_tier_val = eligibility_result.get("match_tier") or ("HIGH" if is_eligible_flag(eligible_val) else "NO")
-    role_category_val = eligibility_result.get("role_category") or (
-        eligibility_result.get("fit_resume") if is_eligible_flag(eligible_val) else "OTHER"
+    return get_default_coordinator().run_job_description_pipeline(
+        job_input,
+        job_id=job_id,
+        source_job_id=source_job_id,
     )
-    role_priority_val = eligibility_result.get("role_priority") or ROLE_CATEGORY_PRIORITY.get(role_category_val, 4)
-    fit_resume_val = eligibility_result.get("fit_resume")
-    secondary_resume_val = eligibility_result.get("secondary_resume")
-    reasoning_val = eligibility_result.get("Reasoning", "")
-
-    return {
-        "id": jid,
-        "source_job_id": sjid,
-        "eligible": eligible_val,
-        "match_tier": match_tier_val,
-        "role_category": role_category_val,
-        "role_priority": role_priority_val,
-        "reasoning": reasoning_val,
-        "cleaned_description": final_state.get("current_text", ""),
-        "structured_data": final_state.get("structured_data", {}),
-        "fit_resume": fit_resume_val,
-        "secondary_resume": secondary_resume_val,
-    }

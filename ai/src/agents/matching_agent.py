@@ -1,0 +1,544 @@
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
+
+from agents.base import AgentConfig, BaseAgent
+from agents.context import SharedAgentContext
+from agents.messages import MatchEvaluationRequest, MatchEvaluationResult
+from agents.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
+from graphs.constants import ELIGIBILITY_MODELS
+from llm import AllTokensExhaustedException
+from resume_creation.matching import (
+    DIMENSION_WEIGHTS,
+    _apply_experience_caps,
+    _clamp_score,
+    _clean_str_list,
+    _compute_weighted_score,
+    _derive_default_matched_role,
+    _downgrade_tier,
+    _is_concrete_tech_requirement,
+    _parse_requirement_assessment,
+    compute_deterministic_keyword_overlap,
+    extract_resume_text_for_matching,
+    fetch_job_information,
+    list_available_resumes,
+    load_resume_latex,
+)
+from resume_creation.models import normalize_shortlisting_chances
+from resume_creation.prompts import get_resume_matching_prompt
+from utils.parser import extract_json
+
+logger = logging.getLogger(__name__)
+
+
+class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResult]):
+    """
+    Specialized agent for Resume-JD matching, deterministic keyword/experience/domain/education
+    overlap analysis, 7-dimension LLM evaluation, and weighted JD match score calculation.
+    """
+
+    default_name: ClassVar[str] = "resume_matching"
+    capabilities: ClassVar[Tuple[str, ...]] = (
+        "resume_jd_matching",
+        "match_score_calculation",
+        "gap_telemetry",
+    )
+    handled_message_types: ClassVar[Tuple[str, ...]] = (
+        "matching.evaluate",
+        "matching.deterministic",
+    )
+
+    def __init__(
+        self,
+        config: Optional[AgentConfig] = None,
+        *,
+        llm_provider: Optional[LLMProviderProtocol] = None,
+    ) -> None:
+        super().__init__(config=config)
+        self._llm_provider: LLMProviderProtocol = llm_provider or DefaultLLMInvokerAdapter()
+
+    def set_llm_provider(self, llm_provider: LLMProviderProtocol) -> None:
+        self._llm_provider = llm_provider
+
+    def _invoke_json_with_retry(self, prompt: str, max_attempts: int = 2) -> Dict[str, Any]:
+        models = self.config.get("models", ELIGIBILITY_MODELS)
+        last_err: Optional[Exception] = None
+        for attempt in range(1, max_attempts + 1):
+            try:
+                req_prompt = (
+                    prompt
+                    if attempt == 1
+                    else prompt
+                    + "\n\nCRITICAL: Your previous output had invalid JSON syntax. Return strictly valid JSON with properly escaped characters and commas."
+                )
+                raw = self._llm_provider.generate_text(
+                    req_prompt,
+                    temperature=0.0,
+                    model_names=models,
+                )
+                parsed = extract_json(raw)
+                if isinstance(parsed, dict) and parsed:
+                    return parsed
+                last_err = ValueError("LLM returned empty JSON object.")
+            except AllTokensExhaustedException:
+                raise
+            except Exception as err:
+                last_err = err
+                logger.warning("Matching JSON parse attempt %d/%d failed: %s", attempt, max_attempts, err)
+        raise last_err or ValueError("Failed to get valid JSON from LLM.")
+
+    def _resolve_inputs(self, request: MatchEvaluationRequest) -> Tuple[str, str, str, Dict[str, Any]]:
+        available = list_available_resumes()
+        valid_profile = request.profile_name if request.profile_name in available else (
+            request.profile_name or "MERN"
+        )
+        latex_source = request.latex_source or ""
+        resume_text = request.resume_text or ""
+
+        if not resume_text:
+            if latex_source:
+                resume_text = extract_resume_text_for_matching(latex_source)
+            else:
+                target_profile = valid_profile if valid_profile in available else "MERN"
+                try:
+                    latex_source = load_resume_latex(target_profile)
+                    resume_text = extract_resume_text_for_matching(latex_source)
+                except Exception:
+                    resume_text = ""
+
+        if request.job_info is not None:
+            job_info = dict(request.job_info)
+        elif request.job is not None:
+            job_info = fetch_job_information(
+                request.job,
+                structured_data=request.structured_data,
+                cleaned_text=request.cleaned_text,
+            )
+        else:
+            job_info = fetch_job_information(
+                {},
+                structured_data=request.structured_data,
+                cleaned_text=request.cleaned_text,
+            )
+
+        return valid_profile, latex_source, resume_text, job_info
+
+    def _build_deterministic_result(
+        self,
+        profile_name: str,
+        latex_source: str,
+        resume_text: str,
+        job_info: Dict[str, Any],
+        telemetry: Dict[str, Any],
+        *,
+        reason: str,
+        is_eligible: bool,
+        extra_rejection_reasons: Optional[List[str]] = None,
+        used_fallback: bool = False,
+    ) -> MatchEvaluationResult:
+        default_role = _derive_default_matched_role(profile_name, job_info)
+        exp_fit = telemetry["experience_fit"]
+        domain_fit = telemetry.get("domain_fit") or {}
+        edu_fit = telemetry.get("education_fit") or {}
+        applied_caps: List[str] = [reason]
+
+        raw_mand = round(
+            (telemetry["required_strict_ratio"] if telemetry["required_strict_ratio"] is not None else telemetry["weighted_keyword_ratio"])
+            * 100.0,
+            1,
+        )
+        raw_exp = round(min(1.0, exp_fit["exp_ratio"]) * 100.0, 1) if exp_fit["exp_ratio"] is not None else 75.0
+        raw_resp = round((0.55 * telemetry["responsibility_term_ratio"] + 0.45 * telemetry.get("semantic_similarity", 0.5)) * 100.0, 1)
+        raw_proj = round(max(raw_mand * 0.85, raw_resp * 0.90), 1)
+        raw_dom = round((domain_fit.get("domain_fit_ratio", 0.75)) * 100.0, 1)
+        pref_ratio = telemetry.get("preferred_strict_ratio")
+        preferred_applicable = (telemetry.get("preferred_concrete_total", 0) > 0) or any(
+            _is_concrete_tech_requirement(s) for s in (job_info.get("secondary_skills") or [])
+        )
+        raw_pref = round((pref_ratio if pref_ratio is not None else 0.5) * 100.0, 1)
+        raw_qual = 90.0 if edu_fit.get("meets_education", True) else 25.0
+
+        dim_scores = {
+            "mandatory_skills": raw_mand,
+            "experience_years": raw_exp,
+            "responsibilities_alignment": raw_resp,
+            "projects_practical_depth": raw_proj,
+            "domain_knowledge": raw_dom,
+            "preferred_qualifications": raw_pref,
+            "required_qualifications": raw_qual,
+        }
+
+        exp_cap, max_tier = _apply_experience_caps(dim_scores, exp_fit, applied_caps)
+        score = _compute_weighted_score(dim_scores, preferred_applicable=preferred_applicable)
+        if exp_cap is not None:
+            score = min(score, exp_cap)
+
+        if not edu_fit.get("meets_education", True):
+            score = min(score, 62.0)
+            max_tier = _downgrade_tier(max_tier, "MEDIUM")
+            applied_caps.append("edu_cap(missing_degree)")
+
+        conc_total = telemetry["required_concrete_total"]
+        conc_ratio = telemetry["required_concrete_ratio"]
+        eff_mand_ratio = conc_ratio if (conc_total >= 3 and conc_ratio is not None) else telemetry.get("required_strict_ratio")
+
+        if eff_mand_ratio is not None and eff_mand_ratio < 0.35:
+            rel_scale = max(0.05, eff_mand_ratio / 0.35)
+            dim_scores["experience_years"] = round(dim_scores["experience_years"] * rel_scale, 1)
+            dim_scores["domain_knowledge"] = round(dim_scores["domain_knowledge"] * rel_scale, 1)
+            dim_scores["preferred_qualifications"] = round(dim_scores["preferred_qualifications"] * rel_scale, 1)
+            dim_scores["required_qualifications"] = round(dim_scores["required_qualifications"] * max(0.15, rel_scale), 1)
+            score = _compute_weighted_score(dim_scores, preferred_applicable=preferred_applicable)
+
+        if eff_mand_ratio is not None and eff_mand_ratio < 0.90:
+            mand_cap = round(min(92.0, max(8.0, 10.0 + 86.0 * eff_mand_ratio)), 1)
+            if score > mand_cap:
+                score = mand_cap
+            if eff_mand_ratio < 0.40:
+                max_tier = _downgrade_tier(max_tier, "LOW")
+                applied_caps.append(f"severe_mand_shortfall({eff_mand_ratio:.0%})")
+            elif eff_mand_ratio < 0.65:
+                max_tier = _downgrade_tier(max_tier, "MEDIUM")
+                applied_caps.append(f"moderate_mand_shortfall({eff_mand_ratio:.0%})")
+
+        if conc_total >= 3 and conc_ratio is not None and conc_ratio == 0.0:
+            score = min(score, 12.0)
+            max_tier = _downgrade_tier(max_tier, "LOW")
+            applied_caps.append("zero_mandatory_overlap")
+
+        is_incomplete_jd = bool(telemetry.get("is_incomplete_jd"))
+        if is_incomplete_jd:
+            score = min(score, 50.0)
+            max_tier = _downgrade_tier(max_tier, "LOW")
+            applied_caps.append("incomplete_jd")
+
+        missing_mand = list(telemetry["required_missing"])
+        partial_list = list(telemetry["required_partial"]) + [
+            f"{a['required']} (adjacent: {', '.join(a['adjacent_found'])})"
+            for a in telemetry["required_adjacent"]
+        ]
+        critical_blockers: List[str] = []
+        if is_incomplete_jd:
+            critical_blockers.append("Incomplete JD: missing core skills, responsibilities, and experience requirements")
+        if conc_total >= 3 and conc_ratio == 0.0:
+            critical_blockers.append("Zero concrete mandatory technical skill overlap with target JD")
+        if exp_fit.get("exp_ratio") is not None and exp_fit["exp_ratio"] < 0.55:
+            critical_blockers.append(
+                f"Experience shortfall: {exp_fit['candidate_effective_years']}y evidenced vs {exp_fit['required_min_years']}y required"
+            )
+        if edu_fit.get("missing_requirement"):
+            critical_blockers.append(edu_fit["missing_requirement"])
+        if conc_total >= 3 and conc_ratio is not None and 0.0 < conc_ratio < 0.40:
+            critical_blockers.append(f"Severe mandatory stack gap ({conc_ratio:.0%} concrete coverage)")
+        for er in (extra_rejection_reasons or []):
+            critical_blockers.append(er)
+
+        if not is_eligible:
+            max_tier = "LOW"
+            score = min(score, 68.0)
+
+        return MatchEvaluationResult(
+            profile_name=profile_name,
+            matching_score=round(score, 1),
+            matched_role=default_role,
+            keyword_coverage_ratio=telemetry["weighted_keyword_ratio"],
+            dimension_scores=dim_scores,
+            telemetry=telemetry,
+            experience_fit=exp_fit,
+            domain_fit=domain_fit,
+            education_fit=edu_fit,
+            matched_keywords=telemetry["required_matched"] + telemetry["preferred_matched"],
+            partial_matches=partial_list,
+            missing_keywords=missing_mand,
+            missing_mandatory=missing_mand,
+            critical_blockers=_clean_str_list(critical_blockers),
+            applied_caps=applied_caps,
+            strengths=(
+                [f"Evidenced skills: {', '.join(telemetry['required_matched_in_experience'][:6])}"]
+                if telemetry["required_matched_in_experience"]
+                else []
+            ),
+            llm_tier=max_tier,
+            max_tier=max_tier,
+            effective_mand_ratio=eff_mand_ratio,
+            is_incomplete_jd=is_incomplete_jd,
+            job_info=job_info,
+            latex_source=latex_source,
+            resume_text=resume_text,
+            is_eligible=is_eligible,
+            extra_rejection_reasons=list(extra_rejection_reasons or []),
+            used_deterministic_fallback=used_fallback,
+        )
+
+    def run(
+        self,
+        request: MatchEvaluationRequest,
+        context: Optional[SharedAgentContext] = None,
+    ) -> MatchEvaluationResult:
+        profile_name, latex_source, resume_text, job_info = self._resolve_inputs(request)
+        telemetry = compute_deterministic_keyword_overlap(
+            resume_text,
+            job_info,
+            reference_date=request.reference_date,
+        )
+
+        if request.deterministic_only:
+            reason = "deterministic_audit" if request.is_eligible else "eligibility_gate_deterministic"
+            res = self._build_deterministic_result(
+                profile_name,
+                latex_source,
+                resume_text,
+                job_info,
+                telemetry,
+                reason=reason,
+                is_eligible=request.is_eligible,
+                extra_rejection_reasons=request.extra_rejection_reasons,
+                used_fallback=False,
+            )
+            if context is not None:
+                context.set_artifact("match_evaluation", res)
+            return res
+
+        default_role = _derive_default_matched_role(profile_name, job_info)
+        exp_fit = telemetry["experience_fit"]
+        domain_fit = telemetry.get("domain_fit") or {}
+        edu_fit = telemetry.get("education_fit") or {}
+
+        try:
+            prompt = get_resume_matching_prompt(profile_name, resume_text, job_info, telemetry)
+            max_retries = int(self.config.get("max_json_retries", 2))
+            llm_result = self._invoke_json_with_retry(prompt, max_attempts=max_retries)
+
+            raw_llm_score_val = llm_result.get("overall_recruiter_score", llm_result.get("matching_score"))
+            raw_llm_score = _clamp_score(raw_llm_score_val, 0.0) if raw_llm_score_val is not None else None
+            raw_sel_val = llm_result.get("selection_probability")
+            llm_sel_prob = _clamp_score(raw_sel_val, 0.0) if raw_sel_val is not None else None
+            llm_tier = normalize_shortlisting_chances(llm_result.get("shortlisting_chances"))
+            matched_role = str(llm_result.get("matched_role") or "").strip()[:80] or default_role
+
+            raw_dims = llm_result.get("dimension_scores") if isinstance(llm_result.get("dimension_scores"), dict) else {}
+            has_structured_dims = bool(raw_dims) and any(k in raw_dims for k in DIMENSION_WEIGHTS)
+            applied_caps: List[str] = []
+
+            mand_assess = _parse_requirement_assessment(llm_result.get("mandatory_requirements"))
+            pref_applicable_flag = llm_result.get("preferred_applicable", True)
+            pref_items = list(job_info.get("preferred_skills") or []) + list(job_info.get("secondary_skills") or [])
+            has_concrete_jd_preferred = (telemetry.get("preferred_concrete_total", 0) > 0) or any(
+                _is_concrete_tech_requirement(s) for s in (job_info.get("secondary_skills") or [])
+            )
+            preferred_applicable = has_concrete_jd_preferred if pref_items else bool(pref_applicable_flag)
+
+            dim_scores: Dict[str, float] = {}
+            if has_structured_dims:
+                default_dim_map = {
+                    "mandatory_skills": round((telemetry["required_strict_ratio"] or telemetry["weighted_keyword_ratio"]) * 100.0, 1),
+                    "experience_years": round(min(1.0, exp_fit["exp_ratio"]) * 100.0, 1) if exp_fit["exp_ratio"] is not None else 70.0,
+                    "responsibilities_alignment": round((0.60 * telemetry["responsibility_term_ratio"] + 0.40 * telemetry.get("semantic_similarity", 0.5)) * 100.0, 1),
+                    "projects_practical_depth": 50.0,
+                    "domain_knowledge": round(domain_fit.get("domain_fit_ratio", 0.5) * 100.0, 1),
+                    "preferred_qualifications": 50.0,
+                    "required_qualifications": 90.0 if edu_fit.get("meets_education", True) else 25.0,
+                }
+                for dim_name in DIMENSION_WEIGHTS:
+                    dim_scores[dim_name] = _clamp_score(raw_dims.get(dim_name), default_dim_map[dim_name])
+
+            if has_structured_dims and mand_assess["total"] >= 2 and mand_assess["ratio"] is not None:
+                mand_ref = mand_assess["ratio"] * 100.0
+                mand_hi = round(min(100.0, mand_ref + 10.0), 1)
+                mand_lo = round(max(0.0, mand_ref - 10.0), 1)
+                if dim_scores["mandatory_skills"] > mand_hi:
+                    dim_scores["mandatory_skills"] = mand_hi
+                    applied_caps.append(f"mand_table_cap({mand_hi})")
+                elif dim_scores["mandatory_skills"] < mand_lo and mand_assess["ratio"] >= 0.40:
+                    dim_scores["mandatory_skills"] = mand_lo
+                    applied_caps.append(f"mand_table_floor({mand_lo})")
+
+            conc_total = telemetry["required_concrete_total"]
+            conc_ratio = telemetry["required_concrete_ratio"]
+            if has_structured_dims and conc_total >= 3 and conc_ratio is not None:
+                conc_dim_cap = round(min(100.0, conc_ratio * 100.0 + 4.0), 1)
+                if dim_scores["mandatory_skills"] > conc_dim_cap:
+                    dim_scores["mandatory_skills"] = conc_dim_cap
+                    applied_caps.append(f"concrete_tech_dim_cap({conc_dim_cap})")
+
+            if has_structured_dims and not edu_fit.get("meets_education", True):
+                if dim_scores["required_qualifications"] > 35.0:
+                    dim_scores["required_qualifications"] = 35.0
+                    applied_caps.append("edu_cap(missing_degree)")
+
+            if has_structured_dims and domain_fit.get("missing_domains") and domain_fit.get("domain_fit_ratio", 1.0) < 0.40:
+                dom_cap = round(min(55.0, domain_fit.get("domain_fit_ratio", 0.0) * 100.0 + 20.0), 1)
+                if dim_scores["domain_knowledge"] > dom_cap:
+                    dim_scores["domain_knowledge"] = dom_cap
+                    applied_caps.append(f"domain_cap({dom_cap})")
+
+            if has_structured_dims and telemetry.get("semantic_clusters_checked", 0) >= 2:
+                sem_pct = round(telemetry.get("semantic_similarity", 0.5) * 100.0, 1)
+                dim_scores["responsibilities_alignment"] = round(
+                    0.93 * dim_scores["responsibilities_alignment"] + 0.07 * sem_pct,
+                    1,
+                )
+
+            pref_conc_total = telemetry.get("preferred_concrete_total", 0)
+            pref_conc_ratio = telemetry.get("preferred_concrete_ratio")
+            if has_structured_dims and preferred_applicable and pref_conc_total >= 2 and pref_conc_ratio is not None:
+                pref_ref = pref_conc_ratio * 100.0
+                pref_hi = round(min(100.0, pref_ref + 15.0), 1)
+                pref_lo = round(max(0.0, pref_ref - 15.0), 1)
+                if dim_scores["preferred_qualifications"] > pref_hi:
+                    dim_scores["preferred_qualifications"] = pref_hi
+                    applied_caps.append(f"pref_tech_cap({pref_hi})")
+                elif dim_scores["preferred_qualifications"] < pref_lo:
+                    dim_scores["preferred_qualifications"] = pref_lo
+                    applied_caps.append(f"pref_tech_floor({pref_lo})")
+
+            exp_cap, exp_max_tier = _apply_experience_caps(dim_scores, exp_fit, applied_caps)
+
+            if has_structured_dims:
+                score = _compute_weighted_score(dim_scores, preferred_applicable=preferred_applicable)
+            else:
+                score = raw_llm_score if raw_llm_score is not None else min(80.0, round(telemetry["weighted_keyword_ratio"] * 100.0, 1))
+                applied_caps.append("no_dimension_scores")
+
+            max_tier = exp_max_tier
+            if exp_cap is not None:
+                score = min(score, exp_cap)
+
+            ratios: List[float] = []
+            if mand_assess["total"] >= 2 and mand_assess["ratio"] is not None:
+                ratios.append(mand_assess["ratio"])
+            if conc_total >= 3 and conc_ratio is not None:
+                ratios.append(min(1.0, conc_ratio + 0.10))
+            effective_mand_ratio = min(ratios) if ratios else None
+
+            if effective_mand_ratio is not None and effective_mand_ratio < 0.90:
+                mand_cap = round(min(97.0, max(8.0, 10.0 + 86.0 * effective_mand_ratio)), 1)
+                if score > mand_cap:
+                    score = mand_cap
+                if effective_mand_ratio < 0.35:
+                    max_tier = _downgrade_tier(max_tier, "LOW")
+                    applied_caps.append(f"severe_mand_shortfall({effective_mand_ratio:.0%})")
+                elif effective_mand_ratio < 0.62:
+                    max_tier = _downgrade_tier(max_tier, "LOW" if effective_mand_ratio < 0.42 else "MEDIUM")
+                    applied_caps.append(f"moderate_mand_shortfall({effective_mand_ratio:.0%})")
+                elif effective_mand_ratio < 0.85:
+                    max_tier = _downgrade_tier(max_tier, "HIGH")
+                    applied_caps.append(f"minor_mand_gap({effective_mand_ratio:.0%})")
+
+            critical_blockers = _clean_str_list(llm_result.get("critical_blockers"))
+            is_incomplete_jd = bool(telemetry.get("is_incomplete_jd"))
+            if is_incomplete_jd:
+                score = min(score, 50.0)
+                max_tier = _downgrade_tier(max_tier, "LOW")
+                applied_caps.append("incomplete_jd")
+                if not any("incomplete" in b.lower() or "insufficient" in b.lower() for b in critical_blockers):
+                    critical_blockers.append("Incomplete JD: insufficient technical skills or responsibilities specified")
+            if conc_total >= 3 and conc_ratio == 0.0:
+                score = min(score, 12.0)
+                max_tier = _downgrade_tier(max_tier, "LOW")
+                applied_caps.append("zero_mandatory_overlap")
+                if not any("zero" in b.lower() or "stack" in b.lower() for b in critical_blockers):
+                    critical_blockers.append("Zero concrete mandatory technical skill overlap with target JD")
+            if edu_fit.get("missing_requirement"):
+                if not any("degree" in b.lower() or "master" in b.lower() or "phd" in b.lower() for b in critical_blockers):
+                    critical_blockers.append(edu_fit["missing_requirement"])
+
+            non_dup_blockers = [
+                b for b in critical_blockers
+                if not re.search(r"\b(?:experience|yoe|degree|master'?s|phd|doctorate)\b", str(b).lower())
+            ]
+            if len(non_dup_blockers) >= 2:
+                score = min(score, 66.0)
+                max_tier = _downgrade_tier(max_tier, "LOW" if score < 55.0 else "MEDIUM")
+                applied_caps.append(f"multiple_blockers({len(non_dup_blockers)})")
+            elif len(non_dup_blockers) == 1:
+                is_hard_blocker = conc_total >= 3 and conc_ratio is not None and conc_ratio < 0.35
+                cap_val = 70.0 if is_hard_blocker else 84.0
+                score = min(score, cap_val)
+                max_tier = _downgrade_tier(max_tier, "MEDIUM" if is_hard_blocker else "HIGH")
+                applied_caps.append("single_blocker")
+
+            llm_missing_mandatory = _clean_str_list(
+                list(llm_result.get("missing_mandatory") or []) + mand_assess["missing"]
+            )
+            missing_mandatory = _clean_str_list(
+                llm_missing_mandatory
+                + [s for s in telemetry["required_missing"] if _is_concrete_tech_requirement(s)]
+            )
+            if missing_mandatory:
+                max_tier = _downgrade_tier(max_tier, "HIGH")
+                mand_ceiling = 93.0 if len(missing_mandatory) == 1 else 88.0
+                if score > mand_ceiling:
+                    score = mand_ceiling
+                    applied_caps.append("missing_mandatory_no_very_high")
+
+            score = max(0.0, min(100.0, round(score, 1)))
+            matched = _clean_str_list(llm_result.get("matched_keywords")) or (
+                telemetry["required_matched"] + telemetry["preferred_matched"]
+            )
+            partial_matches = _clean_str_list(
+                list(llm_result.get("partial_matches") or [])
+                + mand_assess["partial"]
+                + telemetry["required_partial"]
+                + [f"{a['required']} (adjacent: {', '.join(a['adjacent_found'])})" for a in telemetry["required_adjacent"]]
+            )
+            missing = _clean_str_list(
+                list(llm_result.get("missing_keywords") or []) + missing_mandatory
+            ) or telemetry["required_missing"]
+
+            res = MatchEvaluationResult(
+                profile_name=profile_name,
+                matching_score=score,
+                matched_role=matched_role,
+                keyword_coverage_ratio=telemetry["weighted_keyword_ratio"],
+                dimension_scores=dim_scores,
+                telemetry=telemetry,
+                experience_fit=exp_fit,
+                domain_fit=domain_fit,
+                education_fit=edu_fit,
+                matched_keywords=matched,
+                partial_matches=partial_matches,
+                missing_keywords=missing,
+                missing_mandatory=missing_mandatory,
+                critical_blockers=critical_blockers,
+                applied_caps=applied_caps,
+                strengths=_clean_str_list(llm_result.get("strengths")),
+                llm_gaps=_clean_str_list(llm_result.get("gaps")),
+                llm_rejection_reasons=_clean_str_list(llm_result.get("rejection_reasons")),
+                llm_improvement_suggestions=_clean_str_list(llm_result.get("improvement_suggestions")),
+                llm_missing_mandatory=llm_missing_mandatory,
+                raw_llm_score=raw_llm_score,
+                llm_selection_probability=llm_sel_prob,
+                llm_tier=llm_tier,
+                max_tier=max_tier,
+                effective_mand_ratio=effective_mand_ratio,
+                is_incomplete_jd=is_incomplete_jd,
+                summary=str(llm_result.get("summary") or "").strip(),
+                job_info=job_info,
+                latex_source=latex_source,
+                resume_text=resume_text,
+                is_eligible=request.is_eligible,
+                extra_rejection_reasons=list(request.extra_rejection_reasons or []),
+                used_deterministic_fallback=False,
+            )
+        except AllTokensExhaustedException:
+            raise
+        except Exception as err:
+            logger.warning("Resume matching LLM failed for '%s'; using deterministic fallback: %s", profile_name, err)
+            res = self._build_deterministic_result(
+                profile_name,
+                latex_source,
+                resume_text,
+                job_info,
+                telemetry,
+                reason="deterministic_fallback",
+                is_eligible=request.is_eligible,
+                extra_rejection_reasons=request.extra_rejection_reasons,
+                used_fallback=True,
+            )
+
+        if context is not None:
+            context.set_artifact("match_evaluation", res)
+        return res

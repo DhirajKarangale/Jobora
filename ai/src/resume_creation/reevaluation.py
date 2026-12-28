@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from resume_creation.latex_to_pdf import compile_latex_to_pdf
 from resume_creation.matching import evaluate_resume_match, extract_resume_text_for_matching
@@ -40,16 +40,24 @@ def build_baseline_candidate(
     baseline_plain_text: str,
     job_info: Dict[str, Any],
     baseline_evaluation: ResumeMatchEvaluation,
+    *,
+    evaluate_fn: Optional[Callable[..., ResumeMatchEvaluation]] = None,
+    llm_text_fn: Optional[Callable[[str, float], str]] = None,
 ) -> ResumeCandidate:
     """Compile the baseline LaTeX resume to a verified 1-page PDF and re-evaluate only if repaired."""
     allowed_urls = _get_allowed_catalog_urls()
 
     def _repair_fn(tex: str, violations: list) -> str:
-        return repair_resume_latex_with_llm(tex, violations, reference_latex=baseline_latex)
+        return repair_resume_latex_with_llm(
+            tex, violations, reference_latex=baseline_latex, llm_text_fn=llm_text_fn
+        )
+
+    def _tighten_fn(tex: str, page_count: int) -> str:
+        return tighten_resume_latex_with_llm(tex, page_count, llm_text_fn=llm_text_fn)
 
     baseline_pdf = compile_latex_to_pdf(
         baseline_latex,
-        llm_tighten_fn=tighten_resume_latex_with_llm,
+        llm_tighten_fn=_tighten_fn,
         allow_layout_override=True,
         reference_latex=baseline_latex,
         verify_rules=True,
@@ -62,7 +70,8 @@ def build_baseline_candidate(
     final_baseline_eval = baseline_evaluation
     if final_baseline_latex != baseline_latex:
         final_baseline_text = extract_resume_text_for_matching(final_baseline_latex)
-        final_baseline_eval = evaluate_resume_match(
+        eval_callable = evaluate_fn or evaluate_resume_match
+        final_baseline_eval = eval_callable(
             profile_name=profile_name,
             resume_text=final_baseline_text,
             job_info=job_info,
@@ -86,6 +95,9 @@ def optimize_and_reevaluate(
     baseline_evaluation: ResumeMatchEvaluation,
     max_attempts: int = MAX_OPTIMIZATION_ATTEMPTS,
     baseline_candidate: Optional[ResumeCandidate] = None,
+    *,
+    evaluate_fn: Optional[Callable[..., ResumeMatchEvaluation]] = None,
+    llm_text_fn: Optional[Callable[[str, float], str]] = None,
 ) -> Tuple[ResumeCandidate, int]:
     """
     Build the baseline candidate PDF and, if score <= TARGET_MATCH_SCORE (98%) or shortlisting chances != VERY_HIGH,
@@ -110,7 +122,12 @@ def optimize_and_reevaluate(
     }
 
     def _repair_fn(tex: str, violations: list) -> str:
-        return repair_resume_latex_with_llm(tex, violations, reference_latex=baseline_latex)
+        return repair_resume_latex_with_llm(
+            tex, violations, reference_latex=baseline_latex, llm_text_fn=llm_text_fn
+        )
+
+    def _tighten_fn(tex: str, page_count: int) -> str:
+        return tighten_resume_latex_with_llm(tex, page_count, llm_text_fn=llm_text_fn)
 
     def _condense_fn(tex: str) -> Optional[str]:
         return condense_latex_for_one_page(tex, job_keywords=job_kw_set)
@@ -121,6 +138,8 @@ def optimize_and_reevaluate(
         baseline_plain_text=baseline_plain_text,
         job_info=job_info,
         baseline_evaluation=baseline_evaluation,
+        evaluate_fn=evaluate_fn,
+        llm_text_fn=llm_text_fn,
     )
 
     if best_candidate.evaluation.meets_target() and best_candidate.is_valid_one_page_pdf:
@@ -148,6 +167,7 @@ def optimize_and_reevaluate(
                 evaluation=best_candidate.evaluation,
                 attempt=attempt,
                 attempt_notes=attempt_notes,
+                llm_text_fn=llm_text_fn,
             )
         except AllTokensExhaustedException:
             raise
@@ -167,7 +187,7 @@ def optimize_and_reevaluate(
 
         opt_pdf = compile_latex_to_pdf(
             opt_latex,
-            llm_tighten_fn=tighten_resume_latex_with_llm,
+            llm_tighten_fn=_tighten_fn,
             allow_layout_override=True,
             reference_latex=baseline_latex,
             verify_rules=True,
@@ -190,7 +210,8 @@ def optimize_and_reevaluate(
                 "Use 2 projects (4 bullets each) or 3 concise projects (3 bullets each) and shorter 88-105 char bullets."
             )
 
-        opt_eval = evaluate_resume_match(
+        eval_callable = evaluate_fn or evaluate_resume_match
+        opt_eval = eval_callable(
             profile_name=profile_name,
             resume_text=opt_plain_text,
             job_info=job_info,

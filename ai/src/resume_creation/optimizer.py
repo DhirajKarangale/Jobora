@@ -1,7 +1,7 @@
 import ast
 import logging
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from graphs.constants import ELIGIBILITY_MODELS
 from resume_creation.models import ResumeMatchEvaluation
@@ -790,14 +790,21 @@ def _parse_json_tolerating_bad_escapes(raw: str, *, preserve_backslash: bool = F
     raise ValueError("LLM returned empty or unparseable JSON object.")
 
 
-def _invoke_slots_json(prompt: str, temperature: float = 0.1) -> Dict[str, Any]:
+def _invoke_slots_json(
+    prompt: str,
+    temperature: float = 0.1,
+    llm_text_fn: Optional[Callable[[str, float], str]] = None,
+) -> Dict[str, Any]:
     for rnd in (1, 2):
         req_prompt = (
             prompt
             if rnd == 1
             else prompt + "\n\nCRITICAL: Return strictly valid JSON with proper commas, no unescaped quotes, and plain '&'/'%' (never '\\&' or '\\%') inside strings."
         )
-        raw = get_llm_response(req_prompt, temperature=temperature, model_names=ELIGIBILITY_MODELS)
+        if llm_text_fn is not None:
+            raw = llm_text_fn(req_prompt, temperature)
+        else:
+            raw = get_llm_response(req_prompt, temperature=temperature, model_names=ELIGIBILITY_MODELS)
         try:
             return _parse_json_tolerating_bad_escapes(raw, preserve_backslash=False)
         except Exception as err:
@@ -838,6 +845,8 @@ def repair_resume_latex_with_llm(
     latex_source: str,
     violations: List[str],
     reference_latex: str = "",
+    *,
+    llm_text_fn: Optional[Callable[[str, float], str]] = None,
 ) -> str:
     """Ask the LLM (with FULL Resume_Creation_Rules.md) to fix specific LaTeX or PDF rule violations."""
     if not violations:
@@ -860,7 +869,10 @@ def repair_resume_latex_with_llm(
             rules_text=rules_text,
         )
         try:
-            raw_output = get_llm_response(prompt, temperature=0.0, model_names=ELIGIBILITY_MODELS)
+            if llm_text_fn is not None:
+                raw_output = llm_text_fn(prompt, 0.0)
+            else:
+                raw_output = get_llm_response(prompt, temperature=0.0, model_names=ELIGIBILITY_MODELS)
         except AllTokensExhaustedException:
             raise
 
@@ -900,6 +912,8 @@ def _validate_and_repair_rendered(
     rendered: str,
     reference_latex: str,
     label: str,
+    *,
+    llm_text_fn: Optional[Callable[[str, float], str]] = None,
 ) -> str:
     allowed_urls = _get_allowed_catalog_urls()
     struct_ok, struct_issues = validate_latex_structure(rendered, reference_latex=reference_latex)
@@ -915,7 +929,7 @@ def _validate_and_repair_rendered(
         return rendered
 
     logger.warning("%s violated Resume_Creation_Rules.md (%d issue(s)); invoking LLM repair: %s", label, len(violations), "; ".join(violations[:6]))
-    repaired = repair_resume_latex_with_llm(rendered, violations, reference_latex=reference_latex)
+    repaired = repair_resume_latex_with_llm(rendered, violations, reference_latex=reference_latex, llm_text_fn=llm_text_fn)
     final_ok, final_violations = validate_latex_against_rules(
         repaired,
         reference_latex=reference_latex,
@@ -934,6 +948,8 @@ def optimize_resume_latex(
     attempt: int = 1,
     candidate_profile_truth: str = "",
     attempt_notes: Optional[List[str]] = None,
+    *,
+    llm_text_fn: Optional[Callable[[str, float], str]] = None,
 ) -> str:
     """Dynamically tailor resume content obeying the complete Resume_Creation_Rules.md."""
     template = parse_resume_template(profile_name, latex_source)
@@ -954,13 +970,13 @@ def optimize_resume_latex(
     )
 
     try:
-        raw_slots = _invoke_slots_json(prompt, temperature=0.1 if attempt == 1 else 0.15)
+        raw_slots = _invoke_slots_json(prompt, temperature=0.1 if attempt == 1 else 0.15, llm_text_fn=llm_text_fn)
     except AllTokensExhaustedException:
         raise
 
     coerced = _coerce_slots_strictly(template, raw_slots, allow_length_overflow=False)
     rendered = render_template_latex(template, coerced)
-    return _validate_and_repair_rendered(rendered, latex_source, f"Optimization attempt {attempt}")
+    return _validate_and_repair_rendered(rendered, latex_source, f"Optimization attempt {attempt}", llm_text_fn=llm_text_fn)
 
 
 def condense_latex_for_one_page(
@@ -1082,7 +1098,12 @@ def condense_latex_for_one_page(
     return rendered if ok else None
 
 
-def tighten_resume_latex_with_llm(latex_source: str, page_count: int) -> str:
+def tighten_resume_latex_with_llm(
+    latex_source: str,
+    page_count: int,
+    *,
+    llm_text_fn: Optional[Callable[[str, float], str]] = None,
+) -> str:
     """Condense bullet wording while preserving tailored keywords and layout."""
     template = parse_resume_template("Resume", latex_source)
     payload = template_to_prompt_payload(template)
@@ -1090,10 +1111,10 @@ def tighten_resume_latex_with_llm(latex_source: str, page_count: int) -> str:
     prompt = get_one_page_content_condense_prompt(payload, page_count, rules_text=rules_text)
 
     try:
-        raw_slots = _invoke_slots_json(prompt, temperature=0.1)
+        raw_slots = _invoke_slots_json(prompt, temperature=0.1, llm_text_fn=llm_text_fn)
     except AllTokensExhaustedException:
         raise
 
     coerced = _coerce_slots_strictly(template, raw_slots, allow_length_overflow=True, shrink_mode=True)
     rendered = render_template_latex(template, coerced)
-    return _validate_and_repair_rendered(rendered, latex_source, "One-page wording condense")
+    return _validate_and_repair_rendered(rendered, latex_source, "One-page wording condense", llm_text_fn=llm_text_fn)
