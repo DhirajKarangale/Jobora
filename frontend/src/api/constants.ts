@@ -7,6 +7,7 @@ export const ENDPOINTS = {
   AI_WORKER_STATUS: "/api/automation/ai-worker/status",
   AI_WORKER_START: "/api/automation/ai-worker/start",
   AI_WORKER_STOP: "/api/automation/ai-worker/stop",
+  EMBEDDING_INDEX_STATUS: "/api/automation/embeddings/status",
   JOBS_ELIGIBLE: "/api/jobs/eligible",
   JOB_STATUS: (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}/status`,
   JOB_RESUME_DOWNLOAD: (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}/resume/download`,

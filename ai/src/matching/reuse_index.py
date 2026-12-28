@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import threading
+import time
 from typing import Any, Dict, List, Optional
 
 from psycopg2.extras import RealDictCursor
@@ -13,6 +15,102 @@ from matching.embeddings import embed_documents, embed_query, get_embedding_mode
 from utils.db import db_connection
 
 logger = logging.getLogger(__name__)
+
+_EMBEDDING_ACTIVE_KEY = "ai:embeddings:active"
+_EMBEDDING_STATUS_KEY = "ai:embeddings:status"
+_REDIS_LOCK = threading.Lock()
+_REDIS_CLIENT = None
+_REDIS_INIT_ATTEMPTED = False
+
+
+def _get_redis_client():
+    global _REDIS_CLIENT, _REDIS_INIT_ATTEMPTED
+    if _REDIS_CLIENT is not None:
+        return _REDIS_CLIENT
+    if _REDIS_INIT_ATTEMPTED:
+        return None
+    redis_url = os.getenv("REDIS_URL", "").strip()
+    if not redis_url:
+        with _REDIS_LOCK:
+            _REDIS_INIT_ATTEMPTED = True
+        return None
+    with _REDIS_LOCK:
+        if _REDIS_INIT_ATTEMPTED:
+            return _REDIS_CLIENT
+        _REDIS_INIT_ATTEMPTED = True
+        try:
+            import redis
+
+            kwargs: dict[str, Any] = {
+                "decode_responses": True,
+                "socket_timeout": 2,
+                "socket_connect_timeout": 2,
+            }
+            if redis_url.startswith("rediss://"):
+                cert_reqs = os.getenv("REDIS_SSL_CERT_REQS", "required").strip().lower()
+                kwargs["ssl_cert_reqs"] = None if cert_reqs == "none" else cert_reqs
+            _REDIS_CLIENT = redis.Redis.from_url(redis_url, **kwargs)
+        except Exception as err:
+            logger.debug("[ResumeIndex] Redis unavailable for status updates: %s", err)
+            _REDIS_CLIENT = None
+        return _REDIS_CLIENT
+
+
+def _active_member_id() -> str:
+    return f"{os.getpid()}:{threading.get_ident()}"
+
+
+def _mark_embedding_started(filename: str, model_name: str) -> None:
+    client = _get_redis_client()
+    if client is None:
+        return
+    now = int(time.time())
+    try:
+        pipe = client.pipeline()
+        pipe.hset(_EMBEDDING_ACTIVE_KEY, _active_member_id(), f"{now}|{filename}")
+        pipe.expire(_EMBEDDING_ACTIVE_KEY, 180)
+        pipe.hset(
+            _EMBEDDING_STATUS_KEY,
+            mapping={
+                "model": model_name,
+                "updated_at": str(now),
+            },
+        )
+        pipe.execute()
+    except Exception:
+        pass
+
+
+def _mark_embedding_finished(
+    *,
+    filename: str,
+    model_name: str,
+    duration_ms: int,
+    success: bool,
+    error: str = "",
+) -> None:
+    client = _get_redis_client()
+    if client is None:
+        return
+    now = int(time.time())
+    mapping: Dict[str, str] = {
+        "model": model_name,
+        "last_duration_ms": str(max(0, int(duration_ms))),
+        "updated_at": str(now),
+    }
+    if success:
+        mapping["last_indexed_file"] = filename
+        mapping["last_indexed_at"] = str(now)
+        mapping["last_error"] = ""
+    else:
+        mapping["last_error"] = (error or f"Failed to index {filename}")[:240]
+    try:
+        pipe = client.pipeline()
+        pipe.hdel(_EMBEDDING_ACTIVE_KEY, _active_member_id())
+        pipe.hset(_EMBEDDING_STATUS_KEY, mapping=mapping)
+        pipe.execute()
+    except Exception:
+        pass
 
 
 def _vector_literal(vec: List[float]) -> str:
@@ -36,16 +134,23 @@ def upsert_resume_embedding(
     abs_path = os.path.abspath(resume_path)
     filename = os.path.basename(abs_path)
     content_hash = _hash_text(plain_text)
-    if embedding is not None:
-        vec = embedding
-    else:
-        vecs = embed_documents([plain_text])
-        vec = vecs[0] if vecs else None
-    if not vec:
-        return False
-
     model_name = get_embedding_model_name()
+    started_mono = time.monotonic()
+    _mark_embedding_started(filename, model_name)
+    success = False
+    error_msg = ""
+
     try:
+        if embedding is not None:
+            vec = embedding
+        else:
+            vecs = embed_documents([plain_text])
+            vec = vecs[0] if vecs else None
+        if not vec:
+            error_msg = "Embedding model returned no vector"
+            logger.warning("[ResumeIndex] Skipping upsert for '%s': %s.", filename, error_msg)
+            return False
+
         with db_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -79,10 +184,21 @@ def upsert_resume_embedding(
                     ),
                 )
             conn.commit()
-            return True
+        success = True
+        return True
     except Exception as err:
-        logger.debug("[ResumeIndex] Skipping upsert for '%s': %s", filename, err)
+        error_msg = str(err)
+        logger.warning("[ResumeIndex] Skipping upsert for '%s': %s", filename, err)
         return False
+    finally:
+        elapsed_ms = int((time.monotonic() - started_mono) * 1000)
+        _mark_embedding_finished(
+            filename=filename,
+            model_name=model_name,
+            duration_ms=elapsed_ms,
+            success=success,
+            error=error_msg,
+        )
 
 
 def query_similar_resumes(

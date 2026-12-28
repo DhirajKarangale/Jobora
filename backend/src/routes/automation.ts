@@ -13,11 +13,14 @@ import { MAX_CONCURRENT_PORTALS, hasValidJobLinks, isWebsiteApplyLink } from "..
 import { validateWebsiteApplyPage } from "../utils/websiteLinkValidator.ts";
 import { redis, connectRedis } from "../cloud/redis/config.ts";
 import { addToProcessStream } from "../cloud/redis/index.ts";
-import { getJobLinksById, getJobsByIds, setJobsIneligibleStatus, setJobAppliedFromPending, resetPendingJobStatus } from "../cloud/db/index.ts";
+import { pool, getJobLinksById, getJobsByIds, setJobsIneligibleStatus, setJobAppliedFromPending, resetPendingJobStatus } from "../cloud/db/index.ts";
 import { invalidateRedisQueueCache, resetInFlightJobTracking } from "../utils/jobDuplicateChecker.ts";
 
 const GLOBAL_STREAM_KEY = process.env.REDIS_CONSUMER_PROCESS;
 const GLOBAL_CONSUMER_GROUP = GLOBAL_STREAM_KEY ? `${GLOBAL_STREAM_KEY}_group` : "";
+const EMBEDDING_ACTIVE_KEY = "ai:embeddings:active";
+const EMBEDDING_STATUS_KEY = "ai:embeddings:status";
+const EMBEDDING_ACTIVE_STALE_SECONDS = 60;
 
 async function ackAndDeleteStreamEntry(streamKey: string, messageId: string): Promise<void> {
   if (GLOBAL_CONSUMER_GROUP) {
@@ -265,6 +268,117 @@ export async function stopAutomationProcess(_req: Request, res: Response): Promi
 
 export async function getAiWorkerStatus(_req: Request, res: Response): Promise<void> {
   res.json(getAiWorkerState());
+}
+
+export async function getEmbeddingIndexStatus(_req: Request, res: Response): Promise<void> {
+  let available = true;
+  let totalIndexed = 0;
+  let model: string | null = null;
+  let dbLastIndexedAt: string | null = null;
+
+  try {
+    const [statsResult, modelResult] = await Promise.all([
+      pool.query<{ total_indexed: number; last_indexed_at: Date | string | null }>(
+        `SELECT COUNT(*)::int AS total_indexed, MAX(updated_at) AS last_indexed_at FROM resume_embeddings;`
+      ),
+      pool.query<{ embedding_model: string | null }>(
+        `SELECT embedding_model FROM resume_embeddings ORDER BY updated_at DESC LIMIT 1;`
+      ),
+    ]);
+    const statsRow = statsResult.rows[0];
+    totalIndexed = Number(statsRow?.total_indexed ?? 0);
+    if (statsRow?.last_indexed_at) {
+      const dt = statsRow.last_indexed_at instanceof Date
+        ? statsRow.last_indexed_at
+        : new Date(statsRow.last_indexed_at);
+      dbLastIndexedAt = Number.isNaN(dt.getTime()) ? null : dt.toISOString();
+    }
+    model = modelResult.rows[0]?.embedding_model ?? null;
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === "42P01") {
+      available = false;
+    } else {
+      console.error("Error querying resume_embeddings status:", err);
+      available = false;
+    }
+  }
+
+  let activeFiles: string[] = [];
+  let lastIndexedFile: string | null = null;
+  let lastIndexedAt = dbLastIndexedAt;
+  let lastDurationMs: number | null = null;
+  let lastError: string | null = null;
+
+  try {
+    await connectRedis();
+    const [activeMap, statusMap] = await Promise.all([
+      redis.hgetall(EMBEDDING_ACTIVE_KEY),
+      redis.hgetall(EMBEDDING_STATUS_KEY),
+    ]);
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const staleMembers: string[] = [];
+    for (const [member, rawValue] of Object.entries(activeMap || {})) {
+      const sepIdx = rawValue.indexOf("|");
+      const ts = Number(sepIdx >= 0 ? rawValue.slice(0, sepIdx) : rawValue);
+      const file = sepIdx >= 0 ? rawValue.slice(sepIdx + 1).trim() : "";
+      if (!Number.isFinite(ts) || nowSec - ts > EMBEDDING_ACTIVE_STALE_SECONDS) {
+        staleMembers.push(member);
+      } else {
+        activeFiles.push(file || "resume.pdf");
+      }
+    }
+    if (staleMembers.length > 0) {
+      redis.hdel(EMBEDDING_ACTIVE_KEY, ...staleMembers).catch(() => {});
+    }
+
+    if (statusMap) {
+      if (!model && statusMap.model) {
+        model = statusMap.model;
+      }
+      if (statusMap.last_indexed_file) {
+        lastIndexedFile = statusMap.last_indexed_file;
+      }
+      if (!lastIndexedAt && statusMap.last_indexed_at) {
+        const tsSec = Number(statusMap.last_indexed_at);
+        if (Number.isFinite(tsSec) && tsSec > 0) {
+          lastIndexedAt = new Date(tsSec * 1000).toISOString();
+        }
+      }
+      if (statusMap.last_duration_ms !== undefined && statusMap.last_duration_ms !== "") {
+        const parsedMs = Number(statusMap.last_duration_ms);
+        lastDurationMs = Number.isFinite(parsedMs) && parsedMs >= 0 ? parsedMs : null;
+      }
+      if (statusMap.last_error) {
+        lastError = statusMap.last_error;
+      }
+    }
+  } catch {
+    // Redis status is best-effort; Postgres count still reports overall index state.
+  }
+
+  const activeCount = activeFiles.length;
+  const status: "indexing" | "error" | "idle" | "unavailable" = !available
+    ? "unavailable"
+    : activeCount > 0
+      ? "indexing"
+      : lastError
+        ? "error"
+        : "idle";
+
+  res.json({
+    available,
+    status,
+    totalIndexed,
+    model,
+    activeCount,
+    activeFiles,
+    lastIndexedFile,
+    lastIndexedAt,
+    lastDurationMs,
+    lastError,
+  });
 }
 
 export async function startAiWorkerProcess(_req: Request, res: Response): Promise<void> {

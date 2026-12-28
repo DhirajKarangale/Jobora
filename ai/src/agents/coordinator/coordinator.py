@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import threading
+import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from agents.core.base import BaseAgent
@@ -661,18 +662,65 @@ class AgentCoordinator:
                     context=ctx,
                 )
                 saved_path = save_reply.payload
+                ctx.emit_event({
+                    "type": "stage",
+                    "stage": "indexing_resume",
+                    "agent": "vector_index",
+                    "message": "Indexing resume into local vector search...",
+                    "progress_percent": 97,
+                })
+                index_started = time.monotonic()
                 try:
                     from matching.reuse_index import upsert_resume_embedding
 
-                    upsert_resume_embedding(
+                    indexed_ok = upsert_resume_embedding(
                         resume_path=saved_path,
                         plain_text=candidate.plain_text,
                         profile_name=profile_name,
                         headline=candidate.evaluation.matched_role,
                         page_count=candidate.pdf_result.page_count,
                     )
-                except Exception:
-                    pass
+                    index_ms = int((time.monotonic() - index_started) * 1000)
+                    if indexed_ok:
+                        ctx.emit_event({
+                            "type": "stage",
+                            "stage": "indexing_resume",
+                            "agent": "vector_index",
+                            "message": f"Indexed resume in vector search ({index_ms}ms).",
+                            "progress_percent": 99,
+                            "data": {
+                                "vector_indexed": True,
+                                "indexing_duration_ms": index_ms,
+                            },
+                        })
+                    else:
+                        logger.warning("[Coordinator] Vector indexing skipped for '%s' (non-fatal).", saved_path)
+                        ctx.emit_event({
+                            "type": "stage",
+                            "stage": "indexing_resume",
+                            "agent": "vector_index",
+                            "message": "Vector indexing skipped for this resume (non-fatal).",
+                            "progress_percent": 99,
+                            "data": {
+                                "vector_indexed": False,
+                                "indexing_duration_ms": index_ms,
+                            },
+                        })
+                except Exception as emb_err:
+                    index_ms = int((time.monotonic() - index_started) * 1000)
+                    logger.warning("[Coordinator] Vector indexing failed for '%s' (non-fatal): %s", saved_path, emb_err)
+                    ctx.emit_event({
+                        "type": "stage",
+                        "stage": "indexing_resume",
+                        "agent": "vector_index",
+                        "message": f"Vector indexing failed (non-fatal): {emb_err}",
+                        "progress_percent": 99,
+                        "data": {
+                            "vector_indexed": False,
+                            "indexing_duration_ms": index_ms,
+                            "indexing_error": str(emb_err)[:240],
+                        },
+                    })
                 if request.persist_path and request.conn is not None and job_id:
                     persist_resume_metadata(
                         request.conn,

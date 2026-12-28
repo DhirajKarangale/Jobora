@@ -207,6 +207,24 @@ export async function stopAiWorker(): Promise<AiWorkerActionResponse> {
   return response.data;
 }
 
+export interface EmbeddingIndexStatus {
+  available: boolean;
+  status: "indexing" | "error" | "idle" | "unavailable";
+  totalIndexed: number;
+  model: string | null;
+  activeCount: number;
+  activeFiles: string[];
+  lastIndexedFile: string | null;
+  lastIndexedAt: string | null;
+  lastDurationMs: number | null;
+  lastError: string | null;
+}
+
+export async function fetchEmbeddingIndexStatus(): Promise<EmbeddingIndexStatus> {
+  const response = await api.get<EmbeddingIndexStatus>(`${ENDPOINTS.EMBEDDING_INDEX_STATUS}?t=${Date.now()}`);
+  return response.data;
+}
+
 export interface PendingJob {
   messageId: string;
   dbId: string;
@@ -603,6 +621,42 @@ export function useAiWorkerStatus(keepPolling = false) {
     isStarting: startAiWorkerMutation.isPending,
     stopAiWorker: stopAiWorkerMutation.mutate,
     isStopping: stopAiWorkerMutation.isPending || status.isStopping,
+  };
+}
+
+const DEFAULT_EMBEDDING_INDEX_STATUS: EmbeddingIndexStatus = {
+  available: false,
+  status: "unavailable",
+  totalIndexed: 0,
+  model: null,
+  activeCount: 0,
+  activeFiles: [],
+  lastIndexedFile: null,
+  lastIndexedAt: null,
+  lastDurationMs: null,
+  lastError: null,
+};
+
+export function useEmbeddingIndexStatus(fastPoll = false) {
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ["embeddingIndexStatus"],
+    queryFn: fetchEmbeddingIndexStatus,
+    refetchInterval: (query) => {
+      if (query.state.error) return 15000;
+      const current = query.state.data;
+      if (current?.status === "indexing" || fastPoll) return 2000;
+      return 10000;
+    },
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    retry: 1,
+    placeholderData: keepPreviousData,
+  });
+
+  return {
+    status: isError ? DEFAULT_EMBEDDING_INDEX_STATUS : (data || DEFAULT_EMBEDDING_INDEX_STATUS),
+    isLoading,
+    isError,
   };
 }
 

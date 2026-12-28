@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getAutomationStatus, startAutomationProcess, stopAutomationProcess, getAiWorkerStatus, startAiWorkerProcess, stopAiWorkerProcess, getPendingJobs, removePendingJob, clearAllPendingJobs, markPendingJobApplied, undoPendingJob } from "./automation.ts";
+import { getAutomationStatus, startAutomationProcess, stopAutomationProcess, getAiWorkerStatus, startAiWorkerProcess, stopAiWorkerProcess, getEmbeddingIndexStatus, getPendingJobs, removePendingJob, clearAllPendingJobs, markPendingJobApplied, undoPendingJob } from "./automation.ts";
 import { getEligibleJobs, updateJobStatusHandler } from "./eligibleJobs.ts";
 import { getAnalytics, getFilterOptionsHandler } from "./analytics.ts";
 import { downloadResume } from "./resume.ts";
@@ -24,6 +24,7 @@ router.post("/automation/stop", stopAutomationProcess);
 router.get("/automation/ai-worker/status", getAiWorkerStatus);
 router.post("/automation/ai-worker/start", startAiWorkerProcess);
 router.post("/automation/ai-worker/stop", stopAiWorkerProcess);
+router.get("/automation/embeddings/status", getEmbeddingIndexStatus);
 router.get("/automation/pending-jobs", getPendingJobs);
 router.delete("/automation/pending-jobs/clear", clearAllPendingJobs);
 router.delete("/automation/pending-jobs/:messageId", removePendingJob);

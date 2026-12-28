@@ -112,8 +112,18 @@ export function getPipelineSteps(workflow: ResumeCreationWorkflow): PipelineStep
   const stage = workflow.currentStage;
   const status = workflow.status;
 
+  const latestIndexEvent = [...(workflow.progressEvents || [])]
+    .reverse()
+    .find((evt) => evt.stage === "indexing_resume");
+  const indexData = latestIndexEvent?.data;
+  const vectorIndexed =
+    typeof indexData?.vector_indexed === "boolean" ? indexData.vector_indexed : null;
+  const indexingDurationMs =
+    typeof indexData?.indexing_duration_ms === "number" ? indexData.indexing_duration_ms : null;
+
   const orderIndex = (() => {
-    if (stage === "completed") return 5;
+    if (stage === "completed") return 6;
+    if (stage === "indexing_resume") return 5;
     if (stage === "saving_resume") return 4;
     if (
       stage.startsWith("optimization_attempt_") ||
@@ -136,18 +146,28 @@ export function getPipelineSteps(workflow: ResumeCreationWorkflow): PipelineStep
     return -1;
   })();
 
+  const indexAgentLabel =
+    vectorIndexed === true
+      ? indexingDurationMs !== null
+        ? `Indexed (${indexingDurationMs}ms)`
+        : "Indexed in pgvector"
+      : vectorIndexed === false
+        ? "Skipped (non-fatal)"
+        : "Qwen3-0.6B (pgvector)";
+
   const defs = [
     { key: "eligibility", label: "Eligibility Check", agent: "JobEligibilityAgent" },
     { key: "selection", label: "Resume Selection", agent: "ResumeSelectionAgent" },
     { key: "evaluation", label: "Initial Evaluation", agent: "ResumeEvaluationAgent" },
-    { key: "optimization", label: "Critic & Optimize (≤3)", agent: "Optimization ↔ Evaluation" },
+    { key: "optimization", label: "Critic & Optimize (≤2)", agent: "Optimization ↔ Evaluation" },
     { key: "finalize", label: "Final PDF Saved", agent: "ResumeOptimizationAgent" },
+    { key: "indexing", label: "Vector Index", agent: indexAgentLabel },
   ];
 
   return defs.map((d, idx) => {
     let state: PipelineStepView["state"] = "pending";
     if (status === "completed") {
-      state = "done";
+      state = d.key === "indexing" && vectorIndexed === false ? "paused" : "done";
     } else if (status === "awaiting_approval") {
       state = idx < 1 ? "done" : idx === 1 ? "paused" : "pending";
     } else if (status === "failed" || status === "cancelled") {
@@ -183,6 +203,8 @@ export function formatAgentDisplayName(agent: string): string {
       return "Optimization Agent";
     case "resume_creation":
       return "Resume Creation Agent";
+    case "vector_index":
+      return "Vector Index";
     case "coordinator":
       return "Coordinator";
     default:

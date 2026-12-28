@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { useAutomationStatus, useAiWorkerStatus, usePendingJobs } from "@/api/queries";
-import { Play, Loader2, CheckCircle2, Trash2, ShieldAlert, CheckSquare, ExternalLink, ChevronLeft, ChevronRight, Globe, RotateCcw, AlertCircle } from "lucide-react";
+import { useAutomationStatus, useAiWorkerStatus, useEmbeddingIndexStatus, usePendingJobs } from "@/api/queries";
+import { Play, Loader2, CheckCircle2, Trash2, ShieldAlert, CheckSquare, ExternalLink, ChevronLeft, ChevronRight, Globe, RotateCcw, AlertCircle, Database } from "lucide-react";
 import { getSourceShortName } from "@/api/queries";
 
 export function JobFinder() {
@@ -26,6 +26,11 @@ export function JobFinder() {
     stopAiWorker,
     isStopping: isAiWorkerStopping,
   } = useAiWorkerStatus(status.isRunning || isStarting);
+
+  const {
+    status: embeddingStatus,
+    isLoading: isEmbeddingLoading,
+  } = useEmbeddingIndexStatus(aiWorkerStatus.processingWorkers > 0);
 
   const {
     jobs,
@@ -359,6 +364,62 @@ export function JobFinder() {
             <div className="flex flex-col">
               <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Processing</span>
               <span className="text-xl font-black text-amber-500">{aiWorkerStatus.processingWorkers}</span>
+            </div>
+          </div>
+
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border/50 text-xs"
+            title={
+              embeddingStatus.lastError
+                ? `Last indexing error: ${embeddingStatus.lastError}`
+                : embeddingStatus.lastIndexedFile
+                  ? `Last indexed: ${embeddingStatus.lastIndexedFile}${embeddingStatus.lastDurationMs !== null ? ` (${embeddingStatus.lastDurationMs}ms)` : ""}`
+                  : "Local pgvector resume index"
+            }
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Database className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+              <span className="font-semibold text-muted-foreground uppercase tracking-wider text-[11px]">
+                Vector Index
+              </span>
+              {embeddingStatus.status === "indexing" ? (
+                <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 dark:text-indigo-400 min-w-0">
+                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                  <span className="truncate max-w-[220px]">
+                    Indexing{embeddingStatus.activeCount > 1 ? ` (${embeddingStatus.activeCount})` : ""}
+                    {embeddingStatus.activeFiles[0] ? `: ${embeddingStatus.activeFiles[0]}` : "..."}
+                  </span>
+                </span>
+              ) : embeddingStatus.status === "error" ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
+                  <AlertCircle className="w-3 h-3" />
+                  Last index failed
+                </span>
+              ) : !isEmbeddingLoading && embeddingStatus.available ? (
+                <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  Idle
+                </span>
+              ) : (
+                <span className="font-medium text-muted-foreground">
+                  {isEmbeddingLoading ? "Checking..." : "Unavailable"}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
+              {embeddingStatus.available && (
+                <span className="font-semibold text-foreground">
+                  {embeddingStatus.totalIndexed} indexed
+                </span>
+              )}
+              {embeddingStatus.lastDurationMs !== null && embeddingStatus.status !== "indexing" && (
+                <span>({(embeddingStatus.lastDurationMs / 1000).toFixed(1)}s last)</span>
+              )}
+              {embeddingStatus.lastIndexedAt && (
+                <span>
+                  · {new Date(embeddingStatus.lastIndexedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                </span>
+              )}
             </div>
           </div>
         </div>

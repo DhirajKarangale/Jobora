@@ -367,7 +367,7 @@ export function WorkflowDetail({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
               {steps.map((step, i) => (
                 <div
                   key={step.key}
