@@ -188,3 +188,192 @@ class DefaultLLMInvokerAdapter:
 
 MatchEvaluatorFn = Callable[..., Any]
 ProbabilityCalculatorFn = Callable[..., Any]
+
+
+class DefaultMatchRunnerAdapter:
+    """Standalone adapter delegating resume-JD matching to `ResumeMatchingAgent`."""
+
+    def __init__(self, *, llm_provider: Optional[LLMProviderProtocol] = None) -> None:
+        self._llm_provider = llm_provider
+
+    def __call__(
+        self,
+        request: MatchEvaluationRequest,
+        context: Any = None,
+    ) -> MatchEvaluationResult:
+        from agents.resume_matching.agent import ResumeMatchingAgent
+
+        return ResumeMatchingAgent(llm_provider=self._llm_provider).run(request, context=context)
+
+
+class DefaultProbabilityRunnerAdapter:
+    """Standalone adapter delegating selection probability calculation to `SelectionProbabilityAgent`."""
+
+    def __call__(
+        self,
+        request: SelectionProbabilityRequest | MatchEvaluationResult,
+        context: Any = None,
+    ) -> SelectionProbabilityResult:
+        from agents.selection_probability.agent import SelectionProbabilityAgent
+
+        return SelectionProbabilityAgent().run(request, context=context)
+
+
+class DefaultEvaluationCallableAdapter:
+    """Standalone callable adapter delegating full evaluation to `ResumeEvaluationAgent`."""
+
+    def __init__(self, *, llm_provider: Optional[LLMProviderProtocol] = None) -> None:
+        self._llm_provider = llm_provider
+
+    def __call__(
+        self,
+        profile_name: str,
+        resume_text: str,
+        job_info: Dict[str, Any],
+        reference_date: Any = None,
+    ) -> Any:
+        from agents.resume_evaluation.agent import ResumeEvaluationAgent
+
+        agent = ResumeEvaluationAgent(llm_provider=self._llm_provider)
+        return agent.run(
+            ResumeEvaluationRequest(
+                profile_name=profile_name,
+                resume_text=resume_text,
+                job_info=job_info,
+                reference_date=reference_date,
+                is_eligible=True,
+            )
+        ).evaluation
+
+
+class DefaultSelectionProbabilityCallableAdapter:
+    """Standalone callable adapter delegating probability scoring to `SelectionProbabilityAgent`."""
+
+    def __call__(
+        self,
+        matching_score: float,
+        exp_fit: Dict[str, Any],
+        domain_fit: Dict[str, Any],
+        education_fit: Dict[str, Any],
+        missing_mandatory: list[str],
+        critical_blockers: list[str],
+        effective_mand_ratio: Optional[float],
+        llm_selection_prob: Optional[float] = None,
+        is_eligible: bool = True,
+        job_info: Optional[Dict[str, Any]] = None,
+    ) -> float:
+        from agents.selection_probability.agent import SelectionProbabilityAgent
+
+        return SelectionProbabilityAgent().calculate_probability(
+            matching_score=matching_score,
+            exp_fit=exp_fit,
+            domain_fit=domain_fit,
+            education_fit=education_fit,
+            missing_mandatory=missing_mandatory,
+            critical_blockers=critical_blockers,
+            effective_mand_ratio=effective_mand_ratio,
+            llm_selection_prob=llm_selection_prob,
+            is_eligible=is_eligible,
+            job_info=job_info,
+        )
+
+
+class DefaultIterativeResumeRunnerAdapter:
+    """
+    Standalone adapter running the full multi-agent Evaluation <-> Optimization
+    workflow through `AgentCoordinator` when `ResumeCreationAgent` is invoked outside a coordinator.
+    """
+
+    def __init__(
+        self,
+        *,
+        llm_provider: Optional[LLMProviderProtocol] = None,
+        match_evaluator: Optional[MatchEvaluatorFn] = None,
+        selection_probability_fn: Optional[Callable[..., float]] = None,
+    ) -> None:
+        self._llm_provider = llm_provider
+        self._match_evaluator = match_evaluator
+        self._selection_probability_fn = selection_probability_fn
+
+    def __call__(
+        self,
+        request: ResumeCreationRequest,
+        context: Any = None,
+    ) -> ResumeCreationPayload:
+        from agents.coordinator.coordinator import AgentCoordinator
+        from agents.core.messages import ResumeEvaluationFeedback
+        from shared.resume_analysis import (
+            extract_resume_text_for_matching,
+            fetch_job_information,
+            load_resume_latex,
+        )
+
+        coordinator = AgentCoordinator()
+        if self._llm_provider is not None:
+            for name in ("eligibility", "resume_selection", "resume_matching", "resume_evaluation", "resume_optimization"):
+                ag = coordinator.get_agent(name)
+                if ag is not None and hasattr(ag, "set_llm_provider"):
+                    ag.set_llm_provider(self._llm_provider)
+
+        if self._selection_probability_fn is not None:
+            coordinator._selection_probability_callback = self._selection_probability_fn  # type: ignore[method-assign]
+
+        if self._match_evaluator is not None:
+            eval_fn = self._match_evaluator
+            eval_agent = coordinator.get_agent("resume_evaluation")
+
+            def _custom_eval_runner(
+                eval_req: ResumeEvaluationRequest,
+                context: Any = None,
+            ) -> ResumeEvaluationResult:
+                profile_name = eval_req.profile_name or "MERN"
+                latex_source = eval_req.latex_source or ""
+                resume_text = eval_req.resume_text or ""
+                if not resume_text:
+                    if latex_source:
+                        resume_text = extract_resume_text_for_matching(latex_source)
+                    else:
+                        latex_source = load_resume_latex(profile_name)
+                        resume_text = extract_resume_text_for_matching(latex_source)
+                job_info = (
+                    dict(eval_req.job_info)
+                    if eval_req.job_info is not None
+                    else fetch_job_information(
+                        eval_req.job or {},
+                        structured_data=eval_req.structured_data,
+                        cleaned_text=eval_req.cleaned_text,
+                    )
+                )
+                ev = eval_fn(
+                    profile_name=profile_name,
+                    resume_text=resume_text,
+                    job_info=job_info,
+                    reference_date=eval_req.reference_date,
+                )
+                meets = eval_agent._meets_target(ev) if eval_agent is not None else ev.meets_target()
+                fb = ResumeEvaluationFeedback.from_evaluation(ev, attempt_notes=eval_req.attempt_notes)
+                fb.meets_target = meets
+                res = ResumeEvaluationResult(
+                    profile_name=profile_name,
+                    matching_score=float(ev.matching_score),
+                    selection_probability=float(ev.selection_probability or 0.0),
+                    shortlisting_chances=ev.shortlisting_chances,
+                    matched_role=ev.matched_role,
+                    meets_target=meets,
+                    feedback=fb,
+                    evaluation=ev,
+                    factor_breakdown={},
+                    job_info=job_info,
+                    latex_source=latex_source,
+                    resume_text=resume_text,
+                )
+                if context is not None:
+                    context.set_artifact("resume_evaluation", res)
+                    context.set_artifact("resume_evaluation_feedback", fb)
+                    context.set_artifact("resume_match_evaluation", ev)
+                return res
+
+            if eval_agent is not None:
+                eval_agent.run = _custom_eval_runner  # type: ignore[method-assign]
+
+        return coordinator.run_iterative_resume_workflow(request, context=context)

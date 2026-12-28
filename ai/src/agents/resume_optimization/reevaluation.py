@@ -1,6 +1,7 @@
 import logging
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
+from agents.core.protocols import DefaultEvaluationCallableAdapter
 from agents.resume_optimization.latex_to_pdf import compile_latex_to_pdf
 from shared.resume_analysis import extract_resume_text_for_matching
 from shared.resume_models import (
@@ -70,11 +71,7 @@ def build_baseline_candidate(
     final_baseline_eval = baseline_evaluation
     if final_baseline_latex != baseline_latex:
         final_baseline_text = extract_resume_text_for_matching(final_baseline_latex)
-        if evaluate_fn is not None:
-            eval_callable = evaluate_fn
-        else:
-            from resume_creation.matching import evaluate_resume_match
-            eval_callable = evaluate_resume_match
+        eval_callable = evaluate_fn or DefaultEvaluationCallableAdapter()
         final_baseline_eval = eval_callable(
             profile_name=profile_name,
             resume_text=final_baseline_text,
@@ -214,11 +211,7 @@ def optimize_and_reevaluate(
                 "Use 2 projects (4 bullets each) or 3 concise projects (3 bullets each) and shorter 88-105 char bullets."
             )
 
-        if evaluate_fn is not None:
-            eval_callable = evaluate_fn
-        else:
-            from resume_creation.matching import evaluate_resume_match
-            eval_callable = evaluate_resume_match
+        eval_callable = evaluate_fn or DefaultEvaluationCallableAdapter()
         opt_eval = eval_callable(
             profile_name=profile_name,
             resume_text=opt_plain_text,

@@ -5,9 +5,13 @@ from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 from agents.core.base import AgentConfig, BaseAgent
 from agents.core.context import SharedAgentContext
 from agents.core.messages import ResumeCreationPayload, ResumeCreationRequest
-from agents.core.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol, MatchEvaluatorFn
+from agents.core.protocols import (
+    DefaultIterativeResumeRunnerAdapter,
+    DefaultLLMInvokerAdapter,
+    LLMProviderProtocol,
+    MatchEvaluatorFn,
+)
 from shared.job_parsing import ELIGIBILITY_MODELS
-from shared.resume_models import MAX_OPTIMIZATION_ATTEMPTS, ResumeCreationResult
 
 
 class ResumeCreationAgent(BaseAgent[ResumeCreationRequest, ResumeCreationPayload]):
@@ -71,36 +75,9 @@ class ResumeCreationAgent(BaseAgent[ResumeCreationRequest, ResumeCreationPayload
         context: Optional[SharedAgentContext] = None,
     ) -> ResumeCreationPayload:
         req = ResumeCreationRequest(**request) if isinstance(request, dict) else request
-        if self._iterative_runner is not None:
-            return self._iterative_runner(req, context)
-        from resume_creation.pipeline import run_resume_creation_pipeline
-
-        max_attempts = (
-            req.max_attempts
-            if req.max_attempts is not None
-            else int(self.config.get("max_attempts", MAX_OPTIMIZATION_ATTEMPTS))
-        )
-        result: ResumeCreationResult = run_resume_creation_pipeline(
-            job=req.job,
-            profile_name=req.profile_name,
-            structured_data=req.structured_data,
-            cleaned_text=req.cleaned_text,
-            output_dir=req.output_dir,
-            max_attempts=max_attempts,
-            conn=req.conn,
-            persist_path=req.persist_path,
-            require_direct_link=req.require_direct_link,
-            reuse_existing=req.reuse_existing,
-            force_optimize=req.force_optimize,
-            evaluate_fn=self._match_evaluator,
-            llm_text_fn=self._llm_text_adapter,
+        runner = self._iterative_runner or DefaultIterativeResumeRunnerAdapter(
+            llm_provider=self._llm_provider,
+            match_evaluator=self._match_evaluator,
             selection_probability_fn=self._selection_probability_fn,
         )
-        payload = ResumeCreationPayload(
-            result=result,
-            skipped=bool(result.skipped),
-            skip_reason=str(result.error or "") if result.skipped else "",
-        )
-        if context is not None:
-            context.set_artifact("resume_creation", payload)
-        return payload
+        return runner(req, context)

@@ -1185,8 +1185,8 @@ def _build_direct_reuse_evaluation(
     if selection_probability_fn is not None:
         prob_fn = selection_probability_fn
     else:
-        from resume_creation.matching import _compute_selection_probability
-        prob_fn = _compute_selection_probability
+        from agents.core.protocols import DefaultSelectionProbabilityCallableAdapter
+        prob_fn = DefaultSelectionProbabilityCallableAdapter()
     sel_prob = prob_fn(
         score_rounded,
         exp_fit,
@@ -1368,8 +1368,8 @@ def find_matching_existing_resume(
             if evaluate_fn is not None:
                 eval_callable = evaluate_fn
             else:
-                from resume_creation.matching import evaluate_resume_match
-                eval_callable = evaluate_resume_match
+                from agents.core.protocols import DefaultEvaluationCallableAdapter
+                eval_callable = DefaultEvaluationCallableAdapter()
             llm_eval = eval_callable(
                 profile_name=effective_profile,
                 resume_text=cand.normalized_text,
