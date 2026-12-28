@@ -12,6 +12,10 @@ from agents.messages import (
     MatchEvaluationResult,
     ResumeCreationPayload,
     ResumeCreationRequest,
+    ResumeEvaluationRequest,
+    ResumeEvaluationResult,
+    ResumeOptimizationRequest,
+    ResumeOptimizationResult,
     ResumeSelectionRequest,
     ResumeSelectionResult,
     SelectionProbabilityRequest,
@@ -73,6 +77,16 @@ class SelectionProbabilityProtocol(Protocol):
 @runtime_checkable
 class ResumeCreatorProtocol(Protocol):
     def run(self, request: ResumeCreationRequest, context: Any = None) -> ResumeCreationPayload: ...
+
+
+@runtime_checkable
+class ResumeEvaluationProtocol(Protocol):
+    def run(self, request: ResumeEvaluationRequest, context: Any = None) -> ResumeEvaluationResult: ...
+
+
+@runtime_checkable
+class ResumeOptimizationProtocol(Protocol):
+    def run(self, request: ResumeOptimizationRequest, context: Any = None) -> ResumeOptimizationResult: ...
 
 
 @runtime_checkable

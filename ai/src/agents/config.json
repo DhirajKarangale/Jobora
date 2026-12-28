@@ -36,6 +36,19 @@
       "options": {
         "max_attempts": 3
       }
+    },
+    "resume_evaluation": {
+      "enabled": true,
+      "options": {
+        "target_match_score": 97.0,
+        "target_shortlisting_chances": "VERY_HIGH"
+      }
+    },
+    "resume_optimization": {
+      "enabled": true,
+      "options": {
+        "max_attempts": 3
+      }
     }
   },
   "workflow": {

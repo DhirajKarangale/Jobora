@@ -23,6 +23,10 @@ from agents.messages import (
     MatchEvaluationResult,
     ResumeCreationPayload,
     ResumeCreationRequest,
+    ResumeEvaluationRequest,
+    ResumeEvaluationResult,
+    ResumeOptimizationRequest,
+    ResumeOptimizationResult,
     ResumeSelectionRequest,
     ResumeSelectionResult,
     SelectionProbabilityRequest,
@@ -31,14 +35,32 @@ from agents.messages import (
 from agents.protocols import LLMProviderProtocol
 from agents.registry import AgentRegistry
 from agents.resume_creation_agent import ResumeCreationAgent
+from agents.resume_evaluation_agent import ResumeEvaluationAgent
+from agents.resume_optimization_agent import ResumeOptimizationAgent
 from agents.resume_selection_agent import ResumeSelectionAgent
 from agents.selection_probability_agent import SelectionProbabilityAgent
 from graphs.constants import ROLE_CATEGORY_PRIORITY, VALID_RESUMES, VALID_ROLE_CATEGORIES
+from llm import AllTokensExhaustedException
 from resume_creation.filters import (
     check_direct_company_apply_link,
     check_ignored_resume_apply_link,
 )
-from resume_creation.models import ResumeCreationResult, ResumeMatchEvaluation
+from resume_creation.manager import persist_resume_metadata
+from resume_creation.matching import (
+    extract_resume_text_for_matching,
+    fetch_job_information,
+    load_resume_latex,
+)
+from resume_creation.models import (
+    MAX_OPTIMIZATION_ATTEMPTS,
+    ResumeCandidate,
+    ResumeCreationResult,
+    ResumeMatchEvaluation,
+    TARGET_MATCH_SCORE,
+)
+from resume_creation.old_resume_checker import find_matching_existing_resume
+from resume_creation.pipeline import _evaluation_result_kwargs
+from resume_creation.reevaluation import is_better_candidate
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +168,16 @@ class AgentCoordinator:
         probability_agent = SelectionProbabilityAgent(
             config=self.config.get_agent_config("selection_probability"),
         )
+        evaluation_agent = ResumeEvaluationAgent(
+            config=self.config.get_agent_config("resume_evaluation"),
+            llm_provider=self._llm_bridge,
+            match_runner=self._eval_match_runner,
+            probability_runner=self._eval_probability_runner,
+        )
+        optimization_agent = ResumeOptimizationAgent(
+            config=self.config.get_agent_config("resume_optimization"),
+            llm_provider=self._llm_bridge,
+        )
         creation_agent = ResumeCreationAgent(
             config=self.config.get_agent_config("resume_creation"),
             llm_provider=self._llm_bridge,
@@ -159,6 +191,8 @@ class AgentCoordinator:
             selection_agent,
             matching_agent,
             probability_agent,
+            evaluation_agent,
+            optimization_agent,
             creation_agent,
         ):
             self.register_agent(agent)
@@ -327,6 +361,57 @@ class AgentCoordinator:
         reply = self.send("coordinator", "selection_probability", "probability.calculate", req)
         return float(reply.payload.selection_probability)
 
+    def _eval_match_runner(
+        self,
+        match_req: MatchEvaluationRequest,
+        context: Optional[SharedAgentContext] = None,
+    ) -> MatchEvaluationResult:
+        reply = self.send(
+            "resume_evaluation",
+            "resume_matching",
+            "matching.evaluate",
+            match_req,
+            context=context,
+        )
+        return reply.payload
+
+    def _eval_probability_runner(
+        self,
+        prob_input: SelectionProbabilityRequest | MatchEvaluationResult,
+        context: Optional[SharedAgentContext] = None,
+    ) -> SelectionProbabilityResult:
+        reply = self.send(
+            "resume_evaluation",
+            "selection_probability",
+            "probability.calculate",
+            prob_input,
+            context=context,
+        )
+        return reply.payload
+
+    def evaluate_resume(
+        self,
+        request: ResumeEvaluationRequest,
+        *,
+        reassess: bool = False,
+        context: Optional[SharedAgentContext] = None,
+    ) -> ResumeEvaluationResult:
+        """Invoke the independent Resume Evaluation Agent (initial evaluate or post-optimization reassess)."""
+        msg_type = "evaluation.reassess" if reassess else "evaluation.evaluate"
+        sender = "resume_optimization" if reassess else "coordinator"
+        reply = self.send(sender, "resume_evaluation", msg_type, request, context=context)
+        return reply.payload
+
+    def optimize_resume(
+        self,
+        request: ResumeOptimizationRequest,
+        *,
+        context: Optional[SharedAgentContext] = None,
+    ) -> ResumeOptimizationResult:
+        """Invoke the independent Resume Optimization Agent using feedback from Resume Evaluation Agent."""
+        reply = self.send("resume_evaluation", "resume_optimization", "optimization.optimize", request, context=context)
+        return reply.payload
+
     def evaluate_resume_match_and_probability(
         self,
         profile_name: str,
@@ -342,36 +427,409 @@ class AgentCoordinator:
         extra_rejection_reasons: Optional[List[str]] = None,
         context: Optional[SharedAgentContext] = None,
     ) -> ResumeMatchEvaluation:
-        """Coordinate ResumeMatchingAgent -> SelectionProbabilityAgent and return `ResumeMatchEvaluation`."""
-        match_req = MatchEvaluationRequest(
-            profile_name=profile_name,
-            job=job,
-            job_info=job_info,
-            structured_data=structured_data,
-            cleaned_text=cleaned_text,
-            resume_text=resume_text or None,
-            deterministic_only=deterministic_only,
-            is_eligible=is_eligible,
-            extra_rejection_reasons=extra_rejection_reasons,
-            reference_date=reference_date,
-        )
-        match_reply = self.send(
-            "coordinator",
-            "resume_matching",
-            "matching.evaluate",
-            match_req,
+        """Coordinate ResumeEvaluationAgent (matching + selection probability + feedback) and return `ResumeMatchEvaluation`."""
+        eval_res = self.evaluate_resume(
+            ResumeEvaluationRequest(
+                profile_name=profile_name,
+                job=job,
+                job_info=job_info,
+                structured_data=structured_data,
+                cleaned_text=cleaned_text,
+                resume_text=resume_text or None,
+                deterministic_only=deterministic_only,
+                is_eligible=is_eligible,
+                extra_rejection_reasons=extra_rejection_reasons,
+                reference_date=reference_date,
+            ),
             context=context,
         )
-        match_result: MatchEvaluationResult = match_reply.payload
-        prob_reply = self.send(
-            "resume_matching",
-            "selection_probability",
-            "probability.calculate",
-            match_result,
-            context=context,
+        return eval_res.evaluation
+
+    def run_iterative_resume_workflow(
+        self,
+        request: ResumeCreationRequest,
+        *,
+        context: Optional[SharedAgentContext] = None,
+    ) -> ResumeCreationPayload:
+        """
+        Execute the decoupled iterative workflow between ResumeEvaluationAgent and ResumeOptimizationAgent:
+        1. Evaluation Agent evaluates the current resume and produces scores + structured feedback.
+        2. Optimization Agent updates the resume using the JD + Evaluation Agent feedback.
+        3. Updated resume is sent back to Evaluation Agent for reassessment.
+        4. Repeat until target scores (>=97% & VERY_HIGH, 1-page) are met or max 3 attempts reached.
+        5. Save the best-performing resume and return it with its corresponding scores.
+        """
+        job = request.job
+        profile_name = request.profile_name
+        if profile_name not in VALID_RESUMES:
+            raise ValueError(
+                f"Resume creation requires a valid shortlisted profile ({', '.join(VALID_RESUMES)}), got '{profile_name}'."
+            )
+
+        company = str(job.get("company") or "company").strip()
+        role = str(job.get("role") or (request.structured_data or {}).get("role") or "role").strip()
+        job_id = str(job.get("id") or "")
+        ctx = context or self.create_context(job_id=job_id)
+
+        is_ignored_link, ignored_reason = check_ignored_resume_apply_link(job)
+        if is_ignored_link:
+            logger.info("[IterativeResume] Skipping job %s (%s - %s): %s", job_id, company, role, ignored_reason)
+            return ResumeCreationPayload(
+                result=ResumeCreationResult(
+                    success=False,
+                    profile_name=profile_name,
+                    resume_path=None,
+                    skipped=True,
+                    error=ignored_reason,
+                ),
+                skipped=True,
+                skip_reason=ignored_reason,
+            )
+
+        enforce_direct = (
+            request.require_direct_link
+            if request.require_direct_link is not None
+            else os.getenv("REQUIRE_DIRECT_APPLY_LINK", "false").strip().lower() in ("1", "true", "yes", "on")
         )
-        prob_result: SelectionProbabilityResult = prob_reply.payload
-        return prob_result.evaluation
+        if enforce_direct:
+            is_direct_link, link_reason = check_direct_company_apply_link(job)
+            if not is_direct_link:
+                logger.info("[IterativeResume] Skipping job %s (%s - %s): %s", job_id, company, role, link_reason)
+                return ResumeCreationPayload(
+                    result=ResumeCreationResult(
+                        success=False,
+                        profile_name=profile_name,
+                        resume_path=None,
+                        skipped=True,
+                        error=link_reason,
+                    ),
+                    skipped=True,
+                    skip_reason=link_reason,
+                )
+
+        allow_reuse = (
+            request.reuse_existing
+            if request.reuse_existing is not None
+            else os.getenv("REUSE_EXISTING_RESUMES", "false").strip().lower() in ("1", "true", "yes", "on")
+        )
+        max_attempts = (
+            request.max_attempts
+            if request.max_attempts is not None
+            else int(self.config.get_agent_config("resume_optimization").get("max_attempts", MAX_OPTIMIZATION_ATTEMPTS))
+        )
+
+        try:
+            baseline_latex = load_resume_latex(profile_name)
+            baseline_text = extract_resume_text_for_matching(baseline_latex)
+            job_info = fetch_job_information(
+                job,
+                structured_data=request.structured_data,
+                cleaned_text=request.cleaned_text,
+            )
+
+            # Step 1: Evaluation Agent evaluates the current (baseline) resume
+            baseline_eval_res = self.evaluate_resume(
+                ResumeEvaluationRequest(
+                    profile_name=profile_name,
+                    job=job,
+                    job_info=job_info,
+                    structured_data=request.structured_data,
+                    cleaned_text=request.cleaned_text,
+                    resume_text=baseline_text,
+                    latex_source=baseline_latex,
+                    is_eligible=True,
+                ),
+                reassess=False,
+                context=ctx,
+            )
+            baseline_eval = baseline_eval_res.evaluation
+
+            def _finalize_and_save(
+                candidate: ResumeCandidate,
+                attempts_run: int,
+            ) -> ResumeCreationPayload:
+                diag_kwargs = _evaluation_result_kwargs(
+                    candidate.evaluation,
+                    baseline_eval=baseline_eval,
+                )
+                if not candidate.is_valid_one_page_pdf:
+                    err_msg = (
+                        candidate.pdf_result.error
+                        if candidate.pdf_result
+                        else "PDF generation did not produce a valid one-page resume."
+                    )
+                    res_obj = ResumeCreationResult(
+                        success=False,
+                        profile_name=profile_name,
+                        resume_path=None,
+                        best_attempt=candidate.attempt,
+                        optimization_attempts=attempts_run,
+                        page_count=candidate.pdf_result.page_count if candidate.pdf_result else 0,
+                        error=err_msg,
+                        **diag_kwargs,
+                    )
+                    return ResumeCreationPayload(result=res_obj)
+
+                save_reply = self.send(
+                    "coordinator",
+                    "resume_optimization",
+                    "optimization.save",
+                    {
+                        "pdf_bytes": candidate.pdf_result.pdf_bytes,
+                        "company": job_info["company"],
+                        "role": job_info["role"],
+                        "output_dir": request.output_dir,
+                        "job_id": job_id or None,
+                    },
+                    context=ctx,
+                )
+                saved_path = save_reply.payload
+                if request.persist_path and request.conn is not None and job_id:
+                    persist_resume_metadata(
+                        request.conn,
+                        job_id,
+                        resume_path=saved_path,
+                        matched_role=candidate.evaluation.matched_role,
+                        resume_match_score=candidate.evaluation.matching_score,
+                        shortlisting_chances=candidate.evaluation.shortlisting_chances,
+                        selection_probability=candidate.evaluation.selection_probability,
+                    )
+                res_obj = ResumeCreationResult(
+                    success=True,
+                    profile_name=profile_name,
+                    resume_path=saved_path,
+                    best_attempt=candidate.attempt,
+                    optimization_attempts=attempts_run,
+                    page_count=candidate.pdf_result.page_count,
+                    **diag_kwargs,
+                )
+                ctx.set_artifact("resume_creation", ResumeCreationPayload(result=res_obj))
+                return ResumeCreationPayload(result=res_obj)
+
+            # Compile baseline if it already meets target (or as baseline candidate for comparison)
+            compiled_baseline_opt: Optional[ResumeOptimizationResult] = None
+            current_eval_res = baseline_eval_res
+
+            def _compile_baseline() -> ResumeCandidate:
+                nonlocal compiled_baseline_opt, current_eval_res
+                compile_reply = self.send(
+                    "coordinator",
+                    "resume_optimization",
+                    "optimization.compile_baseline",
+                    {
+                        "profile_name": profile_name,
+                        "latex_source": baseline_latex,
+                        "job_info": job_info,
+                    },
+                    context=ctx,
+                )
+                compiled_baseline_opt = compile_reply.payload
+                if compiled_baseline_opt.latex_source != baseline_latex:
+                    current_eval_res = self.evaluate_resume(
+                        ResumeEvaluationRequest(
+                            profile_name=profile_name,
+                            job=job,
+                            job_info=job_info,
+                            resume_text=compiled_baseline_opt.plain_text,
+                            latex_source=compiled_baseline_opt.latex_source,
+                            is_eligible=True,
+                        ),
+                        reassess=True,
+                        context=ctx,
+                    )
+                return ResumeCandidate(
+                    attempt=0,
+                    profile_name=profile_name,
+                    latex_source=compiled_baseline_opt.latex_source,
+                    plain_text=compiled_baseline_opt.plain_text,
+                    evaluation=current_eval_res.evaluation,
+                    pdf_result=compiled_baseline_opt.pdf_result,
+                )
+
+            precompiled_baseline: Optional[ResumeCandidate] = None
+            if not request.force_optimize and baseline_eval_res.meets_target:
+                logger.info(
+                    "[IterativeResume] Baseline '%s' meets target (>=%.0f%% & VERY_HIGH, score=%.1f%%) for job %s.",
+                    profile_name,
+                    TARGET_MATCH_SCORE,
+                    baseline_eval_res.matching_score,
+                    job_id,
+                )
+                precompiled_baseline = _compile_baseline()
+                if precompiled_baseline.is_valid_one_page_pdf and current_eval_res.meets_target:
+                    return _finalize_and_save(precompiled_baseline, attempts_run=0)
+
+            # Optional Old Resume Reuse check (LLM verification routed through ResumeEvaluationAgent)
+            if allow_reuse:
+                def _reuse_eval_fn(
+                    profile_name: str,
+                    resume_text: str,
+                    job_info: Dict[str, Any],
+                    reference_date: Optional[Any] = None,
+                ) -> ResumeMatchEvaluation:
+                    return self.evaluate_resume(
+                        ResumeEvaluationRequest(
+                            profile_name=profile_name,
+                            job=job,
+                            job_info=job_info,
+                            resume_text=resume_text,
+                            reference_date=reference_date,
+                        ),
+                        reassess=False,
+                        context=ctx,
+                    ).evaluation
+
+                old_resume_result = find_matching_existing_resume(
+                    job_info=job_info,
+                    profile_name=profile_name,
+                    resumes_dir=request.output_dir,
+                    evaluate_fn=_reuse_eval_fn,
+                    selection_probability_fn=self._selection_probability_callback,
+                )
+                if old_resume_result.found and old_resume_result.selected_resume_path and old_resume_result.evaluation:
+                    eval_obj = old_resume_result.evaluation
+                    reused_path = old_resume_result.selected_resume_path
+                    if request.persist_path and request.conn is not None and job_id:
+                        persist_resume_metadata(
+                            request.conn,
+                            job_id,
+                            resume_path=reused_path,
+                            matched_role=eval_obj.matched_role,
+                            resume_match_score=eval_obj.matching_score,
+                            shortlisting_chances=eval_obj.shortlisting_chances,
+                            selection_probability=eval_obj.selection_probability,
+                        )
+                    diag_kwargs = _evaluation_result_kwargs(eval_obj, baseline_eval=baseline_eval)
+                    reused_res = ResumeCreationResult(
+                        success=True,
+                        profile_name=profile_name,
+                        resume_path=reused_path,
+                        best_attempt=0,
+                        optimization_attempts=0,
+                        page_count=1,
+                        reused_existing=True,
+                        reuse_mode=old_resume_result.selection_mode,
+                        **diag_kwargs,
+                    )
+                    payload = ResumeCreationPayload(result=reused_res)
+                    ctx.set_artifact("resume_creation", payload)
+                    return payload
+
+            best_candidate = precompiled_baseline or _compile_baseline()
+            best_eval_res = current_eval_res
+            attempts_run = 0
+            attempt_notes: List[str] = []
+
+            if not (best_eval_res.meets_target and best_candidate.is_valid_one_page_pdf):
+                # Steps 2-4: Iterative Evaluation <-> Optimization cycle (max_attempts = 3)
+                for attempt in range(1, max_attempts + 1):
+                    attempts_run = attempt
+                    logger.info(
+                        "[IterativeResume] Optimization attempt %d/%d (best: %.1f%%, sel=%.1f%%, %s, 1-page=%s)",
+                        attempt,
+                        max_attempts,
+                        best_eval_res.matching_score,
+                        best_eval_res.selection_probability,
+                        best_eval_res.shortlisting_chances,
+                        best_candidate.is_valid_one_page_pdf,
+                    )
+
+                    # Step 2: Optimization Agent updates resume using JD + Evaluation Agent feedback
+                    opt_res = self.optimize_resume(
+                        ResumeOptimizationRequest(
+                            profile_name=profile_name,
+                            latex_source=best_candidate.latex_source,
+                            job_info=job_info,
+                            feedback=best_eval_res.feedback,
+                            evaluation=best_eval_res.evaluation,
+                            baseline_latex=baseline_latex,
+                            attempt=attempt,
+                            attempt_notes=list(attempt_notes),
+                            compile_pdf=True,
+                        ),
+                        context=ctx,
+                    )
+
+                    if not opt_res.success and not opt_res.plain_text:
+                        attempt_notes.append(
+                            f"Attempt {attempt} validation/generation failed ({str(opt_res.error or 'error')[:180]}). "
+                            "Keep bullets 88-112 chars, strictly ASCII safe characters, and 2 projects or 3 projects with 3 bullets each."
+                        )
+                        continue
+
+                    if not opt_res.is_valid_one_page_pdf:
+                        attempt_notes.append(
+                            f"Attempt {attempt} PDF failed ({opt_res.page_count} page(s): {str(opt_res.error or 'overflow')[:140]}). "
+                            "Use 2 projects (4 bullets each) or 3 concise projects (3 bullets each) and shorter 88-105 char bullets."
+                        )
+
+                    # Step 3: Send updated resume back to Evaluation Agent for reassessment
+                    reassessed_res = self.evaluate_resume(
+                        ResumeEvaluationRequest(
+                            profile_name=profile_name,
+                            job=job,
+                            job_info=job_info,
+                            resume_text=opt_res.plain_text,
+                            latex_source=opt_res.latex_source,
+                            is_eligible=True,
+                            attempt_notes=list(attempt_notes),
+                        ),
+                        reassess=True,
+                        context=ctx,
+                    )
+
+                    candidate = ResumeCandidate(
+                        attempt=attempt,
+                        profile_name=profile_name,
+                        latex_source=opt_res.latex_source,
+                        plain_text=opt_res.plain_text,
+                        evaluation=reassessed_res.evaluation,
+                        pdf_result=opt_res.pdf_result,
+                    )
+
+                    logger.info(
+                        "[IterativeResume] Attempt %d reassessment: match=%.1f%%, sel=%.1f%%, chances=%s, pages=%d",
+                        attempt,
+                        reassessed_res.matching_score,
+                        reassessed_res.selection_probability,
+                        reassessed_res.shortlisting_chances,
+                        opt_res.page_count,
+                    )
+
+                    if is_better_candidate(candidate, best_candidate):
+                        best_candidate = candidate
+                        best_eval_res = reassessed_res
+
+                    # Step 4: Stop early if target scores achieved and 1-page PDF valid
+                    if best_eval_res.meets_target and best_candidate.is_valid_one_page_pdf:
+                        logger.info(
+                            "[IterativeResume] Target achieved on attempt %d (>=%.0f%% & VERY_HIGH, 1 page).",
+                            attempt,
+                            TARGET_MATCH_SCORE,
+                        )
+                        break
+
+                    fb = reassessed_res.feedback
+                    attempt_notes.append(
+                        f"Attempt {attempt} scored {reassessed_res.matching_score:.1f}% ({reassessed_res.shortlisting_chances}, pages={opt_res.page_count}). "
+                        f"Focus next attempt on: weak_dims={fb.weak_dimensions[:4]}, unproven_in_bullets={fb.skills_without_bullet_proof[:5]}, missing_mandatory={fb.missing_mandatory[:5]}."
+                    )
+
+            # Step 5: Save the best-performing resume and return its scores
+            return _finalize_and_save(best_candidate, attempts_run=attempts_run)
+
+        except AllTokensExhaustedException:
+            raise
+        except Exception as err:
+            logger.exception("[IterativeResume] Pipeline error for job %s (%s - %s): %s", job_id, company, role, err)
+            return ResumeCreationPayload(
+                result=ResumeCreationResult(
+                    success=False,
+                    profile_name=profile_name,
+                    resume_path=None,
+                    error=str(err),
+                )
+            )
 
     def create_or_optimize_resume(
         self,
@@ -379,8 +837,7 @@ class AgentCoordinator:
         *,
         context: Optional[SharedAgentContext] = None,
     ) -> ResumeCreationPayload:
-        reply = self.send("coordinator", "resume_creation", "resume.create", request, context=context)
-        return reply.payload
+        return self.run_iterative_resume_workflow(request, context=context)
 
     def run_custom_workflow(
         self,

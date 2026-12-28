@@ -1,0 +1,311 @@
+from __future__ import annotations
+
+import logging
+from typing import Any, ClassVar, Dict, Optional, Set, Tuple
+
+from agents.base import AgentConfig, BaseAgent
+from agents.context import SharedAgentContext
+from agents.messages import (
+    AgentMessage,
+    ResumeEvaluationFeedback,
+    ResumeOptimizationRequest,
+    ResumeOptimizationResult,
+)
+from agents.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
+from graphs.constants import ELIGIBILITY_MODELS
+from llm import AllTokensExhaustedException
+from resume_creation.latex_to_pdf import compile_latex_to_pdf
+from resume_creation.manager import save_generated_resume
+from resume_creation.matching import extract_resume_text_for_matching
+from resume_creation.models import ResumeMatchEvaluation
+from resume_creation.optimizer import (
+    _get_allowed_catalog_urls,
+    condense_latex_for_one_page,
+    optimize_resume_latex,
+    repair_resume_latex_with_llm,
+    tighten_resume_latex_with_llm,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class ResumeOptimizationAgent(BaseAgent[ResumeOptimizationRequest, ResumeOptimizationResult]):
+    """
+    Independent specialized agent responsible for updating/tailoring a resume using
+    structured evaluation feedback and the target JD, compiling it to a strict 1-page
+    rule-compliant LuaLaTeX PDF, and persisting the final artifact.
+    """
+
+    default_name: ClassVar[str] = "resume_optimization"
+    capabilities: ClassVar[Tuple[str, ...]] = (
+        "resume_creation",
+        "resume_optimization",
+        "latex_pdf_compilation",
+    )
+    handled_message_types: ClassVar[Tuple[str, ...]] = (
+        "optimization.optimize",
+        "optimization.compile_baseline",
+        "optimization.save",
+    )
+
+    def __init__(
+        self,
+        config: Optional[AgentConfig] = None,
+        *,
+        llm_provider: Optional[LLMProviderProtocol] = None,
+    ) -> None:
+        super().__init__(config=config)
+        self._llm_provider: LLMProviderProtocol = llm_provider or DefaultLLMInvokerAdapter()
+
+    def set_llm_provider(self, llm_provider: LLMProviderProtocol) -> None:
+        self._llm_provider = llm_provider
+
+    def _llm_text_adapter(self, prompt: str, temperature: float) -> str:
+        models = self.config.get("models", ELIGIBILITY_MODELS)
+        return self._llm_provider.generate_text(
+            prompt,
+            temperature=temperature,
+            model_names=models,
+        )
+
+    @staticmethod
+    def _feedback_to_evaluation(
+        feedback: Optional[ResumeEvaluationFeedback],
+        evaluation: Optional[ResumeMatchEvaluation],
+    ) -> ResumeMatchEvaluation:
+        if isinstance(evaluation, ResumeMatchEvaluation):
+            return evaluation
+        if feedback is None:
+            return ResumeMatchEvaluation(matching_score=0.0, shortlisting_chances="LOW")
+        return ResumeMatchEvaluation(
+            matching_score=feedback.matching_score,
+            shortlisting_chances=feedback.shortlisting_chances,
+            matched_role=feedback.matched_role,
+            matched_keywords=list(feedback.matched_keywords),
+            missing_keywords=list(feedback.missing_keywords),
+            gaps=list(feedback.gaps),
+            improvement_suggestions=list(feedback.improvement_suggestions),
+            summary=feedback.summary,
+            partial_matches=list(feedback.partial_matches),
+            missing_mandatory=list(feedback.missing_mandatory),
+            critical_blockers=list(feedback.critical_blockers),
+            dimension_scores=dict(feedback.dimension_scores),
+            experience_fit=dict(feedback.experience_fit),
+            applied_caps=list(feedback.applied_caps),
+            selection_probability=feedback.selection_probability,
+            gap_analysis=dict(feedback.gap_analysis),
+            rejection_reasons=list(feedback.rejection_reasons),
+            resume_improvements=list(feedback.improvement_suggestions),
+        )
+
+    def _compile_pdf(
+        self,
+        latex_source: str,
+        *,
+        reference_latex: str,
+        job_info: Dict[str, Any],
+    ):
+        allowed_urls = _get_allowed_catalog_urls()
+        job_kw_set: Set[str] = {
+            str(k).strip().lower()
+            for field_name in ("required_core_skills", "preferred_skills", "secondary_skills")
+            for k in (job_info.get(field_name) or [])
+            if str(k).strip()
+        }
+
+        def _repair_fn(tex: str, violations: list) -> str:
+            return repair_resume_latex_with_llm(
+                tex,
+                violations,
+                reference_latex=reference_latex,
+                llm_text_fn=self._llm_text_adapter,
+            )
+
+        def _tighten_fn(tex: str, page_count: int) -> str:
+            return tighten_resume_latex_with_llm(
+                tex,
+                page_count,
+                llm_text_fn=self._llm_text_adapter,
+            )
+
+        def _condense_fn(tex: str) -> Optional[str]:
+            return condense_latex_for_one_page(tex, job_keywords=job_kw_set)
+
+        return compile_latex_to_pdf(
+            latex_source,
+            llm_tighten_fn=_tighten_fn,
+            allow_layout_override=True,
+            reference_latex=reference_latex,
+            verify_rules=True,
+            llm_repair_fn=_repair_fn,
+            allowed_urls=allowed_urls,
+            deterministic_condense_fn=_condense_fn,
+        )
+
+    def compile_baseline(
+        self,
+        profile_name: str,
+        latex_source: str,
+        job_info: Dict[str, Any],
+        *,
+        context: Optional[SharedAgentContext] = None,
+    ) -> ResumeOptimizationResult:
+        """Compile baseline LaTeX resume to a verified 1-page PDF without scoring it."""
+        pdf_res = self._compile_pdf(
+            latex_source,
+            reference_latex=latex_source,
+            job_info=job_info,
+        )
+        final_latex = pdf_res.latex_source or latex_source
+        plain_text = extract_resume_text_for_matching(final_latex)
+        is_valid = bool(pdf_res.success and pdf_res.page_count == 1 and pdf_res.pdf_bytes)
+        res = ResumeOptimizationResult(
+            attempt=0,
+            profile_name=profile_name,
+            latex_source=final_latex,
+            plain_text=plain_text,
+            pdf_result=pdf_res,
+            is_valid_one_page_pdf=is_valid,
+            page_count=pdf_res.page_count,
+            success=bool(pdf_res.success),
+            error=pdf_res.error,
+        )
+        if context is not None:
+            context.set_artifact("baseline_compiled_resume", res)
+        return res
+
+    def save_resume(
+        self,
+        pdf_bytes: bytes,
+        company: str,
+        role: str,
+        output_dir: Optional[str] = None,
+        job_id: Optional[str] = None,
+    ) -> str:
+        """Atomically save the winning 1-page PDF resume."""
+        return save_generated_resume(
+            pdf_bytes=pdf_bytes,
+            company=company,
+            role=role,
+            output_dir=output_dir,
+            job_id=job_id,
+        )
+
+    def run(
+        self,
+        request: ResumeOptimizationRequest,
+        context: Optional[SharedAgentContext] = None,
+    ) -> ResumeOptimizationResult:
+        reference_latex = request.baseline_latex or request.latex_source
+        eval_obj = self._feedback_to_evaluation(request.feedback, request.evaluation)
+        notes = list(request.attempt_notes)
+        if not notes and request.feedback and request.feedback.attempt_notes:
+            notes = list(request.feedback.attempt_notes)
+
+        try:
+            opt_latex = optimize_resume_latex(
+                profile_name=request.profile_name,
+                latex_source=request.latex_source,
+                job_info=request.job_info,
+                evaluation=eval_obj,
+                attempt=request.attempt,
+                candidate_profile_truth=request.candidate_profile_truth,
+                attempt_notes=notes,
+                llm_text_fn=self._llm_text_adapter,
+            )
+        except AllTokensExhaustedException:
+            raise
+        except Exception as opt_err:
+            logger.warning(
+                "[ResumeOptimizationAgent] Attempt %d failed for '%s - %s': %s",
+                request.attempt,
+                request.job_info.get("company"),
+                request.job_info.get("role"),
+                opt_err,
+            )
+            res = ResumeOptimizationResult(
+                attempt=request.attempt,
+                profile_name=request.profile_name,
+                latex_source=request.latex_source,
+                plain_text="",
+                pdf_result=None,
+                is_valid_one_page_pdf=False,
+                page_count=0,
+                success=False,
+                error=str(opt_err),
+            )
+            if context is not None:
+                context.set_artifact("last_resume_optimization", res)
+            return res
+
+        if not request.compile_pdf:
+            plain_text = extract_resume_text_for_matching(opt_latex)
+            res = ResumeOptimizationResult(
+                attempt=request.attempt,
+                profile_name=request.profile_name,
+                latex_source=opt_latex,
+                plain_text=plain_text,
+                pdf_result=None,
+                is_valid_one_page_pdf=False,
+                page_count=0,
+                success=True,
+            )
+            if context is not None:
+                context.set_artifact("last_resume_optimization", res)
+            return res
+
+        pdf_res = self._compile_pdf(
+            opt_latex,
+            reference_latex=reference_latex,
+            job_info=request.job_info,
+        )
+        final_latex = pdf_res.latex_source or opt_latex
+        plain_text = extract_resume_text_for_matching(final_latex)
+        is_valid = bool(pdf_res.success and pdf_res.page_count == 1 and pdf_res.pdf_bytes)
+
+        res = ResumeOptimizationResult(
+            attempt=request.attempt,
+            profile_name=request.profile_name,
+            latex_source=final_latex,
+            plain_text=plain_text,
+            pdf_result=pdf_res,
+            is_valid_one_page_pdf=is_valid,
+            page_count=pdf_res.page_count,
+            success=bool(pdf_res.success),
+            error=pdf_res.error,
+        )
+        if context is not None:
+            context.set_artifact("last_resume_optimization", res)
+        return res
+
+    def handle_message(
+        self,
+        message: AgentMessage,
+        context: Optional[SharedAgentContext] = None,
+    ) -> AgentMessage:
+        if message.message_type == "optimization.compile_baseline":
+            p = message.payload if isinstance(message.payload, dict) else {}
+            res = self.compile_baseline(
+                profile_name=str(p.get("profile_name") or ""),
+                latex_source=str(p.get("latex_source") or ""),
+                job_info=dict(p.get("job_info") or {}),
+                context=context,
+            )
+            reply = message.reply(sender=self.name, payload=res)
+            if context is not None:
+                context.record_message(reply)
+            return reply
+        if message.message_type == "optimization.save":
+            p = message.payload if isinstance(message.payload, dict) else {}
+            saved_path = self.save_resume(
+                pdf_bytes=p["pdf_bytes"],
+                company=str(p.get("company") or "company"),
+                role=str(p.get("role") or "role"),
+                output_dir=p.get("output_dir"),
+                job_id=p.get("job_id"),
+            )
+            reply = message.reply(sender=self.name, payload=saved_path)
+            if context is not None:
+                context.record_message(reply)
+            return reply
+        return super().handle_message(message, context=context)

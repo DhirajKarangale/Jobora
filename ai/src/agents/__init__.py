@@ -22,6 +22,11 @@ from agents.messages import (
     MatchEvaluationResult,
     ResumeCreationPayload,
     ResumeCreationRequest,
+    ResumeEvaluationFeedback,
+    ResumeEvaluationRequest,
+    ResumeEvaluationResult,
+    ResumeOptimizationRequest,
+    ResumeOptimizationResult,
     ResumeSelectionRequest,
     ResumeSelectionResult,
     SelectionProbabilityRequest,
@@ -33,12 +38,16 @@ from agents.protocols import (
     LLMProviderProtocol,
     MessageBusProtocol,
     ResumeCreatorProtocol,
+    ResumeEvaluationProtocol,
     ResumeMatcherProtocol,
+    ResumeOptimizationProtocol,
     ResumeSelectorProtocol,
     SelectionProbabilityProtocol,
 )
 from agents.registry import AgentRegistry
 from agents.resume_creation_agent import ResumeCreationAgent
+from agents.resume_evaluation_agent import ResumeEvaluationAgent
+from agents.resume_optimization_agent import ResumeOptimizationAgent
 from agents.resume_selection_agent import ResumeSelectionAgent
 from agents.selection_probability_agent import SelectionProbabilityAgent
 
@@ -69,8 +78,17 @@ __all__ = [
     "ResumeCreationPayload",
     "ResumeCreationRequest",
     "ResumeCreatorProtocol",
+    "ResumeEvaluationAgent",
+    "ResumeEvaluationFeedback",
+    "ResumeEvaluationProtocol",
+    "ResumeEvaluationRequest",
+    "ResumeEvaluationResult",
     "ResumeMatcherProtocol",
     "ResumeMatchingAgent",
+    "ResumeOptimizationAgent",
+    "ResumeOptimizationProtocol",
+    "ResumeOptimizationRequest",
+    "ResumeOptimizationResult",
     "ResumeSelectionAgent",
     "ResumeSelectionRequest",
     "ResumeSelectionResult",

@@ -320,6 +320,151 @@ class ResumeCreationPayload:
 
 
 # ---------------------------------------------------------------------------
+# 7. Resume Evaluation & Resume Optimization Agent Contracts
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class ResumeEvaluationFeedback:
+    """
+    Structured weakness analysis and improvement feedback produced by the
+    Resume Evaluation Agent and consumed by the Resume Optimization Agent.
+    """
+
+    matching_score: float
+    selection_probability: float
+    shortlisting_chances: str
+    matched_role: str = ""
+    meets_target: bool = False
+    dimension_scores: Dict[str, float] = field(default_factory=dict)
+    matched_keywords: List[str] = field(default_factory=list)
+    partial_matches: List[str] = field(default_factory=list)
+    missing_keywords: List[str] = field(default_factory=list)
+    missing_mandatory: List[str] = field(default_factory=list)
+    critical_blockers: List[str] = field(default_factory=list)
+    weak_dimensions: List[str] = field(default_factory=list)
+    skills_without_bullet_proof: List[str] = field(default_factory=list)
+    missing_preferred_skills: List[str] = field(default_factory=list)
+    missing_concepts: List[str] = field(default_factory=list)
+    gaps: List[str] = field(default_factory=list)
+    rejection_reasons: List[str] = field(default_factory=list)
+    improvement_suggestions: List[str] = field(default_factory=list)
+    gap_analysis: Dict[str, Any] = field(default_factory=dict)
+    experience_fit: Dict[str, Any] = field(default_factory=dict)
+    applied_caps: List[str] = field(default_factory=list)
+    summary: str = ""
+    attempt_notes: List[str] = field(default_factory=list)
+
+    @classmethod
+    def from_evaluation(
+        cls,
+        evaluation: Any,
+        *,
+        attempt_notes: Optional[List[str]] = None,
+    ) -> "ResumeEvaluationFeedback":
+        """Build structured feedback directly from a `ResumeMatchEvaluation` instance."""
+        dim_scores = dict(getattr(evaluation, "dimension_scores", {}) or {})
+        gap_analysis = dict(getattr(evaluation, "gap_analysis", {}) or {})
+        weak_dims = [f"{k}={v:.0f}" for k, v in dim_scores.items() if float(v) < 95.0]
+        return cls(
+            matching_score=float(getattr(evaluation, "matching_score", 0.0) or 0.0),
+            selection_probability=float(getattr(evaluation, "selection_probability", 0.0) or 0.0),
+            shortlisting_chances=str(getattr(evaluation, "shortlisting_chances", "LOW") or "LOW"),
+            matched_role=str(getattr(evaluation, "matched_role", "") or ""),
+            meets_target=bool(evaluation.meets_target()) if hasattr(evaluation, "meets_target") else False,
+            dimension_scores=dim_scores,
+            matched_keywords=list(getattr(evaluation, "matched_keywords", []) or []),
+            partial_matches=list(getattr(evaluation, "partial_matches", []) or []),
+            missing_keywords=list(getattr(evaluation, "missing_keywords", []) or []),
+            missing_mandatory=list(getattr(evaluation, "missing_mandatory", []) or []),
+            critical_blockers=list(getattr(evaluation, "critical_blockers", []) or []),
+            weak_dimensions=weak_dims,
+            skills_without_bullet_proof=list(gap_analysis.get("skills_without_bullet_proof") or []),
+            missing_preferred_skills=list(gap_analysis.get("missing_preferred_skills") or []),
+            missing_concepts=list(gap_analysis.get("missing_concepts") or []),
+            gaps=list(getattr(evaluation, "gaps", []) or []),
+            rejection_reasons=list(getattr(evaluation, "rejection_reasons", []) or []),
+            improvement_suggestions=list(
+                getattr(evaluation, "resume_improvements", None)
+                or getattr(evaluation, "improvement_suggestions", [])
+                or []
+            ),
+            gap_analysis=gap_analysis,
+            experience_fit=dict(getattr(evaluation, "experience_fit", {}) or {}),
+            applied_caps=list(getattr(evaluation, "applied_caps", []) or []),
+            summary=str(getattr(evaluation, "summary", "") or ""),
+            attempt_notes=list(attempt_notes or []),
+        )
+
+
+@dataclass
+class ResumeEvaluationRequest:
+    """Structured input for the Resume Evaluation Agent."""
+
+    profile_name: str
+    job: Optional[Dict[str, Any]] = None
+    job_info: Optional[Dict[str, Any]] = None
+    structured_data: Optional[Dict[str, Any]] = None
+    cleaned_text: str = ""
+    resume_text: Optional[str] = None
+    latex_source: Optional[str] = None
+    deterministic_only: bool = False
+    is_eligible: bool = True
+    extra_rejection_reasons: Optional[List[str]] = None
+    reference_date: Optional[Any] = None
+    attempt_notes: List[str] = field(default_factory=list)
+
+
+@dataclass
+class ResumeEvaluationResult:
+    """Structured output produced by the Resume Evaluation Agent."""
+
+    profile_name: str
+    matching_score: float
+    selection_probability: float
+    shortlisting_chances: str
+    matched_role: str
+    meets_target: bool
+    feedback: ResumeEvaluationFeedback
+    evaluation: Any
+    factor_breakdown: Dict[str, Any] = field(default_factory=dict)
+    job_info: Dict[str, Any] = field(default_factory=dict)
+    latex_source: str = ""
+    resume_text: str = ""
+
+
+@dataclass
+class ResumeOptimizationRequest:
+    """Structured input for the Resume Optimization Agent."""
+
+    profile_name: str
+    latex_source: str
+    job_info: Dict[str, Any]
+    feedback: Optional[ResumeEvaluationFeedback] = None
+    evaluation: Optional[Any] = None
+    baseline_latex: str = ""
+    attempt: int = 1
+    attempt_notes: List[str] = field(default_factory=list)
+    candidate_profile_truth: str = ""
+    compile_pdf: bool = True
+
+
+@dataclass
+class ResumeOptimizationResult:
+    """Structured output produced by the Resume Optimization Agent."""
+
+    attempt: int
+    profile_name: str
+    latex_source: str
+    plain_text: str
+    pdf_result: Optional[Any] = None
+    is_valid_one_page_pdf: bool = False
+    page_count: int = 0
+    success: bool = False
+    error: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
 # Central Coordinator Workflow Contracts
 # ---------------------------------------------------------------------------
 
