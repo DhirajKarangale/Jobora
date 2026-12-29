@@ -74,13 +74,13 @@ _STRICT_SYNONYMS: Dict[str, Tuple[str, ...]] = {
     "spring boot": ("spring boot", "springboot"),
     "spring security": ("spring security",),
     "spring data jpa": ("spring data jpa", "spring data"),
-    "hibernate": ("hibernate",),
-    "jpa": ("jpa", "spring data jpa"),
+    "hibernate": ("hibernate", "orm", "orm framework", "orm frameworks"),
+    "jpa": ("jpa", "spring data jpa", "orm", "orm framework", "orm frameworks"),
     "junit": ("junit", "junit 5", "junit5"),
-    "java": ("java", "core java", "java 8", "java 11", "java 17", "java 21", "java 17/21", "java (17/21)"),
-    "python": ("python", "python3", "python 3", "asyncio", "python (asyncio)"),
-    "aws": ("aws", "amazon web services"),
-    "gcp": ("gcp", "google cloud", "google cloud platform"),
+    "java": ("java", "core java", "java 8", "java 11", "java 17", "java 21", "java 17/21", "java (17/21)", "java (17 / 21)", "java programming"),
+    "python": ("python", "python3", "python 3", "asyncio", "python (asyncio)", "python programming"),
+    "aws": ("aws", "amazon web services", "aws cloud", "aws cloud services", "aws services"),
+    "gcp": ("gcp", "google cloud", "google cloud platform", "gcp cloud services", "google cloud services"),
     "azure": ("azure", "microsoft azure"),
     "sse": ("sse", "server-sent events", "server sent events"),
     "websockets": ("websocket", "websockets", "web sockets"),
@@ -90,11 +90,21 @@ _STRICT_SYNONYMS: Dict[str, Tuple[str, ...]] = {
         "mfe", "mfes", "micro-frontend", "micro-frontends",
         "microfrontend", "microfrontends", "module federation", "webpack module federation",
     ),
-    "rag": ("rag", "retrieval-augmented generation", "retrieval augmented generation"),
-    "llm": ("llm", "llms", "large language model", "large language models"),
-    "genai": ("genai", "gen ai", "generative ai"),
-    "agentic ai": ("agentic ai", "ai agents", "ai agent", "multi-agent", "multi-agent orchestration", "agentic workflows"),
-    "mcp": ("mcp", "model context protocol"),
+    "rag": ("rag", "rag pipeline", "rag pipelines", "retrieval-augmented generation", "retrieval augmented generation", "hybrid rag", "agentic rag", "multimodal rag", "graphrag"),
+    "llm": ("llm", "llms", "large language model", "large language models", "llm-based systems", "llm systems", "llm applications", "foundation models"),
+    "genai": ("genai", "gen ai", "generative ai", "generative ai applications", "genai applications", "applied ai"),
+    "agentic ai": (
+        "agentic ai", "ai agents", "ai agent", "autonomous agents", "multi-agent",
+        "multi-agent systems", "multi-agent orchestration", "agentic workflows",
+        "agentic systems", "agentic frameworks", "agentic design patterns",
+        "agent design patterns", "agent architecture", "react agents",
+        "supervisor patterns", "human-in-the-loop", "hitl", "ai copilot",
+    ),
+    "conversational ai": (
+        "conversational ai", "conversational apis", "multi-turn chat", "ai chat",
+        "chat completions", "ai copilot", "voice ai", "real-time voice",
+    ),
+    "mcp": ("mcp", "mcp server", "mcp servers", "mcp tools", "model context protocol"),
     "a2a": ("a2a", "a2a protocol", "agent-to-agent protocol"),
     "nl2sql": ("nl2sql", "text-to-sql", "natural language to sql"),
     "vlm": ("vlm", "vlms", "vision-language model", "vision-language models"),
@@ -105,17 +115,127 @@ _STRICT_SYNONYMS: Dict[str, Tuple[str, ...]] = {
     "oauth": ("oauth", "oauth 2.0", "oauth2", "google oauth 2.0"),
     "stripe": ("stripe", "stripe api"),
     "tailwind css": ("tailwind", "tailwind css", "tailwindcss"),
-    "redux toolkit": ("redux toolkit", "redux"),
+    "redux toolkit": ("redux toolkit", "redux", "redux.js", "reduxjs"),
     "tanstack query": ("tanstack query", "react query"),
-    "oop": ("oop", "object-oriented programming", "object oriented programming"),
+    "oop": (
+        "oop", "oops", "ood", "object-oriented programming", "object oriented programming",
+        "object-oriented design", "object oriented design", "object-oriented design principles",
+        "object oriented design principles", "solid", "solid principles",
+    ),
     "dsa": ("dsa", "data structures & algorithms", "data structures and algorithms"),
+    "design patterns": ("design patterns", "controller-service-repository", "outbox pattern", "supervisor pattern", "react pattern", "map-reduce", "solid", "solid principles"),
+    "multithreading": (
+        "multithreading", "multi-threading", "multi-thread", "multi-threaded",
+        "multi-thread application development", "concurrency", "concurrent programming",
+        "multiprocessing", "parallel processing", "asyncio",
+    ),
+    "dbms": (
+        "dbms", "rdbms", "relational databases", "relational database",
+        "relational database management", "database management", "database management systems",
+        "database design", "schema design", "data modeling",
+    ),
+    "orm": (
+        "orm", "orms", "orm framework", "orm frameworks", "object-relational mapping",
+        "hibernate", "jpa", "spring data jpa", "sqlalchemy", "prisma", "drizzle",
+    ),
+    "sql optimization": (
+        "sql optimization", "query optimization", "database optimization",
+        "b-tree indexing", "explain analyze", "hikaricp", "connection pooling",
+        "database indexing", "indexing", "acid", "acid transactions", "cte", "ctes",
+    ),
+    "json": ("json", "json parsing", "json schema", "json schema validation", "structured outputs"),
     "nlp": ("nlp", "natural language processing"),
+    "embeddings": (
+        "embeddings", "embedding", "embedding models", "embedding model",
+        "embedding architectures", "text embeddings", "semantic embeddings",
+        "dense embeddings", "vector embeddings", "qwen3-embedding-0.6b",
+        "snowflake arctic embed", "arctic embed", "1024-dimensional embeddings",
+    ),
+    "agent memory": (
+        "agent memory", "ai memory", "ai memory architectures", "memory architectures",
+        "memory architecture", "multi-tier agent memory", "persistent memory",
+        "long-term memory", "long-term persistent memory", "short-term memory",
+        "short-term working memory", "episodic memory", "semantic memory",
+        "conversation memory", "sliding-window memory", "contextual recall",
+    ),
+    "knowledge graph": (
+        "knowledge graph", "knowledge graphs", "context graph", "graphrag",
+        "graph-rag", "ontology modeling", "entity-relationship modeling",
+    ),
+    "knowledge base": (
+        "knowledge base", "knowledge bases", "llm wiki", "enterprise knowledge",
+        "personal knowledge base", "knowledge ingestion", "knowledge synthesis",
+        "knowledge indexing", "data cataloging",
+    ),
+    "ocr": (
+        "ocr", "layout-aware ocr", "tesseract", "tesseract ocr", "rapidocr",
+        "intelligent document processing", "idp", "document intelligence", "document ai",
+        "table recognition", "table structure recognition", "document extraction",
+    ),
+    "voice ai": (
+        "voice ai", "voice assistant", "voice assistants", "voice agent", "voice agents",
+        "faster-whisper", "stt", "tts", "speech-to-text", "text-to-speech",
+        "speech recognition", "audio processing",
+    ),
+    "llm orchestration": (
+        "llm orchestration", "ai orchestration", "ai orchestration frameworks",
+        "ai orchestration framework", "agent orchestration", "agentic orchestration",
+        "multi-agent orchestration", "langgraph", "langchain", "claude agent sdk", "google adk",
+    ),
+    "evals": (
+        "evals", "llm evals", "llm evaluation", "rag evaluation", "evaluation harnesses",
+        "evaluation harness", "ai agents evaluation", "agent evaluation", "agent evals",
+        "llm-as-a-judge", "ai-as-a-judge", "faithfulness evals", "faithfulness evaluation",
+        "langsmith", "langfuse", "ragas", "deepeval", "golden dataset regression testing",
+    ),
+    "guardrails": (
+        "guardrails", "ai guardrails", "safety guardrails", "prompt-injection defense",
+        "prompt injection defense", "output sanitization", "content filtering",
+        "pii redaction", "hallucination detection", "hallucination mitigation",
+        "post-llm validation", "data leakage prevention",
+    ),
+    "semantic search": (
+        "semantic search", "semantic retrieval", "hybrid search", "dense retrieval",
+        "sparse retrieval", "information retrieval", "bm25", "tf-idf", "vector search",
+        "vector similarity search", "cross-encoder reranking",
+    ),
+    "prompt engineering": (
+        "prompt engineering", "prompt optimization", "dynamic prompt construction",
+        "context engineering", "context management", "token-efficient prompting",
+    ),
+    "token optimization": (
+        "token optimization", "token consumption optimization", "token budgeting",
+        "cost optimization", "latency optimization", "inference optimization",
+        "context compaction", "context window management", "headroom management",
+    ),
+    "llm gateway": (
+        "llm gateway", "model routing", "multi-provider failover", "fallback cascades",
+        "token exhaustion handling",
+    ),
+    "state management": (
+        "state management", "redux", "redux toolkit", "zustand", "tanstack query", "react query",
+    ),
+    "accessibility": ("accessibility", "a11y", "wcag"),
+    "structured outputs": ("structured output", "structured outputs", "json schema validation", "json schema", "pydantic", "output validation"),
+    "computer science fundamentals": ("computer science fundamentals", "cs fundamentals", "data structures", "algorithms", "dsa", "system design", "oop", "oops", "operating systems", "dbms"),
+    "responsive design": ("responsive design", "responsive ui", "responsive web design", "mobile-first", "mobile-first design"),
+    "performance optimization": ("performance optimization", "code splitting", "lazy loading", "memoization", "query optimization"),
+    "web scraping": ("web scraping", "browser automation", "puppeteer"),
+    "workflow automation": ("workflow automation", "agentic workflows", "automation pipelines", "dag"),
+    "fault tolerance": ("fault tolerance", "dead-letter queues", "dlq", "exponential backoff", "retry mechanisms", "abandoned-job recovery", "api failover", "idempotency"),
+    "testing": ("testing", "unit testing", "automated testing", "junit", "junit 5", "mockito", "jest", "react testing library"),
+    "data privacy": ("data privacy", "privacy-by-design", "dpdp", "dpdp act", "consent management", "pii redaction", "sqlcipher", "audit trails"),
+    "authentication": ("authentication", "jwt", "oauth", "oauth 2.0", "google oauth 2.0", "session-based auth", "http-only cookie sessions", "token refresh", "spring security"),
+    "authorization": ("authorization", "rbac", "role-based access control", "zero-trust rbac", "spring security"),
     "ml": ("machine learning", "ml", "deep learning"),
     "pytorch": ("pytorch", "torch"),
     "tensorflow": ("tensorflow", "tf", "keras"),
     "huggingface": ("huggingface", "hugging face", "transformers"),
     "pydantic": ("pydantic", "pydantic v2"),
     "redis": ("redis", "redis cache", "redis streams"),
+    "caching": ("caching", "distributed caching", "semantic caching", "prompt caching", "cache-aside", "redis cache", "lru cache"),
+    "message queue": ("message queue", "message queues", "message broker", "task queue", "task queues", "redis streams", "pub/sub", "kafka", "rabbitmq", "sqs"),
+    "webhook": ("webhook", "webhooks"),
     "elasticsearch": ("elasticsearch", "elastic search", "elk", "opensearch"),
     "snowflake": ("snowflake",),
     "databricks": ("databricks",),
@@ -395,18 +515,59 @@ _UMBRELLA_EVIDENCE_MAP: Dict[str, Tuple[str, ...]] = {
     "backend development": ("spring boot", "fastapi", "node.js", "express.js", "nestjs", "microservices", "rest api", "rest apis", "python", "java", "backend"),
     "backend engineering": ("spring boot", "fastapi", "node.js", "express.js", "nestjs", "microservices", "rest api", "rest apis", "python", "java", "backend"),
     "server-side development": ("spring boot", "fastapi", "node.js", "express.js", "nestjs", "microservices", "rest api", "rest apis"),
+    "server-side logic": ("spring boot", "fastapi", "node.js", "express.js", "nestjs", "rest api", "rest apis", "middleware", "backend"),
+    "server-side javascript": ("node.js", "express.js", "nestjs"),
+    "backend javascript": ("node.js", "express.js", "nestjs"),
     "frontend development": ("react", "next.js", "vue.js", "angular", "typescript", "javascript", "mfe", "frontend"),
+    "front-end development": ("react", "next.js", "vue.js", "angular", "typescript", "javascript", "mfe", "frontend"),
+    "front end development": ("react", "next.js", "vue.js", "angular", "typescript", "javascript", "mfe", "frontend"),
     "frontend engineering": ("react", "next.js", "vue.js", "angular", "typescript", "javascript", "mfe", "frontend"),
+    "modern ui frameworks": ("react", "next.js", "vue.js", "angular", "svelte", "typescript", "tailwind css"),
+    "ui frameworks": ("react", "next.js", "vue.js", "angular", "svelte", "tailwind css", "bootstrap"),
+    "frontend frameworks": ("react", "next.js", "vue.js", "angular", "svelte"),
+    "web design best practices": ("responsive web design", "responsive design", "mobile-first", "accessibility", "a11y", "seo", "html5", "css3"),
+    "semantic html and css": ("html5", "css3", "html", "css", "tailwind css"),
+    "basic javascript": ("javascript", "es6", "es6+", "typescript"),
+    "full-stack application development": ("react", "next.js", "node.js", "express.js", "fastapi", "spring boot", "postgresql", "rest apis"),
+    "full-stack web development": ("react", "next.js", "node.js", "express.js", "fastapi", "spring boot", "postgresql", "rest apis"),
+    "dbms": ("postgresql", "mysql", "mssql", "mongodb", "sqlite", "cassandra", "redis", "sql", "nosql", "database"),
+    "rdbms": ("postgresql", "mysql", "mssql", "sqlite", "sql"),
     "databases": ("postgresql", "mysql", "mssql", "mongodb", "sqlite", "cassandra", "redis", "qdrant", "faiss", "sql", "nosql", "database"),
     "database": ("postgresql", "mysql", "mssql", "mongodb", "sqlite", "cassandra", "redis", "qdrant", "faiss", "sql", "nosql", "database"),
+    "database management": ("postgresql", "mysql", "mssql", "mongodb", "sqlite", "sql", "schema design", "database"),
     "relational databases": ("postgresql", "mysql", "mssql", "sqlite", "sql"),
-    "rdbms": ("postgresql", "mysql", "mssql", "sqlite", "sql"),
     "data stores": ("postgresql", "mysql", "mssql", "mongodb", "redis", "qdrant", "faiss"),
+    "orm frameworks": ("hibernate", "spring data jpa", "jpa", "sqlalchemy", "prisma", "drizzle"),
+    "orm": ("hibernate", "spring data jpa", "jpa", "sqlalchemy", "prisma", "drizzle"),
     "apis": ("rest", "rest api", "rest apis", "graphql", "grpc", "fastapi", "openfeign", "endpoints"),
     "api": ("rest", "rest api", "rest apis", "graphql", "grpc", "fastapi", "openfeign", "endpoints"),
     "api development": ("rest", "rest api", "rest apis", "graphql", "grpc", "fastapi", "openfeign"),
     "api integration": ("rest", "rest api", "rest apis", "graphql", "grpc", "openfeign", "webhooks"),
+    "api connectors": ("rest", "rest api", "rest apis", "graphql", "grpc", "webhooks", "microsoft teams integration", "stripe api"),
+    "rest implementation": ("rest", "rest api", "rest apis", "restful", "spring boot", "fastapi", "express.js"),
+    "restful requests": ("rest", "rest api", "rest apis", "restful", "fastapi", "express.js", "spring boot"),
+    "json parsing": ("json", "json schema", "pydantic", "structured outputs", "rest api", "rest apis"),
     "web services": ("rest", "rest api", "rest apis", "graphql", "grpc", "spring boot", "fastapi"),
+    "multi-thread application development": ("concurrency", "multithreading", "multiprocessing", "asyncio", "worker pools", "java"),
+    "object-oriented design principles": ("oop", "solid", "solid principles", "controller-service-repository", "java", "python"),
+    "ai orchestration frameworks": ("langgraph", "langchain", "claude agent sdk", "google adk", "llm orchestration", "multi-agent orchestration"),
+    "ai orchestration": ("langgraph", "langchain", "claude agent sdk", "google adk", "llm orchestration", "multi-agent orchestration"),
+    "agentic design patterns": ("react", "react agents", "supervisor patterns", "map-reduce", "multi-agent", "langgraph", "cyclic state machines", "human-in-the-loop", "hitl"),
+    "agent memory architectures": ("agent memory", "multi-tier agent memory", "short-term working memory", "long-term persistent memory", "episodic memory", "semantic memory", "sliding-window memory"),
+    "ai memory architectures": ("agent memory", "multi-tier agent memory", "short-term working memory", "long-term persistent memory", "episodic memory", "semantic memory", "sliding-window memory"),
+    "embedding models": ("embeddings", "qwen3-embedding-0.6b", "snowflake arctic embed", "arctic embed", "1024-dimensional embeddings"),
+    "embedding architectures": ("embeddings", "qwen3-embedding-0.6b", "snowflake arctic embed", "arctic embed", "qdrant", "faiss", "pgvector", "pinecone"),
+    "conversational apis": ("chat completions", "streaming", "token streaming", "websockets", "sse", "multi-turn", "ai copilot", "voice ai", "openai", "anthropic", "claude"),
+    "ai agents evaluation": ("llm evaluation", "evals", "llm-as-a-judge", "ai-as-a-judge", "langsmith", "langfuse", "ragas", "deepeval", "golden dataset regression testing"),
+    "llm-based systems": ("llm", "llms", "large language models", "langgraph", "langchain", "rag", "agentic ai", "llm gateway"),
+    "ai/ml platform components": ("llm gateway", "langgraph", "fastapi", "redis streams", "docker", "kubernetes", "aws bedrock", "gcp vertex ai", "snowflake cortex", "langsmith", "langfuse"),
+    "aws cloud services": ("aws", "s3", "aws s3", "parameter store", "bedrock", "aws bedrock"),
+    "gcp cloud services": ("gcp", "cloud run", "cloud sql", "cloud storage", "vertex ai"),
+    "applied ai research": ("rag", "hybrid rag", "multimodal rag", "agentic ai", "fine-tuning", "lora", "peft", "model distillation", "quantization", "evals", "vlm"),
+    "research engineering": ("rag", "hybrid rag", "evals", "evaluation harnesses", "pytorch", "hugging face", "vllm", "fine-tuning", "llm-as-a-judge"),
+    "error handling": ("exponential backoff", "retry mechanisms", "dead-letter queues", "dlq", "api failover", "abandoned-job recovery", "tool error handling"),
+    "exception handling": ("exponential backoff", "retry mechanisms", "dead-letter queues", "dlq", "api failover", "error boundaries", "tool error handling"),
+    "data validation": ("pydantic", "json schema validation", "input validation", "output validation", "post-llm validation", "schema-driven extraction"),
     "asynchronous programming": ("asyncio", "async", "redis streams", "celery", "kafka", "rabbitmq", "websockets", "sse", "worker pools", "dlq", "asynchronous"),
     "async programming": ("asyncio", "async", "redis streams", "celery", "kafka", "rabbitmq", "websockets", "sse", "worker pools"),
     "async processing": ("asyncio", "async", "redis streams", "celery", "kafka", "rabbitmq", "worker pools", "dlq"),
@@ -1025,7 +1186,7 @@ def _strip_known_skill_descriptor(term: str) -> str:
 
 
 def _strict_candidates_for_term(term: str) -> Set[str]:
-    clean = re.sub(r"\s+", " ", (term or "").strip().lower())
+    clean = _normalize_skill_text(term)
     if not clean:
         return set()
     cands: Set[str] = {clean}
@@ -1059,12 +1220,28 @@ _VERSION_PLUS_RE = re.compile(
 )
 
 _LEADING_QUALIFIER_RE = re.compile(
-    r"^(?:hands[\s-]*on\s+experience\s+(?:with|in)|experience\s+(?:with|in)|"
-    r"working\s+knowledge\s+of|strong\s+background\s+in|knowledge\s+of|"
-    r"proficiency\s+(?:in|with)|proficient\s+(?:in|with)|familiarity\s+with|"
-    r"expertise\s+in|understanding\s+of|strong|solid|deep|good)\s+",
+    r"^(?:hands[\s-]*on\s+experience\s+(?:with|in|building|developing|designing|deploying)|"
+    r"proven\s+experience\s+(?:with|in|building|developing|designing)|"
+    r"production\s+experience\s+(?:with|in|building|developing|deploying)|"
+    r"experience\s+(?:with|in|building|developing|designing|deploying|integrating|implementing|maintaining|optimizing|scaling)|"
+    r"ability\s+to\s+(?:build|develop|design|deploy|integrate|implement|optimize|scale)|"
+    r"working\s+knowledge\s+of|strong\s+background\s+in|deep\s+understanding\s+of|"
+    r"good\s+understanding\s+of|knowledge\s+of|understanding\s+of|"
+    r"proficiency\s+(?:in|with)|proficient\s+(?:in|with)|"
+    r"familiarity\s+with|familiar\s+with|expertise\s+in|skilled\s+in|fluent\s+in|"
+    r"strong|solid|deep|good|basic|modern|core|advanced|practical|scalable|production(?:-grade)?|"
+    r"enterprise(?:-grade)?|high-performance|reliable|robust|resilient|secure|end-to-end)\s+",
     re.IGNORECASE,
 )
+
+
+def _normalize_skill_text(term: str) -> str:
+    """Normalize possessive/plural/spacing noise like \"Rest Api's\" -> \"rest apis\"."""
+    s = re.sub(r"\s+", " ", (term or "").strip().lower())
+    s = s.replace("\u2019", "'")
+    s = re.sub(r"\b([a-z0-9]+)'s\b", r"\1s", s)
+    s = re.sub(r"\s*/\s*", "/", s)
+    return s.strip(" .,;:")
 
 _PROTECTED_AND_PHRASES: Tuple[str, ...] = (
     "data structures and algorithms",
@@ -1138,7 +1315,7 @@ def _term_present_in(text_lower: str, term: str, text_raw: str = "") -> bool:
         return True
     if ver_status == "LOWER":
         return False
-    norm_t = re.sub(r"\s*/\s*", "/", re.sub(r"\s+", " ", (term or "").strip().lower()))
+    norm_t = _normalize_skill_text(term)
     if norm_t in _PAIR_SPLIT_COMPOUNDS:
         a, b = _PAIR_SPLIT_COMPOUNDS[norm_t]
         return _term_present_in(text_lower, a, text_raw) and _term_present_in(text_lower, b, text_raw)
@@ -1289,7 +1466,7 @@ def _score_single_clause(
     _allow_compound_split: bool = True,
 ) -> Tuple[str, List[str], float]:
     """Classify one non-OR skill clause and compute granular evidence credit in [0.0, 1.0]."""
-    raw = re.sub(r"\s+", " ", (clause or "").strip().lower())
+    raw = _normalize_skill_text(clause)
     if not raw:
         return "MISSING", [], 0.0
 
@@ -1645,8 +1822,23 @@ def _extract_meaningful_terms(text: str) -> List[str]:
     return sorted(terms)
 
 
+_VERIFIED_CORPUS_CACHE: Dict[str, Any] = {"sig": None, "corpus": None}
+
+
 def _get_verified_profile_corpus() -> Dict[str, Any]:
-    """Build factual candidate skill/experience corpus from Dhiraj_Karangale_Profile.md + base resumes."""
+    """Build (mtime-cached) factual candidate skill/experience corpus from Dhiraj_Karangale_Profile.md + base resumes."""
+    profile_path = os.path.join(PROFILE_DIR, "Dhiraj_Karangale_Profile.md")
+    resume_files = get_verified_resume_files()
+    sig_items: List[Tuple[str, float]] = []
+    for fp in [profile_path] + [os.path.join(PROFILE_DIR, fn) for fn, _ in resume_files.values()]:
+        try:
+            sig_items.append((fp, os.path.getmtime(fp)))
+        except OSError:
+            sig_items.append((fp, -1.0))
+    sig = tuple(sig_items)
+    if _VERIFIED_CORPUS_CACHE["sig"] == sig and _VERIFIED_CORPUS_CACHE["corpus"] is not None:
+        return _VERIFIED_CORPUS_CACHE["corpus"]
+
     parsed = parse_candidate_profile()
     profile_md = str(parsed.get("profile_text") or "")
     exp_proj_parts: List[str] = []
@@ -1657,7 +1849,7 @@ def _get_verified_profile_corpus() -> Dict[str, Any]:
         ls = line.strip()
         if ls.startswith("## "):
             h = ls[3:].strip().lower()
-            if "experience" in h or "project" in h or "achievement" in h:
+            if "experience" in h or "project" in h or "achievement" in h or "summary" in h:
                 cur_sec = "exp_proj"
             elif "skill" in h:
                 cur_sec = "skills"
@@ -1670,7 +1862,7 @@ def _get_verified_profile_corpus() -> Dict[str, Any]:
             skills_parts.append(ls)
 
     base_resumes_raw: List[str] = []
-    for _track, (filename, _desc) in get_verified_resume_files().items():
+    for _track, (filename, _desc) in resume_files.items():
         fp = os.path.join(PROFILE_DIR, filename)
         if os.path.exists(fp):
             try:
@@ -1686,7 +1878,7 @@ def _get_verified_profile_corpus() -> Dict[str, Any]:
     exp_proj_raw = "\n".join(exp_proj_parts)
     skills_raw = "\n".join(skills_parts)
     full_raw = "\n".join([profile_md] + base_resumes_raw)
-    return {
+    corpus = {
         "full_raw": full_raw,
         "full_lower": full_raw.lower(),
         "exp_proj_raw": exp_proj_raw,
@@ -1695,6 +1887,9 @@ def _get_verified_profile_corpus() -> Dict[str, Any]:
         "skills_lower": skills_raw.lower(),
         "profile_md": profile_md,
     }
+    _VERIFIED_CORPUS_CACHE["sig"] = sig
+    _VERIFIED_CORPUS_CACHE["corpus"] = corpus
+    return corpus
 
 
 def _get_canonical_profile_experience_years(reference_date: datetime.date) -> Dict[str, Any]:
@@ -1881,6 +2076,7 @@ def compute_deterministic_keyword_overlap(
         partial: List[str] = []
         adjacent: List[Dict[str, Any]] = []
         missing: List[str] = []
+        profile_backed_missing: List[str] = []
         seen: Set[str] = set()
         total_credit = 0.0
         concrete_total = 0
@@ -1902,7 +2098,7 @@ def compute_deterministic_keyword_overlap(
                 skills_raw=skills_raw,
             )
             # Never award match credit for skills fabricated into a tailored resume that don't exist in the factual profile.
-            if verified_corpus is not None and status != "MISSING":
+            if verified_corpus is not None:
                 v_status, v_adj, v_credit = _score_skill_expression(
                     s,
                     verified_corpus["full_lower"],
@@ -1912,14 +2108,17 @@ def compute_deterministic_keyword_overlap(
                     exp_proj_raw=verified_corpus["exp_proj_raw"],
                     skills_raw=verified_corpus["skills_raw"],
                 )
-                if v_status == "MISSING":
-                    status, adj_hits, credit = "MISSING", [], 0.0
-                elif v_status == "ADJACENT":
-                    status, adj_hits, credit = "ADJACENT", v_adj, min(credit, 0.30)
-                elif v_status == "PARTIAL":
-                    status, adj_hits, credit = "PARTIAL", v_adj or adj_hits, min(credit, v_credit)
-                elif v_status == "EXACT_SKILLS" and status == "EXACT_EXP":
-                    status, credit = "EXACT_SKILLS", min(credit, 0.80)
+                if status == "MISSING" and v_status in ("EXACT_EXP", "EXACT_SKILLS", "PARTIAL"):
+                    profile_backed_missing.append(s)
+                elif status != "MISSING":
+                    if v_status == "MISSING":
+                        status, adj_hits, credit = "MISSING", [], 0.0
+                    elif v_status == "ADJACENT":
+                        status, adj_hits, credit = "ADJACENT", v_adj, min(credit, 0.30)
+                    elif v_status == "PARTIAL":
+                        status, adj_hits, credit = "PARTIAL", v_adj or adj_hits, min(credit, v_credit)
+                    elif v_status == "EXACT_SKILLS" and status == "EXACT_EXP":
+                        status, credit = "EXACT_SKILLS", min(credit, 0.80)
             total_credit += credit
             is_concrete = _is_concrete_tech_requirement(s)
             if is_concrete:
@@ -1947,6 +2146,7 @@ def compute_deterministic_keyword_overlap(
             "partial": partial,
             "adjacent": adjacent,
             "missing": missing,
+            "profile_backed_missing": profile_backed_missing,
             "ratio": ratio,
             "concrete_total": concrete_total,
             "concrete_ratio": concrete_ratio,
@@ -2031,6 +2231,7 @@ def compute_deterministic_keyword_overlap(
         "required_partial": core["partial"],
         "required_adjacent": core["adjacent"],
         "required_missing": core["missing"],
+        "required_profile_backed_missing": core["profile_backed_missing"],
         "required_strict_ratio": round(core["ratio"], 3) if core["ratio"] is not None else None,
         "required_concrete_total": core["concrete_total"],
         "required_concrete_ratio": round(core["concrete_ratio"], 3) if core["concrete_ratio"] is not None else None,
@@ -2038,12 +2239,161 @@ def compute_deterministic_keyword_overlap(
         "preferred_partial": pref["partial"],
         "preferred_adjacent": pref["adjacent"],
         "preferred_missing": pref["missing"],
+        "preferred_profile_backed_missing": pref["profile_backed_missing"],
         "preferred_strict_ratio": round(pref["ratio"], 3) if pref["ratio"] is not None else None,
         "preferred_concrete_total": pref["concrete_total"],
         "preferred_concrete_ratio": round(pref["concrete_ratio"], 3) if pref["concrete_ratio"] is not None else None,
         "secondary_matched": sec["exact"],
         "secondary_missing": sec["missing"],
+        "secondary_profile_backed_missing": sec["profile_backed_missing"],
         "experience_fit": exp_fit,
+    }
+
+
+def check_term_against_profile_corpus(term: str) -> Tuple[str, List[str], float]:
+    """Check whether a JD requirement is factually supported by Dhiraj_Karangale_Profile.md + base resumes."""
+    corpus = _get_verified_profile_corpus()
+    return _score_skill_expression(
+        term,
+        corpus["full_lower"],
+        corpus["exp_proj_lower"],
+        corpus["skills_lower"],
+        full_raw=corpus["full_raw"],
+        exp_proj_raw=corpus["exp_proj_raw"],
+        skills_raw=corpus["skills_raw"],
+    )
+
+
+def _extract_profile_evidence_blocks() -> List[Dict[str, str]]:
+    """Split Dhiraj_Karangale_Profile.md into named evidence blocks (each Infosys system,
+    Saral Group, each Project, Achievements, Skills) for exact JD-to-evidence lookup."""
+    corpus = _get_verified_profile_corpus()
+    profile_md = str(corpus.get("profile_md") or "")
+    blocks: List[Dict[str, str]] = []
+    cur_section = ""
+    cur_title = ""
+    cur_lines: List[str] = []
+
+    def _flush() -> None:
+        if cur_title and cur_lines:
+            body = "\n".join(cur_lines).strip()
+            if body:
+                blocks.append({
+                    "section": cur_section,
+                    "title": cur_title,
+                    "raw": body,
+                    "lower": body.lower(),
+                })
+
+    for line in profile_md.splitlines():
+        s = line.strip()
+        if s.startswith("## "):
+            _flush()
+            cur_section = s[3:].strip()
+            cur_title = ""
+            cur_lines = []
+            sec_low = cur_section.lower()
+            if sec_low in ("contact information", "target roles", "employment preferences"):
+                cur_section = ""
+            elif "achievements" in sec_low or "skills" in sec_low:
+                cur_title = cur_section
+            continue
+        if not cur_section:
+            continue
+        if s.startswith("### "):
+            _flush()
+            cur_title = re.split(r"\s+[\u2014\u2013-]\s+", s[4:].strip(), maxsplit=1)[0].strip()
+            cur_lines = [s]
+            continue
+        if s.startswith("#### "):
+            _flush()
+            cur_title = s[5:].strip()
+            cur_lines = [s]
+            continue
+        cur_lines.append(line)
+    _flush()
+    return blocks
+
+
+def build_jd_evidence_map(job_info: Dict[str, Any]) -> Dict[str, Any]:
+    """Map every concrete JD requirement directly to exact matching sections/projects in
+    Dhiraj_Karangale_Profile.md, separating verified profile strengths from genuine gaps."""
+    blocks = _extract_profile_evidence_blocks()
+    seen: Set[str] = set()
+    evidenced: Dict[str, Dict[str, Any]] = {}
+    partial_or_adjacent: Dict[str, Dict[str, Any]] = {}
+    genuine_gaps: List[str] = []
+
+    def _inspect_list(items: List[Any], priority: str) -> None:
+        for raw in items or []:
+            req = str(raw or "").strip()
+            key = req.lower()
+            if not req or key in seen:
+                continue
+            seen.add(key)
+            if not _is_concrete_tech_requirement(req):
+                continue
+
+            v_status, v_adj, v_credit = check_term_against_profile_corpus(req)
+            if v_status in ("EXACT_EXP", "EXACT_SKILLS"):
+                sources: List[str] = []
+                for blk in blocks:
+                    if blk["section"].lower().startswith("core technical skills"):
+                        continue
+                    st, _, _ = _score_skill_expression(
+                        req, blk["lower"], blk["lower"], "",
+                        full_raw=blk["raw"], exp_proj_raw=blk["raw"], skills_raw="",
+                    )
+                    if st in ("EXACT_EXP", "EXACT_SKILLS"):
+                        sources.append(blk["title"])
+                evidenced[req] = {
+                    "priority": priority,
+                    "status": "EXACT" if v_status == "EXACT_EXP" else "SKILLS_ONLY",
+                    "sources": sources[:6] if sources else ["Core Technical Skills"],
+                }
+            elif v_status in ("PARTIAL", "ADJACENT"):
+                partial_or_adjacent[req] = {
+                    "priority": priority,
+                    "status": v_status,
+                    "adjacent_owned": v_adj[:4],
+                }
+            else:
+                if priority == "required":
+                    genuine_gaps.append(req)
+
+    _inspect_list(job_info.get("required_core_skills") or [], "required")
+    _inspect_list(job_info.get("preferred_skills") or [], "preferred")
+    _inspect_list(job_info.get("secondary_skills") or [], "secondary")
+
+    # Recommend top projects from profile based on matched requirements inside project blocks.
+    proj_hits: List[Tuple[int, str]] = []
+    req_terms = [
+        str(x).strip()
+        for x in (job_info.get("required_core_skills") or []) + (job_info.get("preferred_skills") or [])
+        if str(x).strip() and _is_concrete_tech_requirement(str(x))
+    ]
+    for blk in blocks:
+        if "project" not in blk["section"].lower():
+            continue
+        hits = 0
+        for req in req_terms:
+            st, _, cr = _score_skill_expression(
+                req, blk["lower"], blk["lower"], "",
+                full_raw=blk["raw"], exp_proj_raw=blk["raw"], skills_raw="",
+            )
+            if st in ("EXACT_EXP", "EXACT_SKILLS"):
+                hits += 2
+            elif st in ("PARTIAL", "ADJACENT") and cr > 0:
+                hits += 1
+        if hits > 0:
+            proj_hits.append((hits, blk["title"]))
+    proj_hits.sort(key=lambda pair: (-pair[0], pair[1]))
+
+    return {
+        "evidenced_skills": evidenced,
+        "partial_or_adjacent": partial_or_adjacent,
+        "genuine_gaps_do_not_fabricate": genuine_gaps,
+        "top_matching_projects": [title for _, title in proj_hits[:6]],
     }
 
 
@@ -2113,6 +2463,8 @@ def _build_structured_diagnostics(
     domain_fit = telemetry.get("domain_fit") or {}
     edu_fit = telemetry.get("education_fit") or {}
     skills_only = telemetry.get("required_matched_skills_only") or []
+    profile_backed_missing = telemetry.get("required_profile_backed_missing") or []
+    pref_profile_backed = telemetry.get("preferred_profile_backed_missing") or []
     missing_concepts = telemetry.get("missing_concepts") or []
     pref_missing = telemetry.get("preferred_missing") or []
 
@@ -2157,6 +2509,7 @@ def _build_structured_diagnostics(
         "partial_or_adjacent_skills": list(partial_matches[:15]),
         "missing_preferred_skills": list(pref_missing[:10]),
         "skills_without_bullet_proof": list(skills_only[:10]),
+        "skills_to_surface_from_profile": _clean_str_list(list(profile_backed_missing) + list(pref_profile_backed))[:12],
         "experience_gap": {
             "candidate_effective_years": exp_fit.get("candidate_effective_years"),
             "relevant_years_estimate": exp_fit.get("relevant_years_estimate"),
@@ -2202,6 +2555,11 @@ def _build_structured_diagnostics(
         ss = str(s).strip()
         if ss:
             resume_improvements.append(ss)
+    if profile_backed_missing:
+        resume_improvements.insert(
+            0,
+            f"Surface these VERIFIED profile skills (absent from current draft) directly in WORK EXPERIENCE / PROJECTS / SKILLS: {', '.join(profile_backed_missing[:8])}.",
+        )
     if skills_only:
         resume_improvements.append(
             f"Add concrete WORK EXPERIENCE or PROJECT bullet evidence with measurable outcomes for verified skills currently listed only in SKILLS: {', '.join(skills_only[:6])}."
@@ -2303,7 +2661,7 @@ def _build_full_job_payload(job_info: Dict[str, Any], *, include_eligibility_hin
         "extra": job_info.get("extra", []),
     }
     if full_jd:
-        payload["job_description"] = _compact_jd_text(full_jd, max_chars=2600)
+        payload["job_description"] = _compact_jd_text(full_jd, max_chars=5500)
 
     known_keys = set(payload.keys()) | {"core_skills", "role", "company", "salary", "resume_reused", "resume_reuse_mode"}
     extra_structured = {k: v for k, v in structured.items() if k not in known_keys and v not in (None, "", [], {})}

@@ -15,23 +15,29 @@ def get_resume_slot_optimization_prompt(
     attempt: int = 1,
     project_catalog: Optional[List[Dict[str, Any]]] = None,
     attempt_notes: Optional[List[str]] = None,
+    evidence_map: Optional[Dict[str, Any]] = None,
 ) -> str:
     job_payload = _build_full_job_payload(job_info, include_eligibility_hints=False)
-    raw_catalog = (
-        project_catalog
-        if project_catalog is not None
-        else build_project_catalog_prompt_payload()
-    )
+    all_catalog = build_project_catalog_prompt_payload()
+    raw_catalog = project_catalog if project_catalog is not None else all_catalog
+    detailed_titles = {str(p.get("title") or "").strip().lower() for p in raw_catalog}
+
     compact_catalog = [
         {
             "title": p.get("title", ""),
             "year": p.get("year", ""),
             "tech": p.get("default_tech_stack", ""),
-            "summary": str(p.get("summary", ""))[:140],
-            "highlights": [str(h)[:115] for h in list(p.get("highlights") or [])[:2]],
+            "summary": str(p.get("summary", ""))[:260],
+            "highlights": [str(h)[:200] for h in list(p.get("highlights") or [])[:6]],
         }
         for p in raw_catalog
     ]
+    other_projects_index = [
+        f"{p.get('title', '')} ({p.get('year', '')}): {str(p.get('default_tech_stack', ''))[:90]}"
+        for p in all_catalog
+        if str(p.get("title") or "").strip().lower() not in detailed_titles
+    ]
+
     compact_template = {
         "section_order": template_payload.get("section_order", ["SKILLS", "WORK EXPERIENCE", "EDUCATION", "ACHIEVEMENTS", "PROJECTS"]),
         "headline": template_payload.get("headline", ""),
@@ -58,61 +64,82 @@ def get_resume_slot_optimization_prompt(
         ],
     }
     gap_dict = evaluation.gap_analysis or {}
+    surface_from_profile = list(gap_dict.get("skills_to_surface_from_profile") or [])
 
     eval_feedback = {
         "score": evaluation.matching_score,
         "chances": evaluation.shortlisting_chances,
         "matched_role": evaluation.matched_role,
         "dims": evaluation.dimension_scores,
-        "missing_mandatory": evaluation.missing_mandatory[:12],
+        "SURFACE_FROM_PROFILE_MUST_ADD": surface_from_profile[:12],
+        "unproven_in_bullets": gap_dict.get("skills_without_bullet_proof", [])[:10],
+        "missing_mandatory_verify_if_in_profile": evaluation.missing_mandatory[:12],
         "missing_keywords": evaluation.missing_keywords[:12],
-        "partial": evaluation.partial_matches[:8],
-        "unproven_in_bullets": gap_dict.get("skills_without_bullet_proof", [])[:8],
+        "partial": evaluation.partial_matches[:10],
         "missing_preferred": gap_dict.get("missing_preferred_skills", [])[:8],
         "missing_concepts": gap_dict.get("missing_concepts", [])[:6],
         "blockers": evaluation.critical_blockers[:5],
-        "notes": list(attempt_notes or [])[-2:],
+        "improvement_suggestions": list(evaluation.resume_improvements or evaluation.improvement_suggestions or [])[:8],
+        "notes": list(attempt_notes or [])[-3:],
     }
     attempt_guidance = (
-        f"\nREFINEMENT (Attempt {attempt}): Keep matched terms, resolve every item in `notes`, move `unproven_in_bullets` into concrete EXPERIENCE/PROJECTS bullets, and address `missing_mandatory` truthfully."
+        f"\nREFINEMENT (Attempt {attempt}): Build on the strongest version so far! Keep every already-matched JD requirement, "
+        f"fix every item in `notes`, move every verified skill in `unproven_in_bullets` and `SURFACE_FROM_PROFILE_MUST_ADD` into concrete "
+        f"WORK EXPERIENCE or PROJECTS bullets with real metrics/tools, and swap projects/section_order if it materially increases selection potential."
         if attempt > 1
         else ""
     )
 
-    # Static instructions + factual profile FIRST for provider prompt-prefix caching.
-    return f"""You are a technical resume architect tailoring a 1-page resume for the target job (Attempt {attempt}, JSON slot mode).
+    ev_map_block = (
+        f"\nJD-TO-PROFILE EVIDENCE MAP (ground-truth citations from candidate's complete profile — use to maximize truthful fit):\n"
+        f"{json.dumps(evidence_map, separators=(',', ':'), ensure_ascii=False)}\n"
+        if evidence_map
+        else ""
+    )
+    other_proj_block = (
+        "\nOTHER VERIFIED PROJECTS (available by exact title):\n- " + "\n- ".join(other_projects_index)
+        if other_projects_index
+        else ""
+    )
 
-GOALS & FACTUALITY:
-- Maximize truthful JD alignment across `headline`, `skills`, `experience`, `achievements`, `projects`, and `section_order` using exact JD terminology ONLY where supported by the candidate's real work.
-- Do NOT invent fake employers, job titles/dates, degrees, certifications, metrics, or unverified skills. Preserve employers (`Infosys`, `Aug 2024 - Present`; optional `Saral Group`, `Jan 2024 - Jun 2024`), degree (`B.E. Computer Engineering, SPPU, CGPA 8.18`), and verified project URLs.{attempt_guidance}
+    # Static instructions + complete factual profile FIRST for provider prompt-prefix caching.
+    return f"""You are an autonomous Principal Technical Resume Architect and Hiring Manager Coach.
+Your mission is to engineer the **strongest, highest-ATS, highest-selection-potential 1-page tailored resume** possible for the target role — pulling freely from the candidate's COMPLETE factual profile across ALL tracks (AI/Agentic, Full-Stack/MERN, Java/Spring Boot, Cloud, Databases, Distributed Systems).
 
-1-PAGE BUDGET (~520-580 words total):
-- `section_order`: permutation of `["SKILLS","WORK EXPERIENCE","EDUCATION","ACHIEVEMENTS","PROJECTS"]` (`SKILLS` first).
-- `headline`: `<Role> | <Specialization> | Pune, India` (<=80 chars).
-- `skills`: 3-6 rows `{{"label":"","value":""}}` (no trailing `.`).
-- `experience`: `Infosys` (`Specialist Programmer (<Role>)`, `Summary: ...` <=180 chars ending `.`, 6-8 bullets ~85-125 chars ending `.`, `**bold**` key terms/metrics). Optional `Saral Group` (`Full-Stack Developer Intern`, 2-3 bullets) when helpful.
-- `achievements`: 3-5 bullets (<=140 chars ending `.`), preserving verified metrics & link phrases (`LeetCode Knight`, `open-source npm libraries`, `satyamark-react`) when used.
-- `projects`: 2-3 relevant projects from PROJECT_CATALOG (exact `title`); `tech_stack` <=105 chars, `Summary: ...` <=180 chars ending `.`, 3-4 bullets ~85-120 chars.
+AUTONOMY & OPTIMIZATION STRATEGY:
+- You are NOT locked into the starting template's track! For hybrid/cross-stack roles (e.g., Full-Stack AI, Java + GenAI, Python + React, Frontend + LLMs), actively combine the candidate's strongest verified evidence from ANY Infosys system (DB Wiki, Universal Document Extraction, Transcript-to-PDD, Dashboard Export Library, Java/Spring Boot/gRPC/HikariCP/B-Tree, React 18 MFEs/Module Federation/Jenkins), optional Saral Group internship, and ANY project in PROJECT_CATALOG.
+- First formulate a concise `strategy` plan: identify the exact positioning angle, which verified profile skills were under-represented or missing from the current draft, which 2-3 projects create the maximum JD proof, and which genuine gaps MUST remain unfabricated.
+- Mirror the JD's EXACT technical terminology wherever truthfully supported (e.g., if JD says "OOPs", "DBMS", "ORM", "REST implementation", "AI orchestration", "agent memory", "embedding models", "server-side JavaScript", "Redux.js", "multi-threading", "AWS Cloud Services", write those exact high-signal terms in SKILLS + bullets backed by real work!).
+- Maximize proof inside WORK EXPERIENCE & PROJECTS bullets (not just the SKILLS row!), because recruiters & ATS score bullet-evidenced skills higher than skills-list-only mentions.
+- NEVER fabricate fake employers, job titles/dates, degrees, certifications, metrics, or unverified tools (especially items listed in `genuine_gaps_do_not_fabricate` unless genuinely adjacent). Preserve employers (`Infosys`, `Aug 2024 - Present`; optional `Saral Group`, `Jan 2024 - Jun 2024`), degree (`B.E. Computer Engineering, SPPU, CGPA 8.18`), and verified URLs.{attempt_guidance}
+
+1-PAGE BUDGET (~520-620 words total — dense, crisp, zero fluff):
+- `section_order`: permutation of `["SKILLS","WORK EXPERIENCE","EDUCATION","ACHIEVEMENTS","PROJECTS"]` (`SKILLS` first; elevate `PROJECTS` above `ACHIEVEMENTS`/`EDUCATION` when project depth directly seals the role).
+- `headline`: `<Role> | <Specialization> | Pune, India` (<=80 chars, aligned to exact target role title without falsely inflating seniority).
+- `skills`: 4-6 well-structured rows `{{"label":"","value":""}}` (no trailing `.`); freely rename categories and reorder skills so top JD requirements appear FIRST.
+- `experience`: `Infosys` (`Specialist Programmer (<Role>)`, `Summary: ...` <=185 chars ending `.`, 6-10 high-impact bullets ~85-135 chars ending `.`, Action -> Tech -> Metric/Impact, `**bold**` key terms/metrics). Optional `Saral Group` (`Full-Stack Developer Intern`, 2-3 bullets) whenever frontend/Node.js/OAuth/WebSockets/tenure boosts the role.
+- `achievements`: 3-5 bullets (<=145 chars ending `.`), reordering and emphasizing the credentials most valued by this JD while preserving verified metrics & link phrases (`LeetCode Knight`, `open-source npm libraries`, `satyamark-react`) when used.
+- `projects`: 2-3 distinct, highest-impact projects from PROJECT_CATALOG (exact `title`); `tech_stack` <=105 chars, `Summary: ...` <=185 chars ending `.`, 3-5 sharp bullets ~85-130 chars ending `.`.
 
 SAFETY: Plain ASCII + `**bold**` only (`|` ONLY in `headline`); plain `&`/`%` (never `\\&`/`\\%`). Forbid `< > [ ] {{ }} " \\ ` ^ _ * ? ! = ~ $ #`, emojis, curly quotes, en/em dashes. Return ONLY valid JSON (no fences, no double quotes inside strings).
 
-CANDIDATE FACTUAL PROFILE:
+CANDIDATE COMPLETE FACTUAL PROFILE:
 {candidate_profile_truth}
 
-PROJECT_CATALOG:
-{json.dumps(compact_catalog, separators=(",", ":"), ensure_ascii=False)}
-
+PROJECT_CATALOG (full highlights for top JD-matching projects):
+{json.dumps(compact_catalog, separators=(",", ":"), ensure_ascii=False)}{other_proj_block}
+{ev_map_block}
 TARGET JOB:
 {json.dumps(job_payload, separators=(",", ":"), ensure_ascii=False)}
 
-EVALUATION FEEDBACK:
+EVALUATION FEEDBACK ON CURRENT DRAFT:
 {json.dumps(eval_feedback, separators=(",", ":"), ensure_ascii=False)}
 
 CURRENT_RESUME_SLOTS:
 {json.dumps(compact_template, separators=(",", ":"), ensure_ascii=False)}
 
 OUTPUT SCHEMA:
-{{"section_order":["SKILLS","WORK EXPERIENCE","EDUCATION","ACHIEVEMENTS","PROJECTS"],"headline":"","skills":[{{"label":"","value":""}}],"experience":[{{"company":"Infosys","role":"","summary":"Summary: ...","bullets":[""]}}],"achievements":[""],"projects":[{{"title":"","tech_stack":"","summary":"Summary: ...","bullets":[""]}}]}}"""
+{{"strategy":{{"target_positioning":"","selected_projects_reason":"","profile_skills_added":[],"genuine_gaps_left_unfabricated":[]}},"section_order":["SKILLS","WORK EXPERIENCE","EDUCATION","ACHIEVEMENTS","PROJECTS"],"headline":"","skills":[{{"label":"","value":""}}],"experience":[{{"company":"Infosys","role":"","summary":"Summary: ...","bullets":[""]}}],"achievements":[""],"projects":[{{"title":"","tech_stack":"","summary":"Summary: ...","bullets":[""]}}]}}"""
 
 
 def get_one_page_content_condense_prompt(

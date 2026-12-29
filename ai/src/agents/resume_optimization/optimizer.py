@@ -25,7 +25,8 @@ from agents.resume_optimization.template import (
 )
 from llm import AllTokensExhaustedException, get_llm_response
 from utils.parser import extract_json
-from utils.profile_parser import parse_candidate_profile
+from utils.profile_parser import build_full_evidence_profile, parse_candidate_profile
+from shared.resume_analysis import build_jd_evidence_map
 
 logger = logging.getLogger(__name__)
 
@@ -333,15 +334,13 @@ def _ensure_trailing_period(text: str) -> str:
 
 def _build_factual_profile_truth() -> str:
     parsed = parse_candidate_profile()
+    full_evidence = build_full_evidence_profile(str(parsed.get("profile_text") or ""))
+    if full_evidence:
+        return full_evidence
     compact = str(parsed.get("compact_profile") or "").strip()
     if compact:
-        marker = re.search(r"(?m)^PROJECTS(?: CATALOG)?:", compact)
-        if marker:
-            compact = compact[: marker.start()].strip()
-        if len(compact) > 3000:
-            compact = compact[:3000].rsplit("\n", 1)[0].strip()
-        return compact
-    return str(parsed.get("profile_text") or "")[:3000]
+        return compact[:6000]
+    return str(parsed.get("profile_text") or "")[:12000]
 
 
 def _select_relevant_catalog_projects(
@@ -1007,11 +1006,13 @@ def optimize_resume_latex(
     template_payload = template_to_prompt_payload(template)
     truth = candidate_profile_truth or _build_factual_profile_truth()
     template_titles = {p.title.strip().lower() for p in template.projects}
+    evidence_map = build_jd_evidence_map(job_info)
+    evidence_top_titles = {t.strip().lower() for t in (evidence_map.get("top_matching_projects") or [])}
     relevant_catalog = _select_relevant_catalog_projects(
         build_project_catalog_prompt_payload(),
         job_info,
-        template_titles,
-        max_projects=4,
+        template_titles | evidence_top_titles,
+        max_projects=6,
     )
 
     prompt = get_resume_slot_optimization_prompt(
@@ -1023,12 +1024,23 @@ def optimize_resume_latex(
         attempt=attempt,
         project_catalog=relevant_catalog,
         attempt_notes=attempt_notes,
+        evidence_map=evidence_map,
     )
 
     try:
         raw_slots = _invoke_slots_json(prompt, temperature=0.1 if attempt == 1 else 0.15, llm_text_fn=llm_text_fn)
     except AllTokensExhaustedException:
         raise
+
+    strategy = raw_slots.get("strategy")
+    if isinstance(strategy, dict) and strategy:
+        logger.info(
+            "[Optimizer] Attempt %d autonomous strategy: positioning='%s', added=%s, unfabricated_gaps=%s",
+            attempt,
+            str(strategy.get("target_positioning") or "")[:120],
+            list(strategy.get("profile_skills_added") or [])[:8],
+            list(strategy.get("genuine_gaps_left_unfabricated") or [])[:8],
+        )
 
     coerced = _coerce_slots_strictly(template, raw_slots, allow_length_overflow=False)
     rendered = render_template_latex(template, coerced)

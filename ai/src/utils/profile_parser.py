@@ -726,10 +726,10 @@ def build_compact_profile_summary(profile_text: str) -> str:
     resume_skills_text_low = "\n".join(resume_skills_block).lower()
     additional_verified = sorted(
         s for s in profile_skills_all
-        if 2 <= len(s) <= 32 and len(s.split()) <= 3 and s not in resume_skills_text_low
+        if 2 <= len(s) <= 40 and len(s.split()) <= 4 and s not in resume_skills_text_low
     )
     if additional_verified:
-        sections.append("## Additional Verified Profile Skills\n- " + ", ".join(additional_verified[:85]))
+        sections.append("## Additional Verified Profile Skills\n- " + ", ".join(additional_verified[:140]))
 
     # Include concise Infosys / Saral / top project highlights
     sections.append(
@@ -748,6 +748,46 @@ def build_compact_profile_summary(profile_text: str) -> str:
             sections.append(f"## {header}\n" + "\n".join(sec_lines))
 
     return "\n\n".join(sections)
+
+
+def build_full_evidence_profile(profile_text: str = "") -> str:
+    """Return the complete, non-redundant factual candidate evidence profile (skills, ALL work
+    experience contributions including Infosys systems & Saral Group, education, and achievements)
+    for autonomous resume tailoring without lossy 3K truncation."""
+    text = (profile_text or load_candidate_profile_text() or "").strip()
+    if not text:
+        return ""
+
+    # Keep high-value factual sections verbatim; omit Contact/Target Roles/Employment Preferences/Projects
+    # (Projects are passed separately via the structured PROJECT_CATALOG with full highlights & verified URLs).
+    drop_sections = {"contact information", "projects", "notable projects", "target roles", "employment preferences"}
+    kept_blocks: List[str] = []
+    cur_header = ""
+    cur_lines: List[str] = []
+    skip_current = False
+
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        if stripped.startswith("## "):
+            if cur_lines and not skip_current:
+                block = "\n".join(cur_lines).strip()
+                if block:
+                    kept_blocks.append(block)
+            cur_header = stripped[3:].strip().lower()
+            skip_current = cur_header in drop_sections
+            cur_lines = [raw_line]
+            continue
+        if not skip_current:
+            cur_lines.append(raw_line)
+
+    if cur_lines and not skip_current:
+        block = "\n".join(cur_lines).strip()
+        if block:
+            kept_blocks.append(block)
+
+    result = "\n\n".join(kept_blocks).strip()
+    # Hard safety cap high enough to include ALL skills, Infosys systems, Saral Group, education & achievements.
+    return result[:35000] if len(result) > 35000 else result
 
 
 def parse_candidate_profile() -> Dict[str, Any]:

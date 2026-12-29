@@ -89,9 +89,17 @@ def verify_tailored_resume_grounding(
             f"Unverified metric(s) not found in profile or baseline: {', '.join(invented_metrics[:6])}."
         )
 
-    # Verify work-experience section didn't inject unknown employer labels (conservative).
+    # Verify primary employer, dates, and real degree were not dropped or fabricated.
     if "infosys" not in cand_low and "infosys" in profile_text.lower():
         hard_issues.append("Verified primary employer 'Infosys' missing from tailored resume.")
+    if "infosys" in cand_low and "2024" not in cand_low:
+        hard_issues.append("Verified employment year '2024' missing from tailored resume.")
+    if "saral group" in cand_low and "2024" not in cand_low:
+        warnings.append("Saral Group internship appears without verified 2024 date.")
+    if not any(tok in cand_low for tok in ("sinhgad", "sppu", "savitribai phule")):
+        hard_issues.append("Verified university/college (Sinhgad College of Engineering / SPPU) missing.")
+    if "8.18" not in cand_low and re.search(r"\b(?:cgpa|gpa)\s*[:\-]?\s*\d", cand_low):
+        hard_issues.append("Modified/unverified CGPA detected (expected 8.18).")
 
     # Optional decoupled fast-tier LLM entailment check ONLY on newly rewritten bullets.
     enable_llm_check = os.getenv("ENABLE_LLM_GROUNDING_CHECK", "false").strip().lower() in (

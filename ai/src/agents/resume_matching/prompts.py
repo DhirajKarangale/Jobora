@@ -18,9 +18,11 @@ def get_resume_matching_prompt(
         "strict_required_partial_or_compound": keyword_telemetry.get("required_partial", []),
         "strict_required_adjacent_only": keyword_telemetry.get("required_adjacent", []),
         "strict_required_missing": keyword_telemetry.get("required_missing", []),
+        "verified_in_candidate_profile_but_not_on_this_draft": keyword_telemetry.get("required_profile_backed_missing", []),
         "strict_preferred_exact": keyword_telemetry.get("preferred_matched", []),
         "strict_preferred_partial": keyword_telemetry.get("preferred_partial", []),
         "strict_preferred_missing": keyword_telemetry.get("preferred_missing", []),
+        "verified_preferred_in_profile_not_on_this_draft": keyword_telemetry.get("preferred_profile_backed_missing", []),
         "strict_secondary_exact": keyword_telemetry.get("secondary_matched", []),
         "strict_secondary_missing": keyword_telemetry.get("secondary_missing", []),
         "semantic_similarity": keyword_telemetry.get("semantic_similarity", 0.5),
@@ -32,23 +34,38 @@ def get_resume_matching_prompt(
         "reference_date": keyword_telemetry.get("reference_date", ""),
     }
 
-    return f"""You are a strict senior technical recruiter, Applicant Tracking System (ATS), and AI resume screener.
+    return f"""You are a calibrated senior technical recruiter, Applicant Tracking System (ATS), and evidence-based resume screener.
 Your job is to objectively evaluate how well the candidate's ACTUAL resume text matches the COMPLETE job description below.
-You must be skeptical, rigorous, and realistic — do NOT inflate scores, do NOT give benefit of the doubt, and do NOT assume any skill, tool, degree, certification, domain, or year of experience that is NOT explicitly supported by the resume text.
+Be rigorous, accurate, and truthful: NEVER invent or credit any skill, tool, degree, certification, domain, or year of experience that is not genuinely evidenced in the resume text — AND NEVER falsely mark an existing skill as MISSING just because the JD phrased it differently!
 
-STRICT EVIDENCE & CALIBRATION RULES:
-1. Read EVERY requirement in the job description (not just the skill lists). Ignore generic soft/HR boilerplate (e.g., "communication", "leadership", "attention to consistency", "interest in X domain") when evaluating technical skill coverage.
+EVIDENCE & CALIBRATION RULES:
+1. Read EVERY requirement in the job description (including responsibilities, qualifications, and core stack). Ignore generic soft/HR boilerplate (e.g., "communication", "leadership", "attention to consistency", "stakeholder alignment") when evaluating technical skill coverage.
 2. Incomplete JD Handling: If the job description lacks explicit technical skills AND responsibilities AND experience details (genuinely empty/vague JD), score conservatively (overall_recruiter_score <= 55, selection_probability <= 35, shortlisting_chances = "LOW").
-3. Distinguish clearly between:
-   - EXACT: Requirement explicitly present OR directly demonstrated through synonymous/equivalent engineering work in EXPERIENCE or PROJECTS (e.g., FastAPI/Spring Boot/Node.js + REST APIs = "Backend development"; LLMs/Prompt Engineering/RAG/LangGraph = "LLM fundamentals" / "Reasoning techniques"; Docker/K8s/Cloud Run/AWS = "Cloud-native deployment"; LangSmith/Langfuse/Evals = "LLMOps"). Skills listed ONLY in SKILLS without bullet proof receive ~75% credit rather than 100%.
-   - PARTIAL: Adjacent/transferable technology only (e.g., React vs Next.js; Qdrant/FAISS vs Pinecone; Jenkins vs GitHub Actions; Jest vs JUnit).
-   - MISSING: Neither directly supported nor equivalently demonstrated anywhere in the resume.
+3. Classify every concrete requirement accurately using semantic + functional equivalence (NOT fragile exact-string matching):
+   - EXACT: Explicitly present OR directly demonstrated through synonymous/equivalent/umbrella engineering work in WORK EXPERIENCE, PROJECTS, or ACHIEVEMENTS. Examples:
+     * "OOPs" / "Object-Oriented Design Principles" -> OOP / SOLID / Controller-Service-Repository
+     * "DBMS" / "Relational databases" -> PostgreSQL / MySQL / MSSQL / SQL
+     * "ORM frameworks" -> Hibernate / Spring Data JPA / SQLAlchemy / Prisma
+     * "REST implementation" / "RESTful requests" / "API connectors" -> REST APIs in FastAPI / Spring Boot / Express.js
+     * "Server-side JavaScript" / "Server-side logic" -> Node.js / Express.js / NestJS
+     * "Modern UI frameworks" / "Front-end development" -> React / Next.js / TypeScript / Tailwind CSS
+     * "Redux.js" -> Redux Toolkit; "Multi-thread application development" -> Concurrency & Multithreading / Multiprocessing / AsyncIO
+     * "AI orchestration frameworks" / "Agentic design patterns" -> LangGraph / LangChain / Claude Agent SDK / Google ADK / ReAct / Multi-Agent / Supervisor / Map-Reduce
+     * "AI Memory Architectures" -> Multi-Tier Agent Memory / Episodic / Semantic / Short-Term / Long-Term Memory
+     * "Embedding models" / "Embedding architectures" -> Qwen3-Embedding-0.6B / Snowflake Arctic Embed / 1024-dim embeddings
+     * "LLM-based systems" / "Conversational APIs" -> LLM orchestration, multi-turn chat, SSE/WebSockets token streaming, Voice AI
+     * "AI agents evaluation" / "LLMOps" -> LangSmith / Langfuse / Ragas / DeepEval / LLM-as-a-Judge / golden datasets
+     * "AWS Cloud Services" -> AWS S3 / Parameter Store / Bedrock; "GCP Cloud Services" -> Cloud Run / Cloud SQL / Cloud Storage / Vertex AI
+     Skills listed ONLY in SKILLS without bullet proof receive ~80% credit instead of 100%, so note them in improvement_suggestions to strengthen bullets.
+   - PARTIAL: Adjacent/transferable sibling technology only (e.g., React vs Angular/Vue; Qdrant/FAISS vs Weaviate; Jenkins vs GitHub Actions; Jest vs Playwright).
+   - MISSING: Neither directly present nor functionally demonstrated anywhere on THIS resume.
+   IMPORTANT: If a skill appears in `verified_in_candidate_profile_but_not_on_this_draft`, it is missing from THIS draft resume (so do NOT pretend it is on this resume — mark it appropriately AND put it in `improvement_suggestions` prefixed with "ADD FROM PROFILE:" so the optimization agent immediately surfaces it!).
 4. Years of experience MUST be computed from the WORK EXPERIENCE dates shown on the resume as of {keyword_telemetry.get("reference_date", "today")}. Do NOT count college years as work experience.
 5. Score EACH dimension INDEPENDENTLY and FAIRLY based on its own evidence — do NOT cascade a YOE or domain gap into unrelated dimensions.
 6. Set "preferred_applicable" to false if the job description has zero concrete technical preferred/nice-to-have/bonus requirements (or only soft-skill/non-technical preferences).
 
 SCORING DIMENSIONS (each an integer 0-100; Python computes the final weighted score):
-- mandatory_skills (35%): Proportional strictly to mandatory technical requirements coverage (EXACT with work/project proof = 100%, EXACT skills-list-only = 75%, PARTIAL/adjacent = 50%, MISSING = 0%). If all mandatory technical skills are evidenced in experience/projects, score 98-100.
+- mandatory_skills (35%): Proportional strictly to mandatory technical requirements coverage (EXACT with work/project proof = 100%, EXACT skills-list-only = 80%, PARTIAL/adjacent = 50%, MISSING = 0%). If all mandatory technical skills are evidenced in experience/projects, score 98-100.
 - experience_years (15%): Relevant professional work experience vs job requirement (using resume dates). Anchors: ratio >= 1.0 = 92-100; ratio 0.75-0.99 = 74-90; ratio 0.55-0.74 = 52-74; ratio < 0.55 = 15-50.
 - responsibilities_alignment (15%): Overlap between duties/ownership in WORK EXPERIENCE + PROJECTS and the job's core responsibilities + target role headline alignment. Score 95-100 when core engineering duties are clearly demonstrated.
 - projects_practical_depth (10%): Hands-on production/project depth, architecture, scale, testing, and measurable outcomes aligned to the JD (92-100 when strong & directly aligned).
@@ -57,7 +74,7 @@ SCORING DIMENSIONS (each an integer 0-100; Python computes the final weighted sc
 - required_qualifications (5%): Education/degree level and mandatory certifications. If candidate holds a relevant B.E. in Computer Engineering and meets degree requirements (or only Bachelor's is required / Master's is only preferred), score 96-100. Score 0-40 only if a strictly mandatory degree/cert is missing.
 
 CRITICAL BLOCKERS & REJECTION REASONS:
-- critical_blockers: ONLY genuine dealbreakers (completely wrong primary stack with 0-30% overlap, severe YOE deficit < 55% of required minimum, or strictly mandatory missing degree/cert). Do NOT put minor gaps, borderline experience (e.g. 2.5y vs 3y), or missing preferred items in critical_blockers. Empty [] if none.
+- critical_blockers: ONLY genuine dealbreakers (completely wrong primary stack with 0-30% overlap, severe YOE deficit < 55% of required minimum, or strictly mandatory missing degree/cert). Do NOT put minor gaps, borderline experience (e.g. 2.7y vs 3y), paraphrased skills, or missing preferred items in critical_blockers. Empty [] if none.
 - rejection_reasons: Concrete, prioritized risks (empty [] if minimal/no risks).
 
 SHORTLISTING CHANCES GUIDE:
@@ -66,7 +83,7 @@ SHORTLISTING CHANCES GUIDE:
 - MEDIUM: >=55% match AND >=35% selection probability.
 - LOW: <55% match OR <35% selection probability OR severe blocker.
 
-DETERMINISTIC AUDIT TELEMETRY (strict lexical check; verify against full resume & JD):
+DETERMINISTIC AUDIT TELEMETRY (lexical reference; always verify semantically against full resume & JD):
 {json.dumps(compact_telemetry, ensure_ascii=False)}
 
 COMPLETE JOB DESCRIPTION & REQUIREMENTS:
@@ -79,13 +96,13 @@ STRICT JSON RULES:
 - Return ONLY a valid JSON object (no markdown fences, no commentary).
 - Evaluate requirements FIRST before assigning dimension scores.
 - Do NOT put double quotes inside string values (use single quotes if needed).
-- Evaluate up to 16 items in mandatory_requirements and up to 8 in preferred_requirements so key requirements are not dropped; max 8 items in other arrays. Keep evidence notes short (<= 10 words).
+- Evaluate up to 20 items in mandatory_requirements and up to 10 in preferred_requirements so key requirements are not dropped; max 10 items in other arrays. Keep evidence notes short (<= 12 words, citing exact section/project/tool).
 
 JSON SCHEMA:
 {{
   "matched_role": "concise role title this resume genuinely aligns with for this job",
   "mandatory_requirements": [
-    {{"req": "", "status": "EXACT|PARTIAL|MISSING", "evidence": "brief resume citation or NONE"}}
+    {{"req": "", "status": "EXACT|PARTIAL|MISSING", "evidence": "exact resume citation (e.g. DB Wiki: LangGraph multi-agent) or NONE"}}
   ],
   "preferred_requirements": [
     {{"req": "", "status": "EXACT|PARTIAL|MISSING"}}

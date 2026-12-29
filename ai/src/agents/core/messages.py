@@ -344,6 +344,7 @@ class ResumeEvaluationFeedback:
     critical_blockers: List[str] = field(default_factory=list)
     weak_dimensions: List[str] = field(default_factory=list)
     skills_without_bullet_proof: List[str] = field(default_factory=list)
+    skills_to_surface_from_profile: List[str] = field(default_factory=list)
     missing_preferred_skills: List[str] = field(default_factory=list)
     missing_concepts: List[str] = field(default_factory=list)
     gaps: List[str] = field(default_factory=list)
@@ -380,6 +381,7 @@ class ResumeEvaluationFeedback:
             critical_blockers=list(getattr(evaluation, "critical_blockers", []) or []),
             weak_dimensions=weak_dims,
             skills_without_bullet_proof=list(gap_analysis.get("skills_without_bullet_proof") or []),
+            skills_to_surface_from_profile=list(gap_analysis.get("skills_to_surface_from_profile") or []),
             missing_preferred_skills=list(gap_analysis.get("missing_preferred_skills") or []),
             missing_concepts=list(gap_analysis.get("missing_concepts") or []),
             gaps=list(getattr(evaluation, "gaps", []) or []),

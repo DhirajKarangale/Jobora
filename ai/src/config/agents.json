@@ -34,7 +34,7 @@
     "resume_creation": {
       "enabled": true,
       "options": {
-        "max_attempts": 2
+        "max_attempts": 3
       }
     },
     "resume_evaluation": {
@@ -47,7 +47,7 @@
     "resume_optimization": {
       "enabled": true,
       "options": {
-        "max_attempts": 2
+        "max_attempts": 3
       }
     }
   },

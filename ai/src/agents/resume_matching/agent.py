@@ -23,6 +23,9 @@ from shared.resume_analysis import (
     _clean_str_list,
     _derive_default_matched_role,
     _is_concrete_tech_requirement,
+    _parse_resume_sections,
+    _score_skill_expression,
+    check_term_against_profile_corpus,
     compute_deterministic_keyword_overlap,
     extract_resume_text_for_matching,
     fetch_job_information,
@@ -327,12 +330,21 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
             applied_caps: List[str] = []
 
             mand_assess = _parse_requirement_assessment(llm_result.get("mandatory_requirements"))
+            pref_assess = _parse_requirement_assessment(llm_result.get("preferred_requirements"))
             pref_applicable_flag = llm_result.get("preferred_applicable", True)
             pref_items = list(job_info.get("preferred_skills") or []) + list(job_info.get("secondary_skills") or [])
             has_concrete_jd_preferred = (telemetry.get("preferred_concrete_total", 0) > 0) or any(
                 _is_concrete_tech_requirement(s) for s in (job_info.get("secondary_skills") or [])
-            )
+            ) or (pref_assess["total"] > 0)
             preferred_applicable = has_concrete_jd_preferred if pref_items else bool(pref_applicable_flag)
+
+            # Parse resume sections once for hallucination-free reconciliation against actual resume text
+            _r_secs = _parse_resume_sections(resume_text)
+            _r_full_low = (resume_text or "").lower()
+            _r_exp_raw = f"{_r_secs.get('experience', '')}\n{_r_secs.get('projects', '')}\n{_r_secs.get('achievements', '')}"
+            _r_exp_low = _r_exp_raw.lower()
+            _r_sk_raw = _r_secs.get("skills", "")
+            _r_sk_low = _r_sk_raw.lower()
 
             dim_scores: Dict[str, float] = {}
             if has_structured_dims:
@@ -348,24 +360,72 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
                 for dim_name in DIMENSION_WEIGHTS:
                     dim_scores[dim_name] = _clamp_score(raw_dims.get(dim_name), default_dim_map[dim_name])
 
-            if has_structured_dims and mand_assess["total"] >= 2 and mand_assess["ratio"] is not None:
-                mand_ref = mand_assess["ratio"] * 100.0
+            # Evidence-first mandatory reconciliation:
+            # 1) Correct false MISSING items that ARE explicitly evidenced in this resume AND profile.
+            # 2) Never let brittle regex misses veto evidence-backed LLM EXACT matches.
+            exact_verified_lower = {r.lower() for r in mand_assess["exact"]}
+            partial_verified_lower = {r.lower() for r in mand_assess["partial"]}
+            profile_backed_lower = {s.lower() for s in (telemetry.get("required_profile_backed_missing") or [])}
+
+            reconciled_mand_missing: List[str] = []
+            reconciled_mand_exact: List[str] = list(mand_assess["exact"])
+            for miss_item in mand_assess["missing"]:
+                r_status, _, _ = _score_skill_expression(
+                    miss_item, _r_full_low, _r_exp_low, _r_sk_low,
+                    full_raw=resume_text, exp_proj_raw=_r_exp_raw, skills_raw=_r_sk_raw,
+                )
+                v_status, _, _ = check_term_against_profile_corpus(miss_item)
+                if r_status in ("EXACT_EXP", "EXACT_SKILLS") and v_status in ("EXACT_EXP", "EXACT_SKILLS"):
+                    reconciled_mand_exact.append(miss_item)
+                    exact_verified_lower.add(miss_item.lower())
+                    applied_caps.append(f"rescued_false_missing({miss_item[:28]})")
+                else:
+                    reconciled_mand_missing.append(miss_item)
+
+            if mand_assess["total"] > 0:
+                reconciled_mand_ratio = (
+                    len(reconciled_mand_exact) * 1.0 + len(mand_assess["partial"]) * 0.45
+                ) / mand_assess["total"]
+            else:
+                reconciled_mand_ratio = None
+
+            if has_structured_dims and mand_assess["total"] >= 2 and reconciled_mand_ratio is not None:
+                mand_ref = reconciled_mand_ratio * 100.0
                 mand_hi = round(min(100.0, mand_ref + 10.0), 1)
-                mand_lo = round(max(0.0, mand_ref - 10.0), 1)
+                mand_lo = round(max(0.0, mand_ref - 8.0), 1)
                 if dim_scores["mandatory_skills"] > mand_hi:
                     dim_scores["mandatory_skills"] = mand_hi
                     applied_caps.append(f"mand_table_cap({mand_hi})")
-                elif dim_scores["mandatory_skills"] < mand_lo and mand_assess["ratio"] >= 0.40:
+                elif dim_scores["mandatory_skills"] < mand_lo and reconciled_mand_ratio >= 0.40:
                     dim_scores["mandatory_skills"] = mand_lo
                     applied_caps.append(f"mand_table_floor({mand_lo})")
 
+            # Anti-hallucination sanity guard ONLY when deterministic check detects a large gap
+            # AND the LLM did not produce a structured evidence table (or claimed far above regex).
             conc_total = telemetry["required_concrete_total"]
             conc_ratio = telemetry["required_concrete_ratio"]
             if has_structured_dims and conc_total >= 3 and conc_ratio is not None:
-                conc_dim_cap = round(min(100.0, conc_ratio * 100.0 + 4.0), 1)
-                if dim_scores["mandatory_skills"] > conc_dim_cap:
-                    dim_scores["mandatory_skills"] = conc_dim_cap
-                    applied_caps.append(f"concrete_tech_dim_cap({conc_dim_cap})")
+                if mand_assess["total"] < 2:
+                    conc_dim_cap = round(min(100.0, conc_ratio * 100.0 + 12.0), 1)
+                    if dim_scores["mandatory_skills"] > conc_dim_cap:
+                        dim_scores["mandatory_skills"] = conc_dim_cap
+                        applied_caps.append(f"concrete_tech_dim_cap({conc_dim_cap})")
+                elif reconciled_mand_ratio is not None and (reconciled_mand_ratio - conc_ratio) > 0.40:
+                    # Gentle sanity ceiling only for genuinely unverified named tools (not broad phrases).
+                    unverified_named_tools = [
+                        s for s in telemetry["required_missing"]
+                        if s.lower() not in exact_verified_lower
+                        and s.lower() not in partial_verified_lower
+                        and s.lower() not in profile_backed_lower
+                        and _is_concrete_tech_requirement(s)
+                        and len(s.split()) <= 3
+                    ]
+                    if unverified_named_tools:
+                        max_fair_ratio = max(conc_ratio, 1.0 - (len(unverified_named_tools) / max(1, conc_total)))
+                        sanity_cap = round(min(100.0, max_fair_ratio * 100.0 + 8.0), 1)
+                        if dim_scores["mandatory_skills"] > sanity_cap:
+                            dim_scores["mandatory_skills"] = sanity_cap
+                            applied_caps.append(f"unverified_tool_cap({sanity_cap})")
 
             if has_structured_dims and not edu_fit.get("meets_education", True):
                 if dim_scores["required_qualifications"] > 35.0:
@@ -387,16 +447,27 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
 
             pref_conc_total = telemetry.get("preferred_concrete_total", 0)
             pref_conc_ratio = telemetry.get("preferred_concrete_ratio")
-            if has_structured_dims and preferred_applicable and pref_conc_total >= 2 and pref_conc_ratio is not None:
-                pref_ref = pref_conc_ratio * 100.0
-                pref_hi = round(min(100.0, pref_ref + 15.0), 1)
-                pref_lo = round(max(0.0, pref_ref - 15.0), 1)
-                if dim_scores["preferred_qualifications"] > pref_hi:
-                    dim_scores["preferred_qualifications"] = pref_hi
-                    applied_caps.append(f"pref_tech_cap({pref_hi})")
-                elif dim_scores["preferred_qualifications"] < pref_lo:
-                    dim_scores["preferred_qualifications"] = pref_lo
-                    applied_caps.append(f"pref_tech_floor({pref_lo})")
+            if has_structured_dims and preferred_applicable:
+                if pref_assess["total"] >= 1 and pref_assess["ratio"] is not None:
+                    pref_ref = pref_assess["ratio"] * 100.0
+                    pref_hi = round(min(100.0, pref_ref + 12.0), 1)
+                    pref_lo = round(max(0.0, pref_ref - 12.0), 1)
+                    if dim_scores["preferred_qualifications"] > pref_hi:
+                        dim_scores["preferred_qualifications"] = pref_hi
+                        applied_caps.append(f"pref_table_cap({pref_hi})")
+                    elif dim_scores["preferred_qualifications"] < pref_lo:
+                        dim_scores["preferred_qualifications"] = pref_lo
+                        applied_caps.append(f"pref_table_floor({pref_lo})")
+                elif pref_conc_total >= 2 and pref_conc_ratio is not None:
+                    pref_ref = pref_conc_ratio * 100.0
+                    pref_hi = round(min(100.0, pref_ref + 18.0), 1)
+                    pref_lo = round(max(0.0, pref_ref - 15.0), 1)
+                    if dim_scores["preferred_qualifications"] > pref_hi:
+                        dim_scores["preferred_qualifications"] = pref_hi
+                        applied_caps.append(f"pref_tech_cap({pref_hi})")
+                    elif dim_scores["preferred_qualifications"] < pref_lo:
+                        dim_scores["preferred_qualifications"] = pref_lo
+                        applied_caps.append(f"pref_tech_floor({pref_lo})")
 
             exp_cap, exp_max_tier = _apply_experience_caps(dim_scores, exp_fit, applied_caps)
 
@@ -410,12 +481,12 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
             if exp_cap is not None:
                 score = min(score, exp_cap)
 
-            ratios: List[float] = []
-            if mand_assess["total"] >= 2 and mand_assess["ratio"] is not None:
-                ratios.append(mand_assess["ratio"])
-            if conc_total >= 3 and conc_ratio is not None:
-                ratios.append(min(1.0, conc_ratio + 0.10))
-            effective_mand_ratio = min(ratios) if ratios else None
+            if mand_assess["total"] >= 2 and reconciled_mand_ratio is not None:
+                effective_mand_ratio = reconciled_mand_ratio
+            elif conc_total >= 3 and conc_ratio is not None:
+                effective_mand_ratio = min(1.0, conc_ratio + 0.10)
+            else:
+                effective_mand_ratio = None
 
             if effective_mand_ratio is not None and effective_mand_ratio < 0.90:
                 mand_cap = round(min(97.0, max(8.0, 10.0 + 86.0 * effective_mand_ratio)), 1)
@@ -464,13 +535,32 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
                 max_tier = _downgrade_tier(max_tier, "MEDIUM" if is_hard_blocker else "HIGH")
                 applied_caps.append("single_blocker")
 
-            llm_missing_mandatory = _clean_str_list(
-                list(llm_result.get("missing_mandatory") or []) + mand_assess["missing"]
+            # Reconcile missing_mandatory so verified resume skills are NEVER falsely flagged as missing.
+            raw_llm_missing_mandatory = _clean_str_list(
+                list(llm_result.get("missing_mandatory") or []) + reconciled_mand_missing
             )
-            missing_mandatory = _clean_str_list(
-                llm_missing_mandatory
-                + [s for s in telemetry["required_missing"] if _is_concrete_tech_requirement(s)]
-            )
+            llm_missing_mandatory: List[str] = []
+            for miss_item in raw_llm_missing_mandatory:
+                r_status, _, _ = _score_skill_expression(
+                    miss_item, _r_full_low, _r_exp_low, _r_sk_low,
+                    full_raw=resume_text, exp_proj_raw=_r_exp_raw, skills_raw=_r_sk_raw,
+                )
+                v_status, _, _ = check_term_against_profile_corpus(miss_item)
+                if r_status in ("EXACT_EXP", "EXACT_SKILLS") and v_status in ("EXACT_EXP", "EXACT_SKILLS"):
+                    continue
+                llm_missing_mandatory.append(miss_item)
+
+            # Only append deterministic misses that the LLM did NOT verify as EXACT/PARTIAL
+            # AND that are genuinely absent from the candidate's factual profile corpus.
+            det_genuine_missing = [
+                s for s in telemetry["required_missing"]
+                if _is_concrete_tech_requirement(s)
+                and s.lower() not in exact_verified_lower
+                and s.lower() not in partial_verified_lower
+                and s.lower() not in profile_backed_lower
+                and (mand_assess["total"] < 2 or len(s.split()) <= 3)
+            ]
+            missing_mandatory = _clean_str_list(llm_missing_mandatory + det_genuine_missing)
             if missing_mandatory:
                 max_tier = _downgrade_tier(max_tier, "HIGH")
                 mand_ceiling = 93.0 if len(missing_mandatory) == 1 else 88.0
@@ -479,18 +569,23 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
                     applied_caps.append("missing_mandatory_no_very_high")
 
             score = max(0.0, min(100.0, round(score, 1)))
-            matched = _clean_str_list(llm_result.get("matched_keywords")) or (
-                telemetry["required_matched"] + telemetry["preferred_matched"]
-            )
+            matched = _clean_str_list(
+                list(llm_result.get("matched_keywords") or []) + reconciled_mand_exact
+            ) or (telemetry["required_matched"] + telemetry["preferred_matched"])
             partial_matches = _clean_str_list(
                 list(llm_result.get("partial_matches") or [])
                 + mand_assess["partial"]
                 + telemetry["required_partial"]
                 + [f"{a['required']} (adjacent: {', '.join(a['adjacent_found'])})" for a in telemetry["required_adjacent"]]
             )
-            missing = _clean_str_list(
-                list(llm_result.get("missing_keywords") or []) + missing_mandatory
-            ) or telemetry["required_missing"]
+            missing_set_clean = {m.lower() for m in matched}
+            missing = [
+                m for m in (
+                    _clean_str_list(list(llm_result.get("missing_keywords") or []) + missing_mandatory)
+                    or telemetry["required_missing"]
+                )
+                if m.lower() not in missing_set_clean
+            ]
 
             res = MatchEvaluationResult(
                 profile_name=profile_name,

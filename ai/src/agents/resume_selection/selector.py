@@ -27,6 +27,7 @@ _LIGHT_AI_KW = (
     "llm", "llms", "genai", "generative ai", "rag", "openai", "claude", "gemini",
     "prompt engineering", "context engineering", "semantic caching", "prompt caching",
     "structured outputs", "embeddings", "vector database", "vector db", "ai", "ml",
+    "fastapi", "python",
 )
 _JAVA_SPRING_KW = (
     "java", "spring boot", "springboot", "spring", "spring security", "spring data",
