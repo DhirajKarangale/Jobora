@@ -1,6 +1,7 @@
 import { type Request, type Response } from "express";
 import {
   addQAMessage,
+  clearQAMessages,
   createQASession,
   deleteQAMessage,
   deleteQASession,
@@ -281,5 +282,20 @@ export async function deleteQAMessageHandler(req: Request, res: Response): Promi
   } catch (error) {
     console.error("Failed to delete Q&A message:", error);
     res.status(500).json({ error: "Failed to delete message" });
+  }
+}
+
+export async function clearQAMessagesHandler(req: Request, res: Response): Promise<void> {
+  try {
+    const sessionId = String(req.params.sessionId || "").trim();
+    const session = await clearQAMessages(sessionId);
+    if (!session) {
+      res.status(404).json({ error: "Session not found" });
+      return;
+    }
+    res.json({ session });
+  } catch (error) {
+    console.error("Failed to clear Q&A messages:", error);
+    res.status(500).json({ error: "Failed to delete all messages" });
   }
 }

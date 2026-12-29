@@ -27,6 +27,8 @@ export const ENDPOINTS = {
   QA_SESSION: (id: string) => `/api/qa/sessions/${encodeURIComponent(id)}`,
   QA_SUBMIT_JD: (id: string) => `/api/qa/sessions/${encodeURIComponent(id)}/jd`,
   QA_ASK: (id: string) => `/api/qa/sessions/${encodeURIComponent(id)}/ask`,
+  QA_CLEAR_MESSAGES: (sessionId: string) =>
+    `/api/qa/sessions/${encodeURIComponent(sessionId)}/messages`,
   QA_DELETE_MESSAGE: (sessionId: string, messageId: string) =>
     `/api/qa/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}`,
   EMAIL_GENERATIONS: "/api/email/generations",

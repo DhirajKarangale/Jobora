@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { QAMessage, QASession, QASessionDetail } from "@/types";
 
 const DRAFT_SESSION_KEY = "__draft__";
@@ -57,6 +58,8 @@ interface SessionWorkspaceProps {
   onDeleteMessage: (payload: { sessionId: string; messageId: string }) => Promise<unknown>;
   isDeletingMessage: boolean;
   deletingMessageId?: string;
+  onClearMessages: (sessionId: string) => Promise<unknown>;
+  isClearingMessages: boolean;
 }
 
 function AnswerCard({
@@ -128,6 +131,43 @@ function AnswerCard({
           </Button>
         </div>
       </div>
+      <ConfirmDialog
+        open={clearAllOpen}
+        onOpenChange={setClearAllOpen}
+        variant="destructive"
+        title="Delete all messages?"
+        description="This will permanently delete all questions and answers in this session. Your session and submitted job description will be kept."
+        details={
+          session && (
+            <div className="space-y-1">
+              <p className="font-semibold text-foreground break-words">
+                {session.title}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {session.messages.length}{" "}
+                {session.messages.length === 1 ? "Q&A pair" : "Q&A pairs"} will be removed
+              </p>
+            </div>
+          )
+        }
+        confirmLabel="Delete All Messages"
+        loadingLabel="Deleting..."
+        isLoading={isClearingMessages}
+        onConfirm={() => {
+          if (!session) return;
+          const targetKey = session.id;
+          setErrorForKey(targetKey, null);
+          return onClearMessages(targetKey).catch((err) => {
+            const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
+            setErrorForKey(
+              targetKey,
+              axiosLike?.response?.data?.error ||
+                (err instanceof Error ? err.message : "Failed to delete all messages.")
+            );
+            throw err;
+          });
+        }}
+      />
     </div>
   );
 }
@@ -145,6 +185,8 @@ export function SessionWorkspace({
   onDeleteMessage,
   isDeletingMessage,
   deletingMessageId,
+  onClearMessages,
+  isClearingMessages,
 }: SessionWorkspaceProps) {
   const activeKey = activeSessionId ?? DRAFT_SESSION_KEY;
 
@@ -203,6 +245,7 @@ export function SessionWorkspace({
 
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
+  const [clearAllOpen, setClearAllOpen] = useState(false);
 
   const historyEndRef = useRef<HTMLDivElement | null>(null);
   const prevSessionIdRef = useRef<string | null>(null);
@@ -458,24 +501,45 @@ export function SessionWorkspace({
             )}
           </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setJdExpanded((prev) => !prev)}
-            className="h-8 px-3 text-xs font-semibold cursor-pointer shrink-0"
-          >
-            <FileText className="w-3.5 h-3.5 mr-1.5 text-indigo-500" />
-            {hasSubmittedJd ? "Job Description" : "Add JD (Optional)"}
-            {hasSubmittedJd && (
-              <span className="ml-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          <div className="flex items-center gap-2 shrink-0">
+            {session && session.messages.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setClearAllOpen(true)}
+                disabled={isClearingMessages || isAskingActive}
+                title="Delete all messages in this session"
+                className="h-8 px-2.5 text-xs font-semibold text-muted-foreground hover:text-destructive hover:border-destructive/40 hover:bg-destructive/10 cursor-pointer shrink-0"
+              >
+                {isClearingMessages ? (
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5 mr-1.5" />
+                )}
+                Delete All
+              </Button>
             )}
-            {jdExpanded ? (
-              <ChevronUp className="w-3.5 h-3.5 ml-1" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5 ml-1" />
-            )}
-          </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setJdExpanded((prev) => !prev)}
+              className="h-8 px-3 text-xs font-semibold cursor-pointer shrink-0"
+            >
+              <FileText className="w-3.5 h-3.5 mr-1.5 text-indigo-500" />
+              {hasSubmittedJd ? "Job Description" : "Add JD (Optional)"}
+              {hasSubmittedJd && (
+                <span className="ml-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              )}
+              {jdExpanded ? (
+                <ChevronUp className="w-3.5 h-3.5 ml-1" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 ml-1" />
+              )}
+            </Button>
+          </div>
         </div>
 
         {/* Collapsible Optional JD Editor */}
@@ -720,6 +784,43 @@ export function SessionWorkspace({
           </Badge>
         </div>
       </form>
+      <ConfirmDialog
+        open={clearAllOpen}
+        onOpenChange={setClearAllOpen}
+        variant="destructive"
+        title="Delete all messages?"
+        description="This will permanently delete all questions and answers in this session. Your session and submitted job description will be kept."
+        details={
+          session && (
+            <div className="space-y-1">
+              <p className="font-semibold text-foreground break-words">
+                {session.title}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {session.messages.length}{" "}
+                {session.messages.length === 1 ? "Q&A pair" : "Q&A pairs"} will be removed
+              </p>
+            </div>
+          )
+        }
+        confirmLabel="Delete All Messages"
+        loadingLabel="Deleting..."
+        isLoading={isClearingMessages}
+        onConfirm={() => {
+          if (!session) return;
+          const targetKey = session.id;
+          setErrorForKey(targetKey, null);
+          return onClearMessages(targetKey).catch((err) => {
+            const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
+            setErrorForKey(
+              targetKey,
+              axiosLike?.response?.data?.error ||
+                (err instanceof Error ? err.message : "Failed to delete all messages.")
+            );
+            throw err;
+          });
+        }}
+      />
     </div>
   );
 }

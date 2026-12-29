@@ -75,6 +75,13 @@ export async function deleteQAMessageRequest(payload: {
   await api.delete(ENDPOINTS.QA_DELETE_MESSAGE(payload.sessionId, payload.messageId));
 }
 
+export async function clearQAMessagesRequest(sessionId: string): Promise<QASession> {
+  const res = await api.delete<{ session: QASession }>(
+    ENDPOINTS.QA_CLEAR_MESSAGES(sessionId)
+  );
+  return res.data.session;
+}
+
 function upsertSession(list: QASession[] | undefined, incoming: QASession): QASession[] {
   const rest = (list || []).filter((s) => s.id !== incoming.id);
   return [incoming, ...rest];
@@ -212,6 +219,26 @@ export function useQASessionDetail(sessionId: string | null) {
     },
   });
 
+  const clearMessagesMutation = useMutation({
+    mutationFn: clearQAMessagesRequest,
+    onSuccess: (updatedSession) => {
+      queryClient.setQueryData<QASession[]>(QA_SESSIONS_QUERY_KEY, (old) =>
+        upsertSession(old, updatedSession)
+      );
+      queryClient.setQueryData<QASessionDetail | undefined>(
+        qaSessionDetailQueryKey(updatedSession.id),
+        (old) =>
+          old
+            ? {
+                ...old,
+                ...updatedSession,
+                messages: [],
+              }
+            : { ...updatedSession, messages: [] }
+      );
+    },
+  });
+
   return {
     session: query.data ?? null,
     isLoading: query.isLoading,
@@ -223,5 +250,7 @@ export function useQASessionDetail(sessionId: string | null) {
     deleteMessage: deleteMessageMutation.mutateAsync,
     isDeletingMessage: deleteMessageMutation.isPending,
     deletingMessageId: deleteMessageMutation.variables?.messageId,
+    clearMessages: clearMessagesMutation.mutateAsync,
+    isClearingMessages: clearMessagesMutation.isPending,
   };
 }

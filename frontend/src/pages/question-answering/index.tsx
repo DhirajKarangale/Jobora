@@ -44,6 +44,8 @@ export function QuestionAnswering() {
     deleteMessage,
     isDeletingMessage,
     deletingMessageId,
+    clearMessages,
+    isClearingMessages,
   } = useQASessionDetail(effectiveSelectedId);
 
   const handleSelectSession = (id: string) => {
@@ -171,6 +173,8 @@ export function QuestionAnswering() {
             onDeleteMessage={deleteMessage}
             isDeletingMessage={isDeletingMessage}
             deletingMessageId={deletingMessageId}
+            onClearMessages={clearMessages}
+            isClearingMessages={isClearingMessages}
           />
         </div>
       </div>

@@ -492,6 +492,55 @@ export async function deleteQAMessage(
   return false;
 }
 
+export async function clearQAMessages(sessionId: string): Promise<QASessionDTO | null> {
+  if (!sessionId || !isUuid(sessionId)) return null;
+  await ensureQATables();
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const existsRes = await client.query(
+      `SELECT id FROM qa_sessions WHERE id = $1::uuid FOR UPDATE;`,
+      [sessionId]
+    );
+    if (existsRes.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+
+    await client.query(`DELETE FROM qa_messages WHERE session_id = $1::uuid;`, [sessionId]);
+
+    const updatedRes = await client.query(
+      `
+      UPDATE qa_sessions s
+      SET updated_at = NOW()
+      WHERE s.id = $1::uuid
+      RETURNING
+        s.id,
+        s.title,
+        s.company,
+        s.role,
+        s.jd_text,
+        s.processed_jd,
+        s.created_at,
+        s.updated_at,
+        0::integer AS message_count,
+        NULL::text AS last_question;
+      `,
+      [sessionId]
+    );
+
+    await client.query("COMMIT");
+    return updatedRes.rows[0] ? mapSessionRow(updatedRes.rows[0]) : null;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export async function deleteQASession(id: string): Promise<boolean> {
   if (!id || !isUuid(id)) return false;
   await ensureQATables();

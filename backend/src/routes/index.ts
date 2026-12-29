@@ -18,6 +18,7 @@ import {
 } from "./resumeCreation.ts";
 import {
   askQuestionHandler,
+  clearQAMessagesHandler,
   createQASessionHandler,
   deleteQAMessageHandler,
   deleteQASessionHandler,
@@ -75,6 +76,7 @@ router.patch("/qa/sessions/:sessionId", updateQASessionHandler);
 router.post("/qa/sessions/:sessionId/jd", submitSessionJDHandler);
 router.delete("/qa/sessions/:sessionId", deleteQASessionHandler);
 router.post("/qa/sessions/:sessionId/ask", askQuestionHandler);
+router.delete("/qa/sessions/:sessionId/messages", clearQAMessagesHandler);
 router.delete("/qa/sessions/:sessionId/messages/:messageId", deleteQAMessageHandler);
 
 // Email Generator Module
