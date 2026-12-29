@@ -167,3 +167,30 @@ export interface ResumeCreationWorkflow {
   totalDurationMs: number;
   updatedAt: string | null;
 }
+
+export interface QASession {
+  id: string;
+  title: string;
+  company: string | null;
+  role: string | null;
+  jdText: string;
+  hasJd: boolean;
+  messageCount: number;
+  lastQuestion: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface QAMessage {
+  id: string;
+  sessionId: string;
+  question: string;
+  answer: string;
+  provider: string | null;
+  model: string | null;
+  createdAt: string | null;
+}
+
+export interface QASessionDetail extends QASession {
+  messages: QAMessage[];
+}

@@ -23,6 +23,11 @@ export const ENDPOINTS = {
   RESUME_CREATION_DECISION: (id: string) => `/api/resume-creation/workflows/${encodeURIComponent(id)}/decision`,
   RESUME_CREATION_JOB_STATUS: (id: string) => `/api/resume-creation/workflows/${encodeURIComponent(id)}/job-status`,
   RESUME_CREATION_DOWNLOAD: (id: string) => `/api/resume-creation/workflows/${encodeURIComponent(id)}/download`,
+  QA_SESSIONS: "/api/qa/sessions",
+  QA_SESSION: (id: string) => `/api/qa/sessions/${encodeURIComponent(id)}`,
+  QA_ASK: (id: string) => `/api/qa/sessions/${encodeURIComponent(id)}/ask`,
+  QA_DELETE_MESSAGE: (sessionId: string, messageId: string) =>
+    `/api/qa/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}`,
 };
 
 export const getApiUrl = (endpoint: string) => `${BASE_URL}${endpoint}`;

@@ -16,6 +16,15 @@ import {
   submitWorkflowDecisionHandler,
   updateWorkflowJobStatusHandler,
 } from "./resumeCreation.ts";
+import {
+  askQuestionHandler,
+  createQASessionHandler,
+  deleteQAMessageHandler,
+  deleteQASessionHandler,
+  getQASessionHandler,
+  listQASessionsHandler,
+  updateQASessionHandler,
+} from "./questionAnswering.ts";
 
 const router = Router();
 
@@ -50,5 +59,14 @@ router.get("/resume-creation/workflows/:workflowId/download", downloadWorkflowRe
 router.post("/resume-creation/workflows/:workflowId/download", saveWorkflowResumeToDownloadsHandler);
 router.delete("/resume-creation/workflows/:workflowId", deleteWorkflowHandler);
 router.post("/resume-creation/internal/events", internalWorkflowEventHandler);
+
+// Question Answering Module
+router.get("/qa/sessions", listQASessionsHandler);
+router.post("/qa/sessions", createQASessionHandler);
+router.get("/qa/sessions/:sessionId", getQASessionHandler);
+router.patch("/qa/sessions/:sessionId", updateQASessionHandler);
+router.delete("/qa/sessions/:sessionId", deleteQASessionHandler);
+router.post("/qa/sessions/:sessionId/ask", askQuestionHandler);
+router.delete("/qa/sessions/:sessionId/messages/:messageId", deleteQAMessageHandler);
 
 export default router;

@@ -1,0 +1,141 @@
+import { useMemo, useState } from "react";
+import { AlertCircle, MessageSquareText } from "lucide-react";
+import { useQASessionDetail, useQASessions } from "@/api/questionAnswering";
+import { SessionList } from "./components/SessionList";
+import { SessionWorkspace } from "./components/SessionWorkspace";
+
+export function QuestionAnswering() {
+  const {
+    sessions,
+    isLoading: isLoadingSessions,
+    error: sessionsError,
+    createSession,
+    isCreating,
+    updateSession,
+    isUpdating,
+    deleteSession,
+    isDeleting,
+    deletingSessionId,
+  } = useQASessions();
+
+  // `null` explicitly means "starting a new unsaved session" when user clicked New Session.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [draftMode, setDraftMode] = useState(false);
+
+  const effectiveSelectedId = useMemo(() => {
+    if (draftMode) return null;
+    if (selectedId && sessions.some((s) => s.id === selectedId)) {
+      return selectedId;
+    }
+    return sessions[0]?.id ?? null;
+  }, [draftMode, selectedId, sessions]);
+
+  const {
+    session: activeSession,
+    isLoading: isLoadingDetail,
+    askQuestion,
+    isAsking,
+    askError,
+    resetAskError,
+    deleteMessage,
+    isDeletingMessage,
+    deletingMessageId,
+  } = useQASessionDetail(effectiveSelectedId);
+
+  const handleSelectSession = (id: string) => {
+    setDraftMode(false);
+    setSelectedId(id);
+    resetAskError();
+  };
+
+  const handleStartNewSession = () => {
+    setDraftMode(true);
+    setSelectedId(null);
+    resetAskError();
+  };
+
+  const handleCreateAndAsk = async (payload: {
+    question: string;
+    jdText?: string;
+    company?: string;
+    role?: string;
+  }) => {
+    const created = await createSession({
+      jdText: payload.jdText,
+      company: payload.company,
+      role: payload.role,
+    });
+    setDraftMode(false);
+    setSelectedId(created.id);
+    await askQuestion({
+      sessionId: created.id,
+      question: payload.question,
+    });
+  };
+
+  const handleDeleteSession = async (sessionId: string) => {
+    await deleteSession(sessionId);
+    if (selectedId === sessionId) {
+      setSelectedId(null);
+    }
+  };
+
+  return (
+    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-5 animate-in fade-in duration-500">
+      {/* Page Header */}
+      <div className="space-y-1">
+        <h1 className="text-3xl md:text-4xl font-black tracking-tight text-foreground flex items-center gap-2.5">
+          <MessageSquareText className="w-8 h-8 text-indigo-500" />
+          Question Answering
+        </h1>
+        <p className="text-sm md:text-base text-muted-foreground">
+          Get short, direct, natural answers to job application and JD-related questions using your profile.
+        </p>
+      </div>
+
+      {sessionsError && (
+        <div className="p-3.5 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>Failed to load sessions: {sessionsError.message}</span>
+        </div>
+      )}
+
+      {/* Main Split Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch lg:h-[calc(100vh-195px)] lg:min-h-[520px]">
+        <div className="lg:col-span-4 h-full min-h-0">
+          {isLoadingSessions ? (
+            <div className="h-full min-h-[300px] rounded-xl border border-border bg-card animate-pulse" />
+          ) : (
+            <SessionList
+              sessions={sessions}
+              selectedId={effectiveSelectedId}
+              onSelect={handleSelectSession}
+              onNewSession={handleStartNewSession}
+              isCreating={isCreating}
+              onDelete={handleDeleteSession}
+              isDeleting={isDeleting}
+              deletingSessionId={deletingSessionId}
+            />
+          )}
+        </div>
+
+        <div className="lg:col-span-8 h-full min-h-0">
+          <SessionWorkspace
+            session={activeSession}
+            isLoadingSession={isLoadingDetail}
+            isAsking={isAsking || isCreating}
+            askError={askError}
+            onResetAskError={resetAskError}
+            onAsk={askQuestion}
+            onCreateAndAsk={handleCreateAndAsk}
+            onUpdateSession={updateSession}
+            isUpdatingSession={isUpdating}
+            onDeleteMessage={deleteMessage}
+            isDeletingMessage={isDeletingMessage}
+            deletingMessageId={deletingMessageId}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

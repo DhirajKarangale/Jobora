@@ -6,6 +6,7 @@ import { Analytics } from "@/pages/analytics";
 import { Sidebar } from "@/components/Sidebar";
 import { JobFinder } from "@/pages/job-finder";
 import { ResumeCreation } from "@/pages/resume-creation";
+import { QuestionAnswering } from "@/pages/question-answering";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -34,6 +35,7 @@ function App() {
                     <Route path="/" element={<JobFinder />} />
                     <Route path="/eligible" element={<JobGrid />} />
                     <Route path="/resume-creation" element={<ResumeCreation />} />
+                    <Route path="/question-answering" element={<QuestionAnswering />} />
                     <Route path="/analytics" element={<Analytics />} />
                   </Routes>
                 </div>

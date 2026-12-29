@@ -1,0 +1,195 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "./queries";
+import { ENDPOINTS } from "./constants";
+import type { QAMessage, QASession, QASessionDetail } from "@/types";
+
+export const QA_SESSIONS_QUERY_KEY = ["qaSessions"] as const;
+export const qaSessionDetailQueryKey = (sessionId: string | null) =>
+  ["qaSessionDetail", sessionId] as const;
+
+export async function fetchQASessions(): Promise<QASession[]> {
+  const res = await api.get<{ sessions: QASession[] }>(ENDPOINTS.QA_SESSIONS);
+  return res.data.sessions || [];
+}
+
+export async function fetchQASessionDetail(sessionId: string): Promise<QASessionDetail> {
+  const res = await api.get<{ session: QASessionDetail }>(ENDPOINTS.QA_SESSION(sessionId));
+  return res.data.session;
+}
+
+export async function createQASessionRequest(payload: {
+  title?: string;
+  company?: string;
+  role?: string;
+  jdText?: string;
+}): Promise<QASessionDetail> {
+  const res = await api.post<{ session: QASessionDetail }>(ENDPOINTS.QA_SESSIONS, payload);
+  return res.data.session;
+}
+
+export async function updateQASessionRequest(payload: {
+  sessionId: string;
+  title?: string;
+  company?: string | null;
+  role?: string | null;
+  jdText?: string;
+}): Promise<QASession> {
+  const { sessionId, ...body } = payload;
+  const res = await api.patch<{ session: QASession }>(ENDPOINTS.QA_SESSION(sessionId), body);
+  return res.data.session;
+}
+
+export async function deleteQASessionRequest(sessionId: string): Promise<void> {
+  await api.delete(ENDPOINTS.QA_SESSION(sessionId));
+}
+
+export async function askQuestionRequest(payload: {
+  sessionId: string;
+  question: string;
+  jdText?: string;
+}): Promise<{ session: QASession; message: QAMessage }> {
+  const res = await api.post<{ session: QASession; message: QAMessage }>(
+    ENDPOINTS.QA_ASK(payload.sessionId),
+    {
+      question: payload.question,
+      jdText: payload.jdText,
+    }
+  );
+  return res.data;
+}
+
+export async function deleteQAMessageRequest(payload: {
+  sessionId: string;
+  messageId: string;
+}): Promise<void> {
+  await api.delete(ENDPOINTS.QA_DELETE_MESSAGE(payload.sessionId, payload.messageId));
+}
+
+function upsertSession(list: QASession[] | undefined, incoming: QASession): QASession[] {
+  const rest = (list || []).filter((s) => s.id !== incoming.id);
+  return [incoming, ...rest];
+}
+
+export function useQASessions() {
+  const queryClient = useQueryClient();
+
+  const query = useQuery<QASession[], Error>({
+    queryKey: QA_SESSIONS_QUERY_KEY,
+    queryFn: fetchQASessions,
+  });
+
+  const createMutation = useMutation({
+    mutationFn: createQASessionRequest,
+    onSuccess: (created) => {
+      const summary: QASession = {
+        id: created.id,
+        title: created.title,
+        company: created.company,
+        role: created.role,
+        jdText: created.jdText,
+        hasJd: created.hasJd,
+        messageCount: created.messageCount,
+        lastQuestion: created.lastQuestion,
+        createdAt: created.createdAt,
+        updatedAt: created.updatedAt,
+      };
+      queryClient.setQueryData<QASession[]>(QA_SESSIONS_QUERY_KEY, (old) =>
+        upsertSession(old, summary)
+      );
+      queryClient.setQueryData<QASessionDetail>(qaSessionDetailQueryKey(created.id), created);
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: updateQASessionRequest,
+    onSuccess: (updated) => {
+      queryClient.setQueryData<QASession[]>(QA_SESSIONS_QUERY_KEY, (old) =>
+        upsertSession(old, updated)
+      );
+      queryClient.setQueryData<QASessionDetail | undefined>(
+        qaSessionDetailQueryKey(updated.id),
+        (old) => (old ? { ...old, ...updated } : undefined)
+      );
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: deleteQASessionRequest,
+    onSuccess: (_void, sessionId) => {
+      queryClient.setQueryData<QASession[]>(QA_SESSIONS_QUERY_KEY, (old) =>
+        old ? old.filter((s) => s.id !== sessionId) : []
+      );
+      queryClient.removeQueries({ queryKey: qaSessionDetailQueryKey(sessionId) });
+    },
+  });
+
+  return {
+    sessions: query.data || [],
+    isLoading: query.isLoading,
+    error: query.error,
+    createSession: createMutation.mutateAsync,
+    isCreating: createMutation.isPending,
+    updateSession: updateMutation.mutateAsync,
+    isUpdating: updateMutation.isPending,
+    deleteSession: deleteMutation.mutateAsync,
+    isDeleting: deleteMutation.isPending,
+    deletingSessionId: deleteMutation.variables,
+  };
+}
+
+export function useQASessionDetail(sessionId: string | null) {
+  const queryClient = useQueryClient();
+
+  const query = useQuery<QASessionDetail, Error>({
+    queryKey: qaSessionDetailQueryKey(sessionId),
+    queryFn: () => fetchQASessionDetail(sessionId!),
+    enabled: Boolean(sessionId),
+  });
+
+  const askMutation = useMutation({
+    mutationFn: askQuestionRequest,
+    onSuccess: ({ session, message }) => {
+      queryClient.setQueryData<QASession[]>(QA_SESSIONS_QUERY_KEY, (old) =>
+        upsertSession(old, session)
+      );
+      queryClient.setQueryData<QASessionDetail | undefined>(
+        qaSessionDetailQueryKey(session.id),
+        (old) =>
+          old
+            ? { ...old, ...session, messages: [...old.messages, message] }
+            : { ...session, messages: [message] }
+      );
+    },
+  });
+
+  const deleteMessageMutation = useMutation({
+    mutationFn: deleteQAMessageRequest,
+    onSuccess: (_void, { sessionId: sid, messageId }) => {
+      queryClient.setQueryData<QASessionDetail | undefined>(
+        qaSessionDetailQueryKey(sid),
+        (old) =>
+          old
+            ? {
+                ...old,
+                messageCount: Math.max(0, old.messageCount - 1),
+                messages: old.messages.filter((m) => m.id !== messageId),
+              }
+            : undefined
+      );
+      queryClient.invalidateQueries({ queryKey: QA_SESSIONS_QUERY_KEY });
+    },
+  });
+
+  return {
+    session: query.data ?? null,
+    isLoading: query.isLoading,
+    error: query.error,
+    askQuestion: askMutation.mutateAsync,
+    isAsking: askMutation.isPending,
+    askError: askMutation.error,
+    resetAskError: askMutation.reset,
+    deleteMessage: deleteMessageMutation.mutateAsync,
+    isDeletingMessage: deleteMessageMutation.isPending,
+    deletingMessageId: deleteMessageMutation.variables?.messageId,
+  };
+}

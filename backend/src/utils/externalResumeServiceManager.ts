@@ -267,3 +267,48 @@ export async function dispatchResumeWorkflow(
     throw new Error(`Failed to dispatch workflow resume (${res.status}): ${text}`);
   }
 }
+
+export interface QAAnswerPayload {
+  question: string;
+  jdText?: string;
+  company?: string | null;
+  role?: string | null;
+  history?: { question: string; answer: string }[];
+}
+
+export interface QAAnswerResult {
+  answer: string;
+  provider?: string;
+  model?: string;
+  latencyMs?: number;
+}
+
+export async function dispatchQuestionAnswer(
+  payload: QAAnswerPayload
+): Promise<QAAnswerResult> {
+  await ensureExternalResumeService();
+  const res = await fetch(`${SERVICE_BASE_URL}/qa/answer`, {
+    method: "POST",
+    headers: buildInternalHeaders(),
+    body: JSON.stringify({
+      question: payload.question,
+      jd_text: payload.jdText || "",
+      company: payload.company || null,
+      role: payload.role || null,
+      history: payload.history || [],
+    }),
+    signal: AbortSignal.timeout(45000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let detail = text;
+    try {
+      const parsed = JSON.parse(text) as { detail?: string };
+      if (parsed?.detail) detail = parsed.detail;
+    } catch {
+      // keep raw text
+    }
+    throw new Error(`Question answering service failed (${res.status}): ${detail}`);
+  }
+  return (await res.json()) as QAAnswerResult;
+}
