@@ -1,58 +1,97 @@
 # Jobora Frontend
 
 ## What is this?
-The frontend directory contains the user interface for Jobora. It is a modern, responsive web application that allows users to view AI-matched eligible jobs, trigger automation bots, and analyze job application statistics through an interactive dashboard.
+
+The `frontend/` directory contains Jobora's web dashboard. It lets you trigger and monitor scraping/AI workers, review eligible matches, run external resume tailoring workflows, draft application Q&A answers, generate outreach emails, and inspect job-search analytics.
 
 ## Technologies Used
-- **React 19:** The core UI library.
-- **Vite:** The lightning-fast build tool and development server.
-- **TypeScript:** For static typing and robust developer experience.
-- **Tailwind CSS v4 & shadcn/ui:** For rapid, utility-first styling and beautiful pre-built components.
-- **React Query:** For powerful asynchronous state management and data fetching.
-- **Recharts:** For rendering dynamic analytics charts.
 
-## How it works
-1. **Data Fetching:** The frontend uses React Query to fetch lists of eligible jobs, analytics data, and automation statuses directly from the backend API.
-2. **User Interaction:** Users can view job details in a modal, manually toggle jobs as applied or expired, and trigger the background scraping bot with a click of a button.
-3. **Data Visualization:** The analytics page takes raw data from the backend and renders it into insightful charts and summary cards using Recharts.
+- **React 19 & TypeScript:** Core UI library and static typing.
+- **Vite 8:** Development server and production bundler.
+- **Tailwind CSS v4 & shadcn/ui (`@base-ui/react`):** Utility-first styling and accessible UI primitives.
+- **React Router DOM v7:** Client-side navigation across workspace views.
+- **TanStack React Query v5:** Server state caching, mutations, and refetching.
+- **Axios:** HTTP client for REST calls.
+- **Recharts v3:** Interactive analytics charts.
+- **Lucide React:** Iconography.
 
-## Architecture
-The application is structured for maintainability and modularity:
+## Pages & Routes
 
-- **API Layer:** All backend interactions and React Query hooks are centralized in the `src/api` folder, separating data fetching logic from UI components.
-- **Feature Modules:** The application uses a page-based architecture (e.g., `src/pages/eligible-jobs`, `src/pages/analytics`), where each page encapsulates its own specific sub-components and logic.
-- **Shared Components:** Common layout elements (Header, Sidebar, Footer) and primitive UI elements (buttons, dialogs from `shadcn/ui`) are stored in `src/components` for reusability.
-- **Client-Side Routing:** Uses React Router to seamlessly navigate between the job grid and the analytics dashboard without reloading the page.
+Defined in [`src/App.tsx`](./src/App.tsx) and linked from [`src/components/Sidebar.tsx`](./src/components/Sidebar.tsx):
+
+| Route | Page | Purpose |
+| :--- | :--- | :--- |
+| `/` | `JobFinder` | Start/stop browser scraping automation and AI worker pool, monitor live SSE status, check embedding index status, and manage pending queued jobs (apply, remove, undo, clear). |
+| `/eligible` | `JobGrid` | Browse AI-matched eligible jobs, inspect match diagnostics in modals, download tailored 1-page PDF resumes, and update job statuses. |
+| `/resume-creation` | `ResumeCreation` | Paste an external JD to create a tailored resume through a live SSE-streamed multi-agent workflow with approval decisions, status tracking, and PDF download. |
+| `/question-answering` | `QuestionAnswering` | Manage isolated per-job Q&A sessions with processed JD context and draft concise, profile-grounded application answers. |
+| `/email-generator` | `EmailGenerator` | Paste raw notes or a JD to extract details, suggest the best resume track, generate recruiter outreach emails, and browse saved history. |
+| `/analytics` | `Analytics` | Filterable summary cards, time-series/breakdown charts, and paginated job table with modal details. |
+
+## Directory Structure
+
+```text
+frontend/
+├── package.json
+├── vite.config.ts
+└── src/
+    ├── App.tsx                       # Router & React Query provider
+    ├── main.tsx                      # Entry point
+    ├── api/
+    │   ├── constants.ts              # BASE_URL & typed endpoint builders
+    │   ├── queries.ts                # Core automation, jobs, & analytics hooks
+    │   ├── resumeCreation.ts         # External resume workflow API & SSE helpers
+    │   ├── questionAnswering.ts      # Q&A session & message hooks
+    │   └── emailGenerator.ts         # Email generation & history hooks
+    ├── components/                   # Shared layout (Sidebar, Header, Footer), status badges/dropdowns, shadcn/ui primitives
+    ├── lib/utils.ts                  # Classname utilities
+    ├── pages/
+    │   ├── job-finder/
+    │   ├── eligible-jobs/
+    │   ├── resume-creation/
+    │   ├── question-answering/
+    │   ├── email-generator/
+    │   └── analytics/
+    └── types/index.ts                # Shared TypeScript interfaces
+```
+
+## Architecture Notes
+
+- **Centralized API Layer:** Endpoint paths live in [`src/api/constants.ts`](./src/api/constants.ts) and feature-specific hooks live alongside them in `src/api/`.
+- **Real-Time Updates:** Uses Server-Sent Events (SSE) for automation/AI worker telemetry (`/api/automation/stream`) and external resume workflow progress (`/api/resume-creation/workflows/stream`).
+- **Feature-Based Pages:** Each route under `src/pages/` encapsulates its own components and formatting helpers.
 
 ---
 
 ## How to Run
 
-Follow these steps to run the frontend server locally.
-
-**Note:** The command examples below use `E:\FullStack\Jobora\frontend>`, but you should navigate to the `frontend` directory wherever the project is located on your local machine.
-
 ### 1. Install Dependencies
-Ensure you have Node.js installed, then install the required npm packages:
+
+Navigate to `frontend/` and install packages:
 
 ```bash
-E:\FullStack\Jobora\frontend> npm install
+npm install
 ```
 
 ### 2. Configure Environment Variables
-Create a `.env` file in the `frontend` directory and populate it with the necessary variables. Here is an explanation of what each variable does:
+
+Create a `.env` file in `frontend/`:
 
 ```env
-# API Configuration
-VITE_SERVER_URL=http://localhost:2402  # The URL of your local backend API server
+# Backend Express API base URL (Required)
+VITE_SERVER_URL=http://localhost:2402
 ```
 
-### 3. Start the Project
-Run the following command to start the Vite development server (which supports extremely fast hot-reloading):
+### 3. Available Scripts
 
 ```bash
-E:\FullStack\Jobora\frontend> npm run dev
+npm run dev      # Start Vite dev server with HMR
+npm run build    # Type-check (tsc -b) and build production bundle to dist/
+npm run lint     # Run ESLint across the project
+npm run preview  # Preview the built dist/ bundle locally
 ```
+
+> To launch both `frontend/` and `backend/` together, run `npm run dev` from the repository root.
 
 ---
 

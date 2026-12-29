@@ -1,7 +1,7 @@
 # Jobora
 
 <p align="center">
-  <em>An autonomous full-stack job application and analytics platform.</em>
+  <em>An autonomous full-stack job discovery, AI matching, resume tailoring, and application platform.</em>
 </p>
 
 <p align="center">
@@ -9,7 +9,8 @@
 </p>
 
 ## 📖 What is this?
-Jobora is an intelligent, end-to-end automation system designed to take the hassle out of finding and applying for jobs. It automatically scrapes various job portals, cleans and processes the job descriptions using AI (LLMs), evaluates them against a personal profile, and presents the eligible matches on a beautiful, interactive dashboard along with detailed application analytics.
+
+Jobora is an end-to-end job search and application workspace. It automates scraping and auto-applying across major job portals, evaluates each posting against a candidate profile using a multi-agent Python AI pipeline, builds tailored 1-page ATS-safe PDF resumes (with grounding checks and semantic reuse), assists with application Q&A and recruiter outreach emails, and tracks everything in an interactive analytics dashboard.
 
 ## 📸 Screenshots
 
@@ -34,58 +35,69 @@ Jobora is an intelligent, end-to-end automation system designed to take the hass
   <img src="./assets/Eligible%20Opportunities.png" alt="Eligible Opportunities" width="800"/>
 </p>
 
+## ✨ Key Features
+
+- **Automated Scraping & Auto-Apply:** Concurrently scrapes **LinkedIn, Instahyre, Wellfound, Naukri, and Cutshort** via a local authenticated Microsoft Edge instance (`puppeteer-core`), with auto-apply support and duplicate checks.
+- **Multi-Agent AI Pipeline:** Consumes queued jobs from Redis Streams and runs an `AgentCoordinator` pipeline (`JobEligibilityAgent` → `ResumeSelectionAgent` → `ResumeCreationAgent` / `ResumeEvaluationAgent` / `ResumeMatchingAgent` / `SelectionProbabilityAgent` / `ResumeOptimizationAgent`).
+- **Tailored 1-Page Resume Engine:** Optimizes LaTeX templates into strict 1-page PDFs via PyTinyTeX (`lualatex`), verifies claims against the candidate profile (`grounding_verifier.py`), enforces formatting rules, and indexes generated PDFs in PostgreSQL `pgvector` for semantic reuse.
+- **External Resume Creation Studio:** Paste any external job description in the UI to run a live, approval-gated resume creation workflow streamed over Server-Sent Events (SSE).
+- **Application Q&A Workspace:** Create isolated per-job Q&A sessions backed by processed JDs and the candidate profile to draft concise, factual application answers.
+- **Recruiter Email Generator:** Paste raw outreach notes or JDs to automatically extract company/role/recruiter details, suggest the best resume track, and generate concise outreach emails with persistent history.
+- **Unified Status & Analytics:** Single `jobs.status` enum (`review_pending`, `open_to_apply`, `applied`, `expired`, `not_eligible` — see [JOB_STATUS_RULES.md](./JOB_STATUS_RULES.md)) powering charts, summary cards, filters, and paginated tables.
+
 ## 🗂️ Project Structure
 
-The project is modular and separated into three distinct services. **For deep technical details, setup instructions, and environment variables, please refer to the dedicated READMEs inside each directory:**
+The repository is split into three services plus root dev scripts. **For deep technical details, environment variables, and setup instructions, see each module's README:**
 
-- **[`frontend/`](./frontend/README.md)**: The user-facing dashboard built with React 19, Vite, and Tailwind CSS. It allows you to view analytics, manage eligible jobs, and trigger the automation bots.
-- **[`backend/`](./backend/README.md)**: The core API server and automation engine built with Node.js and Express. It serves data to the frontend, manages the PostgreSQL & Redis databases, and orchestrates the Puppeteer-based web scraping bots on local Microsoft Edge instances.
-- **[`ai/`](./ai/README.md)**: The background worker application built with Python and LangGraph. It processes raw jobs from the queue, structures the text using Hugging Face LLMs, and evaluates the candidate's eligibility against their profile.
+- **[`frontend/`](./frontend/README.md):** React 19 + Vite + TypeScript dashboard (Job Finder, Eligible Opportunities, Resume Creation, Question Answering, Email Generator, Analytics).
+- **[`backend/`](./backend/README.md):** Node.js + Express 5 + TypeScript REST API, SSE streams, PostgreSQL/Redis integration, Puppeteer Edge automation engine, and Python subprocess managers.
+- **[`ai/`](./ai/README.md):** Python multi-agent worker pool (Redis Streams), FastAPI HTTP service (external resume workflows, Q&A, email generation), multi-provider LLM router, and LuaLaTeX resume engine.
+- **[`scripts/dev.mjs`](./scripts/dev.mjs):** Starts `backend/` and `frontend/` together, waits for readiness, and opens the dashboard URL in your browser.
+- **[`JOB_STATUS_RULES.md`](./JOB_STATUS_RULES.md):** Business rules for the unified `jobs.status` PostgreSQL enum.
 
 ## 🔗 Repository
+
 - **Repo Link:** [https://github.com/DhirajKarangale/Jobora](https://github.com/DhirajKarangale/Jobora)
 - **Branch:** `main`
 
 ## 🏗️ System Architecture
 
-The Jobora system operates through a carefully orchestrated data flow:
+```text
+Frontend (React 19 / Vite)
+   │  REST API + SSE
+   ▼
+Backend (Express 5 / TypeScript) ──► Microsoft Edge (Puppeteer) ──► LinkedIn / Instahyre / Wellfound / Naukri / Cutshort
+   │  PostgreSQL (jobs, workflows, qa_sessions, email_generations, resume_embeddings, llm_usage_logs)
+   │  Redis Streams (<REDIS_CONSUMER_PROCESS>, retries, DLQ)
+   ├──► Manages AI Worker Pool (ai/src/main.py)          ◄── Job queue evaluation & PDF resume creation
+   └──► Manages AI FastAPI Service (ai/src/external_resume/service.py, port 2405)
+                                                         ◄── External resumes, Q&A, Email generation
+```
 
-1. **Automation Trigger**: The user initiates the automation process from the **Frontend** dashboard. This sends an API request to the **Backend**.
-2. **Data Scraping**: The **Backend** launches a local instance of Microsoft Edge (utilizing an existing authenticated profile to bypass bot detection) and concurrently scrapes multiple job portals (LinkedIn, Instahyre, Wellfound, Naukri, Cutshort).
-3. **Data Storage & Queueing**: Raw job postings are saved directly to a **PostgreSQL** database. Simultaneously, the job IDs are pushed to a **Redis** stream (`jobora_process`) which acts as a message queue.
-4. **AI Processing Pipeline**: The **AI** background workers continuously poll the Redis queue. When a job ID is picked up, they:
-   - Fetch the raw data from PostgreSQL.
-   - Run a stateful AI pipeline (LangGraph) to *Clean* the HTML/noise and *Structure* the data (skills, salary, experience) into strict JSON formats.
-   - *Evaluate* the structured requirements against the candidate's local profile (`ai/profile/Dhiraj_Karangale_Profile.md`).
-5. **Final Output**: The AI worker updates the PostgreSQL record with the structured data and the final `is_eligible` boolean flag. This processed data is then instantly available to be visualized and managed on the **Frontend** dashboard.
+1. **Scraping & Queueing:** From the **Job Finder** page, the user triggers the backend automation engine. It launches local Microsoft Edge (reusing an authenticated profile), scrapes portals concurrently, deduplicates entries, saves raw jobs to PostgreSQL, and pushes job IDs to a Redis stream (`REDIS_CONSUMER_PROCESS`).
+2. **AI Worker Processing:** The Python worker pool (started manually or directly from the dashboard via `/api/automation/ai-worker/start`) consumes jobs with consumer groups and `XAUTOCLAIM` recovery. Each job runs through pre-LLM triage, hybrid eligibility filtering, resume track selection (`AI`, `MERN`, `Java`), 7-dimension scoring (`v2.0`), deterministic selection probability calculation, optional `pgvector` reuse, and up to 3 LaTeX optimization/grounding/compilation attempts.
+3. **Interactive AI Microservice:** The backend automatically launches and proxies to the local FastAPI service (`127.0.0.1:2405`) for on-demand **Resume Creation**, **Question Answering**, and **Email Generator** requests.
+4. **Dashboard & Lifecycle:** Results are persisted to PostgreSQL and surfaced in real time on the frontend via React Query and SSE.
 
 ## 🚀 How to Run the Project
 
 ### Quick Start (Frontend + Backend Together)
 
-Once dependencies and `.env` files are set up for `frontend/` and `backend/`, run both servers from the repository root in a single terminal:
+Once dependencies, PostgreSQL migrations (`backend/src/cloud/db/migrations/`), Redis, and `.env` files are configured for `frontend/`, `backend/`, and `ai/`, start both servers from the repository root:
 
 ```bash
 npm run dev
 ```
 
-Once both the backend and frontend are ready, the frontend URL opens automatically in your default browser. Press `Ctrl+C` to stop both servers cleanly. You can still run either one individually with `npm run dev:frontend` or `npm run dev:backend`.
+When both backend (`/health`) and frontend are ready, the frontend URL opens automatically in your default browser. Press `Ctrl+C` to stop both cleanly. You can also run them individually with `npm run dev:backend` or `npm run dev:frontend`.
 
-> The **AI Processor** (`ai/`) stays separate — start it in another terminal when you want to process queued jobs (see [ai/README.md](./ai/README.md)).
+> The backend automatically starts the **AI FastAPI Service** (`ai/src/external_resume/service.py`) for External Resume Creation, Q&A, and Email Generation. The **AI Job Queue Worker Pool** (`ai/src/main.py`) can be started from the **Job Finder** page in the UI or manually in a separate terminal (see [ai/README.md](./ai/README.md)).
 
-### Module Setup & Individual Commands
+### Module Setup Guides
 
-Each module has its own dependencies and environment setup:
-
-1. **Frontend**: Go to the `frontend` directory and read [frontend/README.md](./frontend/README.md)
-2. **Backend**: Go to the `backend` directory and read [backend/README.md](./backend/README.md)
-3. **AI Processor**: Go to the `ai` directory and read [ai/README.md](./ai/README.md)
-
-Generally, the flow for each module involves:
-- Navigating to the directory (`cd frontend`, `cd backend`, `cd ai`).
-- Installing dependencies (e.g., `npm install`, `pip install -r requirements.txt`).
-- Configuring `.env` files with necessary variables (Database credentials, API URLs, Hugging Face tokens).
-- Running the development/worker startup command (e.g., `npm run dev`, `python .\src\main.py`).
+1. **Frontend:** [frontend/README.md](./frontend/README.md) — install npm deps, configure `VITE_SERVER_URL`, run `npm run dev`.
+2. **Backend:** [backend/README.md](./backend/README.md) — install npm deps, apply SQL migrations, configure `.env`, run `npm run dev`.
+3. **AI Service & Workers:** [ai/README.md](./ai/README.md) — install Python deps, configure `.env` and `profile/`, run `python .\src\main.py` (or the FastAPI service standalone).
 
 ---
 
