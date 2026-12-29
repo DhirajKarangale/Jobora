@@ -168,12 +168,25 @@ export interface ResumeCreationWorkflow {
   updatedAt: string | null;
 }
 
+export interface QAProcessedJD {
+  company: string | null;
+  role: string | null;
+  domain: string;
+  experience: string;
+  requiredSkills: string[];
+  preferredSkills: string[];
+  responsibilities: string[];
+  summary: string;
+  keywords: string[];
+}
+
 export interface QASession {
   id: string;
   title: string;
   company: string | null;
   role: string | null;
   jdText: string;
+  processedJd: QAProcessedJD | null;
   hasJd: boolean;
   messageCount: number;
   lastQuestion: string | null;

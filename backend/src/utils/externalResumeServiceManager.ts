@@ -268,9 +268,66 @@ export async function dispatchResumeWorkflow(
   }
 }
 
+export interface QAProcessedJDResult {
+  company: string | null;
+  role: string | null;
+  domain: string;
+  experience: string;
+  requiredSkills: string[];
+  preferredSkills: string[];
+  responsibilities: string[];
+  summary: string;
+  keywords: string[];
+}
+
+export interface ProcessJDPayload {
+  jdText: string;
+  company?: string | null;
+  role?: string | null;
+}
+
+export interface ProcessJDResult {
+  cleanedJd: string;
+  company: string | null;
+  role: string | null;
+  processedJd: QAProcessedJDResult;
+  provider?: string | null;
+  model?: string | null;
+  latencyMs?: number | null;
+}
+
+export async function dispatchProcessJD(
+  payload: ProcessJDPayload
+): Promise<ProcessJDResult> {
+  await ensureExternalResumeService();
+  const res = await fetch(`${SERVICE_BASE_URL}/qa/process-jd`, {
+    method: "POST",
+    headers: buildInternalHeaders(),
+    body: JSON.stringify({
+      jd_text: payload.jdText,
+      company: payload.company || null,
+      role: payload.role || null,
+    }),
+    signal: AbortSignal.timeout(40000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let detail = text;
+    try {
+      const parsed = JSON.parse(text) as { detail?: string };
+      if (parsed?.detail) detail = parsed.detail;
+    } catch {
+      // keep raw text
+    }
+    throw new Error(`JD processing service failed (${res.status}): ${detail}`);
+  }
+  return (await res.json()) as ProcessJDResult;
+}
+
 export interface QAAnswerPayload {
   question: string;
   jdText?: string;
+  processedJd?: QAProcessedJDResult | null;
   company?: string | null;
   role?: string | null;
   history?: { question: string; answer: string }[];
@@ -293,6 +350,7 @@ export async function dispatchQuestionAnswer(
     body: JSON.stringify({
       question: payload.question,
       jd_text: payload.jdText || "",
+      processed_jd: payload.processedJd || null,
       company: payload.company || null,
       role: payload.role || null,
       history: payload.history || [],

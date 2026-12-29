@@ -4,11 +4,18 @@ import {
   createQASession,
   deleteQAMessage,
   deleteQASession,
+  deriveSessionTitle,
   getQASessionById,
   listQASessions,
   updateQASession,
+  type QAProcessedJD,
 } from "../cloud/db/questionAnswering.ts";
-import { dispatchQuestionAnswer } from "../utils/externalResumeServiceManager.ts";
+import {
+  dispatchProcessJD,
+  dispatchQuestionAnswer,
+} from "../utils/externalResumeServiceManager.ts";
+
+const MAX_JD_INPUT_CHARS = 40000;
 
 export async function listQASessionsHandler(_req: Request, res: Response): Promise<void> {
   try {
@@ -38,15 +45,115 @@ export async function getQASessionHandler(req: Request, res: Response): Promise<
 export async function createQASessionHandler(req: Request, res: Response): Promise<void> {
   try {
     const title = typeof req.body?.title === "string" ? req.body.title : undefined;
-    const company = typeof req.body?.company === "string" ? req.body.company : undefined;
-    const role = typeof req.body?.role === "string" ? req.body.role : undefined;
-    const jdText = typeof req.body?.jdText === "string" ? req.body.jdText : "";
+    const rawCompany = typeof req.body?.company === "string" ? req.body.company.trim() || undefined : undefined;
+    const rawRole = typeof req.body?.role === "string" ? req.body.role.trim() || undefined : undefined;
+    const rawJdText = typeof req.body?.jdText === "string" ? req.body.jdText.trim() : "";
+    const shouldProcessJd = req.body?.processJd !== false && rawJdText.length > 0;
 
-    const session = await createQASession({ title, company, role, jdText });
+    if (rawJdText.length > MAX_JD_INPUT_CHARS) {
+      res.status(400).json({ error: "Job description is too long (max 40,000 characters)." });
+      return;
+    }
+
+    let finalJdText = rawJdText;
+    let finalCompany = rawCompany;
+    let finalRole = rawRole;
+    let processedJd: QAProcessedJD | null = null;
+
+    if (shouldProcessJd) {
+      const processed = await dispatchProcessJD({
+        jdText: rawJdText,
+        company: rawCompany ?? null,
+        role: rawRole ?? null,
+      });
+      finalJdText = processed.cleanedJd;
+      finalCompany = rawCompany || processed.company || undefined;
+      finalRole = rawRole || processed.role || undefined;
+      processedJd = processed.processedJd;
+    }
+
+    const session = await createQASession({
+      title,
+      company: finalCompany,
+      role: finalRole,
+      jdText: finalJdText,
+      processedJd,
+    });
     res.status(201).json({ session: { ...session, messages: [] } });
   } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to create Q&A session";
     console.error("Failed to create Q&A session:", error);
-    res.status(500).json({ error: "Failed to create Q&A session" });
+    res.status(502).json({ error: message });
+  }
+}
+
+export async function submitSessionJDHandler(req: Request, res: Response): Promise<void> {
+  try {
+    const sessionId = String(req.params.sessionId || "").trim();
+    const rawJdText = typeof req.body?.jdText === "string" ? req.body.jdText.trim() : "";
+    const rawCompany =
+      req.body?.company === null
+        ? null
+        : typeof req.body?.company === "string"
+        ? req.body.company.trim() || null
+        : undefined;
+    const rawRole =
+      req.body?.role === null
+        ? null
+        : typeof req.body?.role === "string"
+        ? req.body.role.trim() || null
+        : undefined;
+
+    if (!rawJdText) {
+      res.status(400).json({ error: "Please paste a job description before submitting." });
+      return;
+    }
+    if (rawJdText.length > MAX_JD_INPUT_CHARS) {
+      res.status(400).json({ error: "Job description is too long (max 40,000 characters)." });
+      return;
+    }
+
+    const existing = await getQASessionById(sessionId);
+    if (!existing) {
+      res.status(404).json({ error: "Session not found" });
+      return;
+    }
+
+    const companyHint = rawCompany !== undefined ? rawCompany : existing.company;
+    const roleHint = rawRole !== undefined ? rawRole : existing.role;
+
+    const processed = await dispatchProcessJD({
+      jdText: rawJdText,
+      company: companyHint,
+      role: roleHint,
+    });
+
+    const nextCompany = rawCompany !== undefined ? rawCompany || processed.company : existing.company || processed.company;
+    const nextRole = rawRole !== undefined ? rawRole || processed.role : existing.role || processed.role;
+
+    const isDefaultTitle = existing.title.trim().toLowerCase() === "new session";
+    const nextTitle = isDefaultTitle
+      ? deriveSessionTitle({ role: nextRole, company: nextCompany })
+      : undefined;
+
+    const updated = await updateQASession(sessionId, {
+      title: nextTitle,
+      company: nextCompany,
+      role: nextRole,
+      jdText: processed.cleanedJd,
+      processedJd: processed.processedJd,
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: "Session not found" });
+      return;
+    }
+
+    res.json({ session: updated });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to process job description";
+    console.error("Failed to process and save session JD:", error);
+    res.status(502).json({ error: message });
   }
 }
 
@@ -58,6 +165,7 @@ export async function updateQASessionHandler(req: Request, res: Response): Promi
       company?: string | null;
       role?: string | null;
       jdText?: string;
+      processedJd?: QAProcessedJD | null;
     } = {};
 
     if (typeof req.body?.title === "string") payload.title = req.body.title;
@@ -67,7 +175,12 @@ export async function updateQASessionHandler(req: Request, res: Response): Promi
     if (req.body?.role === null || typeof req.body?.role === "string") {
       payload.role = req.body.role;
     }
-    if (typeof req.body?.jdText === "string") payload.jdText = req.body.jdText;
+    if (typeof req.body?.jdText === "string") {
+      payload.jdText = req.body.jdText;
+      if (!req.body.jdText.trim()) {
+        payload.processedJd = null;
+      }
+    }
 
     const session = await updateQASession(sessionId, payload);
     if (!session) {
@@ -100,8 +213,6 @@ export async function askQuestionHandler(req: Request, res: Response): Promise<v
   try {
     const sessionId = String(req.params.sessionId || "").trim();
     const question = typeof req.body?.question === "string" ? req.body.question.trim() : "";
-    const overrideJdText =
-      typeof req.body?.jdText === "string" ? req.body.jdText : undefined;
 
     if (!question) {
       res.status(400).json({ error: "Please enter a question." });
@@ -118,15 +229,7 @@ export async function askQuestionHandler(req: Request, res: Response): Promise<v
       return;
     }
 
-    // If caller supplied an updated JD along with the question, persist it first.
-    let activeJd = existing.jdText;
-    if (overrideJdText !== undefined && overrideJdText.trim() !== existing.jdText.trim()) {
-      const updated = await updateQASession(sessionId, { jdText: overrideJdText });
-      if (updated) {
-        activeJd = updated.jdText;
-      }
-    }
-
+    // Reuse the session's submitted, processed JD and metadata across every question.
     const history = existing.messages.slice(-6).map((m) => ({
       question: m.question,
       answer: m.answer,
@@ -134,7 +237,8 @@ export async function askQuestionHandler(req: Request, res: Response): Promise<v
 
     const aiResult = await dispatchQuestionAnswer({
       question,
-      jdText: activeJd,
+      jdText: existing.jdText,
+      processedJd: existing.processedJd,
       company: existing.company,
       role: existing.role,
       history,

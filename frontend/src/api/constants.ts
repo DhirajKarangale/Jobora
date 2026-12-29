@@ -25,6 +25,7 @@ export const ENDPOINTS = {
   RESUME_CREATION_DOWNLOAD: (id: string) => `/api/resume-creation/workflows/${encodeURIComponent(id)}/download`,
   QA_SESSIONS: "/api/qa/sessions",
   QA_SESSION: (id: string) => `/api/qa/sessions/${encodeURIComponent(id)}`,
+  QA_SUBMIT_JD: (id: string) => `/api/qa/sessions/${encodeURIComponent(id)}/jd`,
   QA_ASK: (id: string) => `/api/qa/sessions/${encodeURIComponent(id)}/ask`,
   QA_DELETE_MESSAGE: (sessionId: string, messageId: string) =>
     `/api/qa/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}`,

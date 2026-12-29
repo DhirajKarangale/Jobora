@@ -11,6 +11,8 @@ export function QuestionAnswering() {
     error: sessionsError,
     createSession,
     isCreating,
+    submitSessionJD,
+    isSubmittingJD,
     updateSession,
     isUpdating,
     deleteSession,
@@ -54,10 +56,37 @@ export function QuestionAnswering() {
     setSelectedId(null);
   };
 
+  const handleSubmitJD = async (payload: {
+    sessionId: string | null;
+    jdText: string;
+    company?: string | null;
+    role?: string | null;
+  }) => {
+    if (payload.sessionId) {
+      return submitSessionJD({
+        sessionId: payload.sessionId,
+        jdText: payload.jdText,
+        company: payload.company,
+        role: payload.role,
+      });
+    }
+    // Draft session: create + clean/process/save JD atomically in one request.
+    const created = await createSession({
+      jdText: payload.jdText,
+      company: payload.company || undefined,
+      role: payload.role || undefined,
+      processJd: true,
+    });
+    if (activeSessionIdRef.current === null) {
+      setDraftMode(false);
+      setSelectedId(created.id);
+    }
+    return created;
+  };
+
   const handleCreateAndAsk = async (
     payload: {
       question: string;
-      jdText?: string;
       company?: string;
       role?: string;
     },
@@ -66,9 +95,9 @@ export function QuestionAnswering() {
     }
   ) => {
     const created = await createSession({
-      jdText: payload.jdText,
       company: payload.company,
       role: payload.role,
+      processJd: false,
     });
     options?.onSessionCreated?.(created.id);
     // Only navigate to the newly created session if the user is still on the draft view.
@@ -98,7 +127,7 @@ export function QuestionAnswering() {
           Question Answering
         </h1>
         <p className="text-sm md:text-base text-muted-foreground">
-          Get short, direct, natural answers to job application and JD-related questions using your profile.
+          Submit a job description once to reuse it across every question, or ask directly using your profile.
         </p>
       </div>
 
@@ -135,6 +164,8 @@ export function QuestionAnswering() {
             isLoadingSession={isLoadingDetail}
             onAsk={askQuestion}
             onCreateAndAsk={handleCreateAndAsk}
+            onSubmitJD={handleSubmitJD}
+            isSubmittingJD={isSubmittingJD || isCreating}
             onUpdateSession={updateSession}
             isUpdatingSession={isUpdating}
             onDeleteMessage={deleteMessage}

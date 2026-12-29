@@ -10,7 +10,9 @@ import {
   FileText,
   Loader2,
   Pencil,
+  RefreshCw,
   Send,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -18,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import type { QAMessage, QASessionDetail } from "@/types";
+import type { QAMessage, QASession, QASessionDetail } from "@/types";
 
 const DRAFT_SESSION_KEY = "__draft__";
 
@@ -26,11 +28,10 @@ interface SessionWorkspaceProps {
   session: QASessionDetail | null;
   activeSessionId: string | null;
   isLoadingSession: boolean;
-  onAsk: (payload: { sessionId: string; question: string; jdText?: string }) => Promise<unknown>;
+  onAsk: (payload: { sessionId: string; question: string }) => Promise<unknown>;
   onCreateAndAsk: (
     payload: {
       question: string;
-      jdText?: string;
       company?: string;
       role?: string;
     },
@@ -38,6 +39,13 @@ interface SessionWorkspaceProps {
       onSessionCreated?: (sessionId: string) => void;
     }
   ) => Promise<unknown>;
+  onSubmitJD: (payload: {
+    sessionId: string | null;
+    jdText: string;
+    company?: string | null;
+    role?: string | null;
+  }) => Promise<QASession>;
+  isSubmittingJD: boolean;
   onUpdateSession: (payload: {
     sessionId: string;
     title?: string;
@@ -130,6 +138,8 @@ export function SessionWorkspace({
   isLoadingSession,
   onAsk,
   onCreateAndAsk,
+  onSubmitJD,
+  isSubmittingJD,
   onUpdateSession,
   isUpdatingSession,
   onDeleteMessage,
@@ -189,7 +199,7 @@ export function SessionWorkspace({
   const [jdDraft, setJdDraft] = useState("");
   const [roleDraft, setRoleDraft] = useState("");
   const [companyDraft, setCompanyDraft] = useState("");
-  const [jdSavedFlash, setJdSavedFlash] = useState(false);
+  const [jdFlashLabel, setJdFlashLabel] = useState<string | null>(null);
 
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
@@ -210,7 +220,7 @@ export function SessionWorkspace({
       setTitleDraft(session?.title || "");
       setEditingTitle(false);
       setJdExpanded(!session);
-      setJdSavedFlash(false);
+      setJdFlashLabel(null);
       prevMsgCountRef.current = session?.messages.length ?? 0;
     }
   }, [session, isLoadingSession]);
@@ -224,37 +234,58 @@ export function SessionWorkspace({
     prevMsgCountRef.current = count;
   }, [session?.messages.length, pendingQuestion]);
 
-  const hasUnsavedJdChanges =
-    Boolean(session) &&
-    (jdDraft.trim() !== (session?.jdText || "").trim() ||
-      roleDraft.trim() !== (session?.role || "").trim() ||
-      companyDraft.trim() !== (session?.company || "").trim());
+  const hasSubmittedJd = Boolean(session?.hasJd && session.jdText.trim().length > 0);
+  const processedJd = hasSubmittedJd ? session?.processedJd ?? null : null;
 
-  const handleSaveContext = async () => {
-    if (!session) return;
-    const targetKey = session.id;
+  const hasUnsavedJdChanges = hasSubmittedJd
+    ? jdDraft.trim() !== (session?.jdText || "").trim() ||
+      roleDraft.trim() !== (session?.role || "").trim() ||
+      companyDraft.trim() !== (session?.company || "").trim()
+    : jdDraft.trim().length > 0;
+
+  const showFlash = (label: string) => {
+    setJdFlashLabel(label);
+    setTimeout(() => {
+      setJdFlashLabel((cur) => (cur === label ? null : cur));
+    }, 2200);
+  };
+
+  const handleSubmitOrUpdateJD = async () => {
+    const cleanJd = jdDraft.trim();
+    if (!cleanJd || isSubmittingJD) return;
+
+    const targetKey = activeKey;
+    const wasUpdate = hasSubmittedJd;
     setErrorForKey(targetKey, null);
     try {
-      await onUpdateSession({
-        sessionId: targetKey,
-        jdText: jdDraft.trim(),
+      const saved = await onSubmitJD({
+        sessionId: session?.id ?? null,
+        jdText: cleanJd,
         role: roleDraft.trim() || null,
         company: companyDraft.trim() || null,
       });
-      setJdSavedFlash(true);
-      setTimeout(() => setJdSavedFlash(false), 1800);
+      // Sync local inputs to the cleaned JD and extracted metadata.
+      setJdDraft(saved.jdText || "");
+      setRoleDraft(saved.role || "");
+      setCompanyDraft(saved.company || "");
+      setTitleDraft(saved.title || "");
+      prevSessionIdRef.current = saved.id;
+      showFlash(wasUpdate ? "JD Updated" : "JD Submitted");
     } catch (err) {
-      setErrorForKey(
-        targetKey,
-        err instanceof Error ? err.message : "Failed to save job description."
-      );
+      const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
+      const msg =
+        axiosLike?.response?.data?.error ||
+        (err instanceof Error ? err.message : "Failed to process job description.");
+      setErrorForKey(targetKey, msg);
     }
   };
 
   const handleClearJd = async () => {
     setJdDraft("");
+    setJdFlashLabel(null);
     if (!session) return;
     const targetKey = session.id;
+    setErrorForKey(targetKey, null);
     try {
       await onUpdateSession({
         sessionId: targetKey,
@@ -309,13 +340,11 @@ export function SessionWorkspace({
         await onAsk({
           sessionId: targetKey,
           question: cleanQuestion,
-          jdText: hasUnsavedJdChanges ? jdDraft : undefined,
         });
       } else {
         await onCreateAndAsk(
           {
             question: cleanQuestion,
-            jdText: jdDraft.trim() || undefined,
             role: roleDraft.trim() || undefined,
             company: companyDraft.trim() || undefined,
           },
@@ -344,8 +373,6 @@ export function SessionWorkspace({
     }
   };
 
-  const jdIsActive = session ? jdDraft.trim().length > 0 : jdDraft.trim().length > 0;
-
   if (isLoadingSession && !session) {
     return (
       <div className="bg-card border border-border rounded-xl shadow-sm h-full min-h-[420px] flex items-center justify-center">
@@ -353,6 +380,11 @@ export function SessionWorkspace({
       </div>
     );
   }
+
+  const jdButtonDisabled =
+    isSubmittingJD ||
+    !jdDraft.trim() ||
+    (hasSubmittedJd && !hasUnsavedJdChanges && !jdFlashLabel);
 
   return (
     <div className="bg-card border border-border rounded-xl shadow-sm flex flex-col h-full min-h-[420px] overflow-hidden">
@@ -420,7 +452,7 @@ export function SessionWorkspace({
               <div>
                 <h2 className="text-base font-bold text-foreground">New Session</h2>
                 <p className="text-xs text-muted-foreground">
-                  Add a job description if you want, or jump straight to your question.
+                  Paste and submit a JD for tailored answers, or jump straight to your question.
                 </p>
               </div>
             )}
@@ -434,9 +466,9 @@ export function SessionWorkspace({
             className="h-8 px-3 text-xs font-semibold cursor-pointer shrink-0"
           >
             <FileText className="w-3.5 h-3.5 mr-1.5 text-indigo-500" />
-            {jdIsActive ? "Job Description" : "Add JD (Optional)"}
-            {jdIsActive && (
-              <span className="ml-1.5 h-1.5 w-1.5 rounded-full bg-indigo-500" />
+            {hasSubmittedJd ? "Job Description" : "Add JD (Optional)"}
+            {hasSubmittedJd && (
+              <span className="ml-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500" />
             )}
             {jdExpanded ? (
               <ChevronUp className="w-3.5 h-3.5 ml-1" />
@@ -455,8 +487,9 @@ export function SessionWorkspace({
                 <Input
                   value={roleDraft}
                   onChange={(e) => setRoleDraft(e.target.value)}
-                  placeholder="Role title (optional)"
+                  placeholder="Role title (auto-extracted if empty)"
                   className="pl-8 h-8 text-xs bg-background"
+                  disabled={isSubmittingJD}
                 />
               </div>
               <div className="relative">
@@ -464,62 +497,122 @@ export function SessionWorkspace({
                 <Input
                   value={companyDraft}
                   onChange={(e) => setCompanyDraft(e.target.value)}
-                  placeholder="Company name (optional)"
+                  placeholder="Company name (auto-extracted if empty)"
                   className="pl-8 h-8 text-xs bg-background"
+                  disabled={isSubmittingJD}
                 />
               </div>
             </div>
 
             <Textarea
               value={jdDraft}
-              onChange={(e) => setJdDraft(e.target.value)}
-              placeholder="Paste the Job Description here (optional). Answers will use both your profile and this JD."
-              className="min-h-[100px] max-h-[220px] resize-y text-xs leading-relaxed bg-background"
+              onChange={(e) => {
+                setJdDraft(e.target.value);
+                if (jdFlashLabel) setJdFlashLabel(null);
+              }}
+              placeholder="Paste the Job Description here, then click Submit JD to clean, process, and save it for all questions in this session."
+              className="min-h-[110px] max-h-[240px] resize-y text-xs leading-relaxed bg-background"
+              disabled={isSubmittingJD}
             />
+
+            {hasUnsavedJdChanges && jdDraft.trim().length > 0 && !isSubmittingJD && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                {hasSubmittedJd
+                  ? "Unsaved JD changes. Click Update JD to process and apply them to future answers."
+                  : "Click Submit JD to process and save this JD for reuse across all questions in this session."}
+              </p>
+            )}
+
+            {/* Processed JD Metadata Summary */}
+            {processedJd && (
+              <div className="rounded-md border border-emerald-500/25 bg-emerald-500/5 p-2.5 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
+                    <Sparkles className="w-3 h-3" />
+                    JD Processed
+                  </span>
+                  {processedJd.domain && (
+                    <Badge variant="outline" className="text-[10px] h-4.5 px-1.5 bg-background">
+                      {processedJd.domain}
+                    </Badge>
+                  )}
+                  {processedJd.experience && (
+                    <Badge variant="outline" className="text-[10px] h-4.5 px-1.5 bg-background">
+                      {processedJd.experience}
+                    </Badge>
+                  )}
+                </div>
+                {processedJd.requiredSkills.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {processedJd.requiredSkills.slice(0, 12).map((skill) => (
+                      <Badge
+                        key={skill}
+                        variant="secondary"
+                        className="text-[10px] font-medium h-4.5 px-1.5"
+                      >
+                        {skill}
+                      </Badge>
+                    ))}
+                    {processedJd.requiredSkills.length > 12 && (
+                      <span className="text-[10px] text-muted-foreground self-center">
+                        +{processedJd.requiredSkills.length - 12} more
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] text-muted-foreground tabular-nums">
                 {jdDraft.trim().length > 0
                   ? `${jdDraft.trim().length.toLocaleString()} chars`
-                  : "No JD added"}
+                  : "No JD added (using profile only)"}
               </span>
 
               <div className="flex items-center gap-2">
-                {jdDraft.trim().length > 0 && (
+                {(jdDraft.trim().length > 0 || hasSubmittedJd) && (
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
                     onClick={() => void handleClearJd()}
-                    disabled={isUpdatingSession}
+                    disabled={isUpdatingSession || isSubmittingJD}
                     className="h-7 px-2.5 text-xs text-muted-foreground hover:text-destructive cursor-pointer"
                   >
                     Clear JD
                   </Button>
                 )}
-                {session && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => void handleSaveContext()}
-                    disabled={isUpdatingSession || (!hasUnsavedJdChanges && !jdSavedFlash)}
-                    className="h-7 px-3 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer"
-                  >
-                    {isUpdatingSession ? (
-                      <>
-                        <Loader2 className="w-3 h-3 mr-1 animate-spin" />
-                        Saving...
-                      </>
-                    ) : jdSavedFlash ? (
-                      <>
-                        <Check className="w-3 h-3 mr-1" />
-                        Saved
-                      </>
-                    ) : (
-                      "Save JD"
-                    )}
-                  </Button>
-                )}
+
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void handleSubmitOrUpdateJD()}
+                  disabled={jdButtonDisabled}
+                  className="h-7 px-3 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer"
+                >
+                  {isSubmittingJD ? (
+                    <>
+                      <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                      {hasSubmittedJd ? "Updating JD..." : "Processing JD..."}
+                    </>
+                  ) : jdFlashLabel ? (
+                    <>
+                      <Check className="w-3 h-3 mr-1" />
+                      {jdFlashLabel}
+                    </>
+                  ) : hasSubmittedJd ? (
+                    <>
+                      <RefreshCw className="w-3 h-3 mr-1" />
+                      Update JD
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-3 h-3 mr-1" />
+                      Submit JD
+                    </>
+                  )}
+                </Button>
               </div>
             </div>
           </div>
@@ -535,7 +628,7 @@ export function SessionWorkspace({
             </p>
             <p className="text-xs max-w-md">
               Answers are short, direct, written in plain English from your profile
-              {jdIsActive ? " and the JD above." : "."}
+              {hasSubmittedJd ? " and the submitted JD above." : "."}
             </p>
           </div>
         ) : (
@@ -593,7 +686,7 @@ export function SessionWorkspace({
                 void handleSubmit();
               }
             }}
-            placeholder="Ask a question (e.g. 'Why do you want to join us?' or 'Tell me about a project you built')..."
+            placeholder="Ask a question (e.g. 'Tell me about a relevant project' or 'What are your key skills?')..."
             className="min-h-[48px] max-h-[140px] resize-y text-sm bg-background flex-1"
             disabled={isAskingActive}
           />
@@ -615,8 +708,15 @@ export function SessionWorkspace({
 
         <div className="flex items-center justify-between text-[11px] text-muted-foreground">
           <span>Enter to send · Shift+Enter for new line</span>
-          <Badge variant="outline" className="text-[10px] font-medium h-5 px-2">
-            {jdIsActive ? "Profile + JD" : "Profile only"}
+          <Badge
+            variant="outline"
+            className="text-[10px] font-medium h-5 px-2"
+          >
+            {hasSubmittedJd
+              ? hasUnsavedJdChanges
+                ? "Profile + Saved JD (updates pending)"
+                : "Profile + JD"
+              : "Profile only"}
           </Badge>
         </div>
       </form>

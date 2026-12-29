@@ -22,8 +22,20 @@ export async function createQASessionRequest(payload: {
   company?: string;
   role?: string;
   jdText?: string;
+  processJd?: boolean;
 }): Promise<QASessionDetail> {
   const res = await api.post<{ session: QASessionDetail }>(ENDPOINTS.QA_SESSIONS, payload);
+  return res.data.session;
+}
+
+export async function submitSessionJDRequest(payload: {
+  sessionId: string;
+  jdText: string;
+  company?: string | null;
+  role?: string | null;
+}): Promise<QASession> {
+  const { sessionId, ...body } = payload;
+  const res = await api.post<{ session: QASession }>(ENDPOINTS.QA_SUBMIT_JD(sessionId), body);
   return res.data.session;
 }
 
@@ -46,13 +58,11 @@ export async function deleteQASessionRequest(sessionId: string): Promise<void> {
 export async function askQuestionRequest(payload: {
   sessionId: string;
   question: string;
-  jdText?: string;
 }): Promise<{ session: QASession; message: QAMessage }> {
   const res = await api.post<{ session: QASession; message: QAMessage }>(
     ENDPOINTS.QA_ASK(payload.sessionId),
     {
       question: payload.question,
-      jdText: payload.jdText,
     }
   );
   return res.data;
@@ -87,6 +97,7 @@ export function useQASessions() {
         company: created.company,
         role: created.role,
         jdText: created.jdText,
+        processedJd: created.processedJd ?? null,
         hasJd: created.hasJd,
         messageCount: created.messageCount,
         lastQuestion: created.lastQuestion,
@@ -97,6 +108,19 @@ export function useQASessions() {
         upsertSession(old, summary)
       );
       queryClient.setQueryData<QASessionDetail>(qaSessionDetailQueryKey(created.id), created);
+    },
+  });
+
+  const submitJdMutation = useMutation({
+    mutationFn: submitSessionJDRequest,
+    onSuccess: (updated) => {
+      queryClient.setQueryData<QASession[]>(QA_SESSIONS_QUERY_KEY, (old) =>
+        upsertSession(old, updated)
+      );
+      queryClient.setQueryData<QASessionDetail | undefined>(
+        qaSessionDetailQueryKey(updated.id),
+        (old) => (old ? { ...old, ...updated } : undefined)
+      );
     },
   });
 
@@ -129,6 +153,8 @@ export function useQASessions() {
     error: query.error,
     createSession: createMutation.mutateAsync,
     isCreating: createMutation.isPending,
+    submitSessionJD: submitJdMutation.mutateAsync,
+    isSubmittingJD: submitJdMutation.isPending,
     updateSession: updateMutation.mutateAsync,
     isUpdating: updateMutation.isPending,
     deleteSession: deleteMutation.mutateAsync,

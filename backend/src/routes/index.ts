@@ -23,6 +23,7 @@ import {
   deleteQASessionHandler,
   getQASessionHandler,
   listQASessionsHandler,
+  submitSessionJDHandler,
   updateQASessionHandler,
 } from "./questionAnswering.ts";
 import {
@@ -71,6 +72,7 @@ router.get("/qa/sessions", listQASessionsHandler);
 router.post("/qa/sessions", createQASessionHandler);
 router.get("/qa/sessions/:sessionId", getQASessionHandler);
 router.patch("/qa/sessions/:sessionId", updateQASessionHandler);
+router.post("/qa/sessions/:sessionId/jd", submitSessionJDHandler);
 router.delete("/qa/sessions/:sessionId", deleteQASessionHandler);
 router.post("/qa/sessions/:sessionId/ask", askQuestionHandler);
 router.delete("/qa/sessions/:sessionId/messages/:messageId", deleteQAMessageHandler);

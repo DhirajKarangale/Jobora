@@ -1,12 +1,25 @@
 import crypto from "node:crypto";
 import { pool } from "./pool.ts";
 
+export interface QAProcessedJD {
+  company: string | null;
+  role: string | null;
+  domain: string;
+  experience: string;
+  requiredSkills: string[];
+  preferredSkills: string[];
+  responsibilities: string[];
+  summary: string;
+  keywords: string[];
+}
+
 export interface QASessionDTO {
   id: string;
   title: string;
   company: string | null;
   role: string | null;
   jdText: string;
+  processedJd: QAProcessedJD | null;
   hasJd: boolean;
   messageCount: number;
   lastQuestion: string | null;
@@ -35,9 +48,12 @@ CREATE TABLE IF NOT EXISTS qa_sessions (
   company TEXT,
   role TEXT,
   jd_text TEXT NOT NULL DEFAULT '',
+  processed_jd JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE qa_sessions ADD COLUMN IF NOT EXISTS processed_jd JSONB;
 
 CREATE TABLE IF NOT EXISTS qa_messages (
   id UUID PRIMARY KEY,
@@ -78,6 +94,24 @@ function toIso(val: unknown): string | null {
   return String(val);
 }
 
+function normalizeProcessedJd(raw: unknown): QAProcessedJD | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const toStrArray = (v: unknown) =>
+    Array.isArray(v) ? v.map((item) => String(item ?? "").trim()).filter(Boolean) : [];
+  return {
+    company: typeof obj.company === "string" && obj.company.trim() ? obj.company.trim() : null,
+    role: typeof obj.role === "string" && obj.role.trim() ? obj.role.trim() : null,
+    domain: typeof obj.domain === "string" ? obj.domain.trim() : "",
+    experience: typeof obj.experience === "string" ? obj.experience.trim() : "",
+    requiredSkills: toStrArray(obj.requiredSkills),
+    preferredSkills: toStrArray(obj.preferredSkills),
+    responsibilities: toStrArray(obj.responsibilities),
+    summary: typeof obj.summary === "string" ? obj.summary.trim() : "",
+    keywords: toStrArray(obj.keywords),
+  };
+}
+
 function mapSessionRow(row: Record<string, any>): QASessionDTO {
   const jdText = typeof row.jd_text === "string" ? row.jd_text : "";
   return {
@@ -86,6 +120,7 @@ function mapSessionRow(row: Record<string, any>): QASessionDTO {
     company: row.company ?? null,
     role: row.role ?? null,
     jdText,
+    processedJd: normalizeProcessedJd(row.processed_jd),
     hasJd: jdText.trim().length > 0,
     messageCount: Number(row.message_count ?? 0),
     lastQuestion: row.last_question ?? null,
@@ -140,6 +175,7 @@ export async function listQASessions(): Promise<QASessionDTO[]> {
       s.company,
       s.role,
       s.jd_text,
+      s.processed_jd,
       s.created_at,
       s.updated_at,
       COUNT(m.id)::integer AS message_count,
@@ -173,6 +209,7 @@ export async function getQASessionById(id: string): Promise<QASessionDetailDTO |
         s.company,
         s.role,
         s.jd_text,
+        s.processed_jd,
         s.created_at,
         s.updated_at,
         (
@@ -217,6 +254,7 @@ export async function createQASession(input: {
   company?: string | null;
   role?: string | null;
   jdText?: string | null;
+  processedJd?: QAProcessedJD | null;
 }): Promise<QASessionDTO> {
   await ensureQATables();
 
@@ -224,6 +262,7 @@ export async function createQASession(input: {
   const cleanCompany = input.company?.trim() || null;
   const cleanRole = input.role?.trim() || null;
   const cleanJd = typeof input.jdText === "string" ? input.jdText.trim() : "";
+  const processedJd = cleanJd ? input.processedJd ?? null : null;
   const title = deriveSessionTitle({
     title: input.title,
     role: cleanRole,
@@ -232,12 +271,12 @@ export async function createQASession(input: {
 
   const { rows } = await pool.query(
     `
-    INSERT INTO qa_sessions (id, title, company, role, jd_text)
-    VALUES ($1::uuid, $2, $3, $4, $5)
-    RETURNING id, title, company, role, jd_text, created_at, updated_at,
+    INSERT INTO qa_sessions (id, title, company, role, jd_text, processed_jd)
+    VALUES ($1::uuid, $2, $3, $4, $5, $6::jsonb)
+    RETURNING id, title, company, role, jd_text, processed_jd, created_at, updated_at,
               0::integer AS message_count, NULL::text AS last_question;
     `,
-    [id, title, cleanCompany, cleanRole, cleanJd]
+    [id, title, cleanCompany, cleanRole, cleanJd, processedJd ? JSON.stringify(processedJd) : null]
   );
 
   return mapSessionRow(rows[0]);
@@ -250,6 +289,7 @@ export async function updateQASession(
     company?: string | null;
     role?: string | null;
     jdText?: string;
+    processedJd?: QAProcessedJD | null;
   }
 ): Promise<QASessionDTO | null> {
   if (!id || !isUuid(id)) return null;
@@ -276,8 +316,17 @@ export async function updateQASession(
     sets.push(`role = $${params.length}`);
   }
   if (input.jdText !== undefined) {
-    params.push(input.jdText.trim());
+    const cleanJd = input.jdText.trim();
+    params.push(cleanJd);
     sets.push(`jd_text = $${params.length}`);
+    // Clear stale processed metadata when JD text is cleared and no fresh processedJd was supplied.
+    if (!cleanJd && input.processedJd === undefined) {
+      sets.push("processed_jd = NULL");
+    }
+  }
+  if (input.processedJd !== undefined) {
+    params.push(input.processedJd ? JSON.stringify(input.processedJd) : null);
+    sets.push(`processed_jd = $${params.length}::jsonb`);
   }
 
   if (sets.length === 0) {
@@ -301,6 +350,7 @@ export async function updateQASession(
       s.company,
       s.role,
       s.jd_text,
+      s.processed_jd,
       s.created_at,
       s.updated_at,
       (
@@ -387,6 +437,7 @@ export async function addQAMessage(input: {
         s.company,
         s.role,
         s.jd_text,
+        s.processed_jd,
         s.created_at,
         s.updated_at,
         (
