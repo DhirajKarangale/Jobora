@@ -19,7 +19,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { JOB_STATUS_CONFIG, JOB_STATUS_OPTIONS } from "@/components/jobStatusMeta";
-import { cn } from "@/lib/utils";
+import { ErrorBanner } from "@/components/FeedbackStates";
+import { cn, getApiErrorMessage } from "@/lib/utils";
 import type { JobStatus, ResumeCreationWorkflow } from "@/types";
 
 interface WorkflowJobStatusControlProps {
@@ -84,12 +85,7 @@ export function WorkflowJobStatusControl({
       });
       setDialogOpen(false);
     } catch (err: unknown) {
-      const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
-      setFormError(
-        axiosLike?.response?.data?.error ||
-          (err instanceof Error ? err.message : null) ||
-          "Failed to save job status."
-      );
+      setFormError(getApiErrorMessage(err, "Failed to save job status."));
     } finally {
       submittingRef.current = false;
     }
@@ -206,9 +202,7 @@ export function WorkflowJobStatusControl({
               </div>
             </div>
 
-            {formError && (
-              <p className="text-xs font-medium text-destructive">{formError}</p>
-            )}
+            {formError && <ErrorBanner variant="inline" message={formError} />}
 
             <DialogFooter className="mx-0 mb-0 px-0 pb-0 pt-3 bg-transparent border-t border-border/50">
               <Button

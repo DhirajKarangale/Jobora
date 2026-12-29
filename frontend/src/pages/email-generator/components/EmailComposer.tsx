@@ -1,8 +1,9 @@
-import { AlertCircle, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
 import { LoadingBar } from "@/components/LoadingState";
+import { ErrorBanner } from "@/components/FeedbackStates";
 
 interface EmailComposerProps {
   value: string;
@@ -71,12 +72,7 @@ export function EmailComposer({
         disabled={busy}
       />
 
-      {error && (
-        <div className="p-2.5 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center gap-2">
-          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-          <span className="break-words">{error}</span>
-        </div>
-      )}
+      {error && <ErrorBanner variant="inline" message={error} />}
 
       <div className="flex items-center justify-between gap-2 pt-0.5">
         <span className="text-[11px] text-muted-foreground tabular-nums">

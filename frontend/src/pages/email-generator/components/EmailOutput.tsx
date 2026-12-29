@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { LoadingBar, ThinkingDots } from "@/components/LoadingState";
+import { EmptyState } from "@/components/FeedbackStates";
 import type { EmailGeneration } from "@/types";
 import {
   copyFormattedEmailToClipboard,
@@ -162,15 +163,12 @@ function FormattedEmailBody({ body }: { body: string }) {
 export function EmailOutput({ email, onRetry, isRetrying, retryError }: EmailOutputProps) {
   if (!email) {
     return (
-      <div className="bg-card border border-border border-dashed rounded-xl p-10 text-center text-muted-foreground space-y-2">
-        <Mail className="w-8 h-8 mx-auto text-indigo-500/35" />
-        <p className="text-sm font-medium text-foreground/80">
-          Your generated email will appear here
-        </p>
-        <p className="text-xs max-w-md mx-auto">
-          Fill in any details above and click Generate Email to create a new session with a short subject line, formatted email body with clickable signature links, and a resume suggestion if you added a JD.
-        </p>
-      </div>
+      <EmptyState
+        variant="dashed"
+        icon={Mail}
+        title="Your generated email will appear here"
+        description="Fill in any details above and click Generate Email to create a new session with a short subject line, formatted email body with clickable signature links, and a resume suggestion if you added a JD."
+      />
     );
   }
 

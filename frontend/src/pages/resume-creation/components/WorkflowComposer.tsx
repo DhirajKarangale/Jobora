@@ -5,6 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
 import { LoadingBar } from "@/components/LoadingState";
+import { ErrorBanner } from "@/components/FeedbackStates";
+import { getApiErrorMessage } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 
 interface WorkflowComposerProps {
@@ -42,12 +44,9 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
       setCompany("");
       setRole("");
     } catch (err: unknown) {
-      const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
-      const msg =
-        axiosLike?.response?.data?.error ||
-        (err instanceof Error ? err.message : null) ||
-        "Failed to launch resume creation workflow.";
-      setFormError(msg);
+      setFormError(
+        getApiErrorMessage(err, "Failed to launch resume creation workflow.")
+      );
     } finally {
       submittingRef.current = false;
     }
@@ -109,9 +108,7 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
             disabled={isCreating}
           />
 
-          {formError && (
-            <p className="text-xs font-medium text-destructive">{formError}</p>
-          )}
+          {formError && <ErrorBanner variant="inline" message={formError} />}
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 mt-auto">
             <p className="text-[11px] text-muted-foreground">

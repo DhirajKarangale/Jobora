@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, MessageSquareText, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MessageSquareText } from "lucide-react";
 import { ListPanelSkeleton } from "@/components/LoadingState";
+import { PageContainer, PageHeader } from "@/components/PageLayout";
+import { ErrorBanner } from "@/components/FeedbackStates";
+import { getApiErrorMessage } from "@/lib/utils";
 import { useQASessionDetail, useQASessions } from "@/api/questionAnswering";
 import { SessionList } from "./components/SessionList";
 import { SessionWorkspace } from "./components/SessionWorkspace";
@@ -19,11 +21,15 @@ export function QuestionAnswering() {
     deleteSession,
     isDeleting,
     deletingSessionId,
+    deleteAllSessions,
+    isDeletingAll,
   } = useQASessions();
 
   // `null` explicitly means "starting a new unsaved session" when user clicked New Session.
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftMode, setDraftMode] = useState(false);
+  const [pendingSessionIds, setPendingSessionIds] = useState<string[]>([]);
+  const [workspaceResetToken, setWorkspaceResetToken] = useState(0);
 
   const effectiveSelectedId = useMemo(() => {
     if (draftMode) return null;
@@ -99,9 +105,12 @@ export function QuestionAnswering() {
       onSessionCreated?: (sessionId: string) => void;
     }
   ) => {
+    // Immediately persist the session with a title derived from the user's question
+    // so it appears right away in the sidebar with a generating indicator.
     const created = await createSession({
       company: payload.company,
       role: payload.role,
+      question: payload.question,
       processJd: false,
     });
     options?.onSessionCreated?.(created.id);
@@ -123,36 +132,31 @@ export function QuestionAnswering() {
     }
   };
 
+  const handleDeleteAllSessions = async () => {
+    await deleteAllSessions();
+    setSelectedId(null);
+    setDraftMode(false);
+    setPendingSessionIds([]);
+    setWorkspaceResetToken((v) => v + 1);
+  };
+
+  const handlePendingChange = useCallback((ids: string[]) => {
+    setPendingSessionIds(ids);
+  }, []);
+
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-5 animate-in fade-in duration-500">
-      {/* Page Header */}
-      <div className="space-y-1">
-        <h1 className="text-3xl md:text-4xl font-black tracking-tight text-foreground flex items-center gap-2.5">
-          <MessageSquareText className="w-8 h-8 text-indigo-500" />
-          Question Answering
-        </h1>
-        <p className="text-sm md:text-base text-muted-foreground">
-          Submit a job description once to reuse it across every question, or ask directly using your profile.
-        </p>
-      </div>
+    <PageContainer className="space-y-5">
+      <PageHeader
+        title="Question Answering"
+        description="Submit a job description once to reuse it across every question, or ask directly using your profile."
+        icon={MessageSquareText}
+      />
 
       {sessionsError && (
-        <div className="p-3.5 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span className="truncate">Failed to load sessions: {sessionsError.message}</span>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void refetchSessions()}
-            className="h-7 px-2.5 text-xs border-destructive/30 text-destructive hover:bg-destructive/10 shrink-0"
-          >
-            <RotateCcw className="w-3 h-3 mr-1" />
-            Retry
-          </Button>
-        </div>
+        <ErrorBanner
+          message={`Failed to load sessions: ${getApiErrorMessage(sessionsError)}`}
+          onRetry={() => void refetchSessions()}
+        />
       )}
 
       {/* Main Split Workspace */}
@@ -164,23 +168,28 @@ export function QuestionAnswering() {
             <SessionList
               sessions={sessions}
               selectedId={effectiveSelectedId}
+              pendingSessionIds={pendingSessionIds}
               onSelect={handleSelectSession}
               onNewSession={handleStartNewSession}
               isCreating={false}
               onDelete={handleDeleteSession}
+              onDeleteAll={handleDeleteAllSessions}
               isDeleting={isDeleting}
               deletingSessionId={deletingSessionId}
+              isDeletingAll={isDeletingAll}
             />
           )}
         </div>
 
         <div className="lg:col-span-8 h-full min-h-0">
           <SessionWorkspace
+            key={workspaceResetToken}
             session={activeSession}
             activeSessionId={effectiveSelectedId}
             isLoadingSession={isLoadingDetail || (isLoadingSessions && !draftMode)}
             sessionError={detailError}
             onRetrySession={() => void refetchDetail()}
+            onPendingSessionsChange={handlePendingChange}
             onAsk={askQuestion}
             onCreateAndAsk={handleCreateAndAsk}
             onSubmitJD={handleSubmitJD}
@@ -194,6 +203,6 @@ export function QuestionAnswering() {
           />
         </div>
       </div>
-    </div>
+    </PageContainer>
   );
 }

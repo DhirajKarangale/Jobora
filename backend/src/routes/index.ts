@@ -20,6 +20,7 @@ import {
   askQuestionHandler,
   clearQAMessagesHandler,
   createQASessionHandler,
+  deleteAllQASessionsHandler,
   deleteQAMessageHandler,
   deleteQASessionHandler,
   getQASessionHandler,
@@ -28,6 +29,7 @@ import {
   updateQASessionHandler,
 } from "./questionAnswering.ts";
 import {
+  deleteAllEmailGenerationsHandler,
   deleteEmailGenerationHandler,
   generateEmailHandler,
   getEmailGenerationHandler,
@@ -72,6 +74,7 @@ router.post("/resume-creation/internal/events", internalWorkflowEventHandler);
 // Question Answering Module
 router.get("/qa/sessions", listQASessionsHandler);
 router.post("/qa/sessions", createQASessionHandler);
+router.delete("/qa/sessions", deleteAllQASessionsHandler);
 router.get("/qa/sessions/:sessionId", getQASessionHandler);
 router.patch("/qa/sessions/:sessionId", updateQASessionHandler);
 router.post("/qa/sessions/:sessionId/jd", submitSessionJDHandler);
@@ -83,6 +86,7 @@ router.delete("/qa/sessions/:sessionId/messages/:messageId", deleteQAMessageHand
 // Email Generator Module
 router.get("/email/generations", listEmailGenerationsHandler);
 router.post("/email/generations", generateEmailHandler);
+router.delete("/email/generations", deleteAllEmailGenerationsHandler);
 router.get("/email/generations/:id", getEmailGenerationHandler);
 router.post("/email/generations/:id/retry", retryEmailSessionHandler);
 router.delete("/email/generations/:id", deleteEmailGenerationHandler);

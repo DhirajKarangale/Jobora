@@ -253,6 +253,7 @@ export async function createQASession(input: {
   title?: string | null;
   company?: string | null;
   role?: string | null;
+  question?: string | null;
   jdText?: string | null;
   processedJd?: QAProcessedJD | null;
 }): Promise<QASessionDTO> {
@@ -267,6 +268,7 @@ export async function createQASession(input: {
     title: input.title,
     role: cleanRole,
     company: cleanCompany,
+    question: input.question,
   });
 
   const { rows } = await pool.query(
@@ -550,4 +552,11 @@ export async function deleteQASession(id: string): Promise<boolean> {
     [id]
   );
   return (rowCount ?? 0) > 0;
+}
+
+export async function deleteAllQASessions(): Promise<number> {
+  await ensureQATables();
+
+  const { rowCount } = await pool.query(`DELETE FROM qa_sessions;`);
+  return rowCount ?? 0;
 }

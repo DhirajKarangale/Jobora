@@ -40,6 +40,11 @@ export async function deleteEmailGenerationRequest(id: string): Promise<void> {
   await api.delete(ENDPOINTS.EMAIL_GENERATION(id));
 }
 
+export async function deleteAllEmailGenerationsRequest(): Promise<{ deletedCount: number }> {
+  const res = await api.delete<{ deletedCount: number }>(ENDPOINTS.EMAIL_GENERATIONS);
+  return res.data;
+}
+
 function upsertEmail(
   list: EmailGeneration[] | undefined,
   incoming: EmailGeneration
@@ -90,6 +95,13 @@ export function useEmailGenerations() {
     },
   });
 
+  const deleteAllMutation = useMutation({
+    mutationFn: deleteAllEmailGenerationsRequest,
+    onSuccess: () => {
+      queryClient.setQueryData<EmailGeneration[]>(EMAIL_GENERATIONS_QUERY_KEY, []);
+    },
+  });
+
   return {
     emails: query.data || [],
     isLoading: query.isLoading,
@@ -105,5 +117,7 @@ export function useEmailGenerations() {
     deleteEmail: deleteMutation.mutateAsync,
     isDeleting: deleteMutation.isPending,
     deletingId: deleteMutation.variables,
+    deleteAllEmails: deleteAllMutation.mutateAsync,
+    isDeletingAll: deleteAllMutation.isPending,
   };
 }

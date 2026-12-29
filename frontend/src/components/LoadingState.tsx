@@ -85,8 +85,13 @@ export function ListPanelSkeleton({
     >
       <div className="p-3.5 border-b border-border/60 space-y-2.5 shrink-0">
         <div className="flex items-center justify-between gap-2">
-          <Skeleton className="h-4 w-28" />
-          {hasAction && <Skeleton className="h-8 w-24 rounded-lg" />}
+          <Skeleton className="h-4 w-24" />
+          {hasAction && (
+            <div className="flex items-center gap-1.5">
+              <Skeleton className="h-8 w-20 rounded-lg" />
+              <Skeleton className="h-8 w-24 rounded-lg" />
+            </div>
+          )}
         </div>
         {hasTabs && (
           <div className="flex flex-wrap gap-1.5">

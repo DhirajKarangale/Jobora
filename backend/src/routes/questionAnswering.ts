@@ -3,6 +3,7 @@ import {
   addQAMessage,
   clearQAMessages,
   createQASession,
+  deleteAllQASessions,
   deleteQAMessage,
   deleteQASession,
   deriveSessionTitle,
@@ -48,6 +49,7 @@ export async function createQASessionHandler(req: Request, res: Response): Promi
     const title = typeof req.body?.title === "string" ? req.body.title : undefined;
     const rawCompany = typeof req.body?.company === "string" ? req.body.company.trim() || undefined : undefined;
     const rawRole = typeof req.body?.role === "string" ? req.body.role.trim() || undefined : undefined;
+    const rawQuestion = typeof req.body?.question === "string" ? req.body.question.trim() || undefined : undefined;
     const rawJdText = typeof req.body?.jdText === "string" ? req.body.jdText.trim() : "";
     const shouldProcessJd = req.body?.processJd !== false && rawJdText.length > 0;
 
@@ -77,6 +79,7 @@ export async function createQASessionHandler(req: Request, res: Response): Promi
       title,
       company: finalCompany,
       role: finalRole,
+      question: rawQuestion,
       jdText: finalJdText,
       processedJd,
     });
@@ -207,6 +210,19 @@ export async function deleteQASessionHandler(req: Request, res: Response): Promi
   } catch (error) {
     console.error("Failed to delete Q&A session:", error);
     res.status(500).json({ error: "Failed to delete Q&A session" });
+  }
+}
+
+export async function deleteAllQASessionsHandler(
+  _req: Request,
+  res: Response
+): Promise<void> {
+  try {
+    const deletedCount = await deleteAllQASessions();
+    res.json({ success: true, deletedCount });
+  } catch (error) {
+    console.error("Failed to delete all Q&A sessions:", error);
+    res.status(500).json({ error: "Failed to delete all Q&A sessions" });
   }
 }
 

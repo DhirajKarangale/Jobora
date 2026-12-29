@@ -445,3 +445,10 @@ export async function deleteEmailGeneration(id: string): Promise<boolean> {
   );
   return (rowCount ?? 0) > 0;
 }
+
+export async function deleteAllEmailGenerations(): Promise<number> {
+  await ensureEmailTables();
+
+  const { rowCount } = await pool.query(`DELETE FROM email_generations;`);
+  return rowCount ?? 0;
+}

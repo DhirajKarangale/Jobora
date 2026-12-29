@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState } from "react";
-import { AlertCircle, Mail, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Mail } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ListPanelSkeleton } from "@/components/LoadingState";
+import { PageContainer, PageHeader } from "@/components/PageLayout";
+import { ErrorBanner } from "@/components/FeedbackStates";
+import { getApiErrorMessage } from "@/lib/utils";
 import { useEmailGenerations } from "@/api/emailGenerator";
 import type { EmailGeneration } from "@/types";
 import { EmailComposer } from "./components/EmailComposer";
@@ -27,6 +29,8 @@ export function EmailGenerator() {
     deleteEmail,
     isDeleting,
     deletingId,
+    deleteAllEmails,
+    isDeletingAll,
   } = useEmailGenerations();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -37,6 +41,8 @@ export function EmailGenerator() {
   // Synchronous locks to prevent duplicate submissions from rapid double-clicks.
   const submittingRef = useRef(false);
   const retryingIdsRef = useRef<Set<string>>(new Set());
+  // Tracks manual navigation so an in-flight create never steals focus if the user switched sessions.
+  const viewTokenRef = useRef(0);
 
   const activeEmail = useMemo<EmailGeneration | null>(() => {
     if (draftMode) return null;
@@ -60,12 +66,14 @@ export function EmailGenerator() {
   };
 
   const handleSelectEmail = (email: EmailGeneration) => {
+    viewTokenRef.current += 1;
     setDraftMode(false);
     setSelectedId(email.id);
     resetGenerateError();
   };
 
   const handleNewEmail = () => {
+    viewTokenRef.current += 1;
     setDraftMode(true);
     setSelectedId(null);
     resetGenerateError();
@@ -82,6 +90,8 @@ export function EmailGenerator() {
     resetGenerateError();
 
     const submittedText = currentInput.trim();
+    const tokenAtSubmit = viewTokenRef.current;
+    const sourceKey = activeKey;
     const clientRequestId =
       typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
@@ -93,15 +103,20 @@ export function EmailGenerator() {
         clientRequestId,
       });
 
-      // Immediately switch to the newly created persisted session and preserve its submitted text.
-      setDraftMode(false);
-      setSelectedId(created.id);
       setDrafts((prev) => {
         const next = { ...prev };
-        delete next[NEW_DRAFT_KEY];
+        if (sourceKey === NEW_DRAFT_KEY) {
+          delete next[NEW_DRAFT_KEY];
+        }
         next[created.id] = created.extraDetails || created.jdText || submittedText;
         return next;
       });
+
+      // Only auto-switch if the user hasn't navigated away while the session was being created.
+      if (viewTokenRef.current === tokenAtSubmit) {
+        setDraftMode(false);
+        setSelectedId(created.id);
+      }
     } catch {
       // Error displayed in composer; user's draft text stays intact.
     } finally {
@@ -128,11 +143,10 @@ export function EmailGenerator() {
         rawInput: currentInput.trim(),
       });
     } catch (err) {
-      const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
-      const msg =
-        axiosLike?.response?.data?.error ||
-        (err instanceof Error ? err.message : "Failed to retry email generation.");
-      setRetryErrors((prev) => ({ ...prev, [targetId]: msg }));
+      setRetryErrors((prev) => ({
+        ...prev,
+        [targetId]: getApiErrorMessage(err, "Failed to retry email generation."),
+      }));
     } finally {
       retryingIdsRef.current.delete(targetId);
     }
@@ -146,48 +160,46 @@ export function EmailGenerator() {
       delete next[id];
       return next;
     });
+    setRetryErrors((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     if (selectedId === id) {
       setSelectedId(null);
     }
   };
 
+  const handleDeleteAllEmails = async () => {
+    await deleteAllEmails();
+    viewTokenRef.current += 1;
+    setSelectedId(null);
+    setDraftMode(false);
+    setDrafts({});
+    setRetryErrors({});
+    resetGenerateError();
+  };
+
   const errorMessage = generateError
-    ? ((generateError as { response?: { data?: { error?: string } } })?.response?.data?.error ||
-        generateError.message)
+    ? getApiErrorMessage(generateError, "Failed to create email session.")
     : null;
 
   const isSessionGenerating = activeEmail?.status === "generating";
 
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-5 animate-in fade-in duration-500">
-      {/* Page Header */}
-      <div className="space-y-1">
-        <h1 className="text-3xl md:text-4xl font-black tracking-tight text-foreground flex items-center gap-2.5">
-          <Mail className="w-8 h-8 text-indigo-500" />
-          Email Generator
-        </h1>
-        <p className="text-sm md:text-base text-muted-foreground">
-          Paste any job details in one box to extract info and generate a short, professional email.
-        </p>
-      </div>
+    <PageContainer className="space-y-5">
+      <PageHeader
+        title="Email Generator"
+        description="Paste any job details in one box to extract info and generate a short, professional email."
+        icon={Mail}
+      />
 
       {listError && (
-        <div className="p-3.5 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span className="truncate">Failed to load email sessions: {listError.message}</span>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void refetchEmails()}
-            className="h-7 px-2.5 text-xs border-destructive/30 text-destructive hover:bg-destructive/10 shrink-0"
-          >
-            <RotateCcw className="w-3 h-3 mr-1" />
-            Retry
-          </Button>
-        </div>
+        <ErrorBanner
+          message={`Failed to load email sessions: ${getApiErrorMessage(listError)}`}
+          onRetry={() => void refetchEmails()}
+        />
       )}
 
       {/* Main Split Layout */}
@@ -202,8 +214,10 @@ export function EmailGenerator() {
               onSelect={handleSelectEmail}
               onNewEmail={handleNewEmail}
               onDelete={handleDeleteEmail}
+              onDeleteAll={handleDeleteAllEmails}
               isDeleting={isDeleting}
               deletingId={deletingId}
+              isDeletingAll={isDeletingAll}
               isRetrying={isRetrying}
               retryingId={retryingId}
             />
@@ -250,6 +264,6 @@ export function EmailGenerator() {
           )}
         </div>
       </div>
-    </div>
+    </PageContainer>
   );
 }

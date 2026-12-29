@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, FilePlus2, RotateCcw, Wifi, WifiOff } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { FilePlus2, Wifi, WifiOff } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ListPanelSkeleton } from "@/components/LoadingState";
+import { PageContainer, PageHeader } from "@/components/PageLayout";
+import { ErrorBanner } from "@/components/FeedbackStates";
+import { getApiErrorMessage } from "@/lib/utils";
 import { useResumeCreationWorkflows } from "@/api/resumeCreation";
 import { WorkflowComposer } from "./components/WorkflowComposer";
 import { WorkflowList } from "./components/WorkflowList";
@@ -119,30 +121,24 @@ export function ResumeCreation() {
   };
 
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 animate-in fade-in duration-500">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="text-3xl md:text-4xl font-black tracking-tight text-foreground flex items-center gap-2.5">
-            <FilePlus2 className="w-8 h-8 text-indigo-500" />
-            Resume Creation
-          </h1>
-          <p className="text-sm md:text-base text-muted-foreground">
-            Create tailored 1-page resumes for external job opportunities using Jobora&apos;s multi-agent evaluation & optimization pipeline.
-          </p>
-        </div>
-
-        <div
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border self-start sm:self-auto ${
-            sseConnected
-              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25"
-              : "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25"
-          }`}
-        >
-          {sseConnected ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-          {sseConnected ? "Live Updates Connected" : "Reconnecting..."}
-        </div>
-      </div>
+    <PageContainer>
+      <PageHeader
+        title="Resume Creation"
+        description="Create tailored 1-page resumes for external job opportunities using Jobora's multi-agent evaluation & optimization pipeline."
+        icon={FilePlus2}
+        actions={
+          <div
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${
+              sseConnected
+                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25"
+                : "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25"
+            }`}
+          >
+            {sseConnected ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+            {sseConnected ? "Live Updates Connected" : "Reconnecting..."}
+          </div>
+        }
+      />
 
       {/* Summary Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
@@ -217,22 +213,10 @@ export function ResumeCreation() {
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span className="truncate">Failed to load workflows: {error.message}</span>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void refetch()}
-            className="h-7 px-2.5 text-xs border-destructive/30 text-destructive hover:bg-destructive/10 shrink-0"
-          >
-            <RotateCcw className="w-3 h-3 mr-1" />
-            Retry
-          </Button>
-        </div>
+        <ErrorBanner
+          message={`Failed to load workflows: ${getApiErrorMessage(error)}`}
+          onRetry={() => void refetch()}
+        />
       )}
 
       {/* Full-Width Selected Workflow Inspector */}
@@ -256,6 +240,6 @@ export function ResumeCreation() {
           }
         />
       )}
-    </div>
+    </PageContainer>
   );
 }

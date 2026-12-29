@@ -2,6 +2,7 @@ import { type Request, type Response } from "express";
 import {
   completeEmailSession,
   createEmailSession,
+  deleteAllEmailGenerations,
   deleteEmailGeneration,
   failEmailSession,
   getEmailGenerationById,
@@ -217,5 +218,19 @@ export async function deleteEmailGenerationHandler(req: Request, res: Response):
   } catch (error) {
     console.error("Failed to delete generated email:", error);
     res.status(500).json({ error: "Failed to delete email session" });
+  }
+}
+
+export async function deleteAllEmailGenerationsHandler(
+  _req: Request,
+  res: Response
+): Promise<void> {
+  try {
+    const deletedCount = await deleteAllEmailGenerations();
+    inFlightSessions.clear();
+    res.json({ success: true, deletedCount });
+  } catch (error) {
+    console.error("Failed to delete all email sessions:", error);
+    res.status(500).json({ error: "Failed to delete all email sessions" });
   }
 }

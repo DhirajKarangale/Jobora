@@ -21,6 +21,7 @@ export async function createQASessionRequest(payload: {
   title?: string;
   company?: string;
   role?: string;
+  question?: string;
   jdText?: string;
   processJd?: boolean;
 }): Promise<QASessionDetail> {
@@ -53,6 +54,11 @@ export async function updateQASessionRequest(payload: {
 
 export async function deleteQASessionRequest(sessionId: string): Promise<void> {
   await api.delete(ENDPOINTS.QA_SESSION(sessionId));
+}
+
+export async function deleteAllQASessionsRequest(): Promise<{ deletedCount: number }> {
+  const res = await api.delete<{ deletedCount: number }>(ENDPOINTS.QA_SESSIONS);
+  return res.data;
 }
 
 export async function askQuestionRequest(payload: {
@@ -154,6 +160,14 @@ export function useQASessions() {
     },
   });
 
+  const deleteAllMutation = useMutation({
+    mutationFn: deleteAllQASessionsRequest,
+    onSuccess: () => {
+      queryClient.setQueryData<QASession[]>(QA_SESSIONS_QUERY_KEY, []);
+      queryClient.removeQueries({ queryKey: ["qaSessionDetail"] });
+    },
+  });
+
   return {
     sessions: query.data || [],
     isLoading: query.isLoading,
@@ -168,6 +182,8 @@ export function useQASessions() {
     deleteSession: deleteMutation.mutateAsync,
     isDeleting: deleteMutation.isPending,
     deletingSessionId: deleteMutation.variables,
+    deleteAllSessions: deleteAllMutation.mutateAsync,
+    isDeletingAll: deleteAllMutation.isPending,
   };
 }
 
@@ -186,19 +202,30 @@ export function useQASessionDetail(sessionId: string | null) {
       queryClient.setQueryData<QASession[]>(QA_SESSIONS_QUERY_KEY, (old) =>
         upsertSession(old, session)
       );
-      queryClient.setQueryData<QASessionDetail | undefined>(
-        qaSessionDetailQueryKey(session.id),
-        (old) =>
-          old
-            ? {
-                ...old,
-                ...session,
-                messages: old.messages.some((m) => m.id === message.id)
-                  ? old.messages
-                  : [...old.messages, message],
-              }
-            : { ...session, messages: [message] }
+      const existingDetail = queryClient.getQueryData<QASessionDetail>(
+        qaSessionDetailQueryKey(session.id)
       );
+      if (existingDetail) {
+        queryClient.setQueryData<QASessionDetail>(
+          qaSessionDetailQueryKey(session.id),
+          {
+            ...existingDetail,
+            ...session,
+            messages: existingDetail.messages.some((m) => m.id === message.id)
+              ? existingDetail.messages
+              : [...existingDetail.messages, message],
+          }
+        );
+      } else if (session.messageCount <= 1) {
+        queryClient.setQueryData<QASessionDetail>(
+          qaSessionDetailQueryKey(session.id),
+          { ...session, messages: [message] }
+        );
+      } else {
+        queryClient.invalidateQueries({
+          queryKey: qaSessionDetailQueryKey(session.id),
+        });
+      }
     },
   });
 

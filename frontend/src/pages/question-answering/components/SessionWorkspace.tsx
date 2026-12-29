@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  AlertCircle,
   Briefcase,
   Building2,
   Check,
@@ -10,7 +9,6 @@ import {
   FileText,
   Pencil,
   RefreshCw,
-  RotateCcw,
   Send,
   Sparkles,
   Trash2,
@@ -24,6 +22,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { LoadingBar, ThinkingDots } from "@/components/LoadingState";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DeleteAllButton } from "@/components/DeleteAllButton";
+import { ErrorBanner } from "@/components/FeedbackStates";
+import { getApiErrorMessage } from "@/lib/utils";
 import type { QAMessage, QASession, QASessionDetail } from "@/types";
 
 const DRAFT_SESSION_KEY = "__draft__";
@@ -34,6 +35,7 @@ interface SessionWorkspaceProps {
   isLoadingSession: boolean;
   sessionError?: Error | null;
   onRetrySession?: () => void;
+  onPendingSessionsChange?: (sessionIds: string[]) => void;
   onAsk: (payload: { sessionId: string; question: string }) => Promise<unknown>;
   onCreateAndAsk: (
     payload: {
@@ -145,6 +147,7 @@ export function SessionWorkspace({
   isLoadingSession,
   sessionError,
   onRetrySession,
+  onPendingSessionsChange,
   onAsk,
   onCreateAndAsk,
   onSubmitJD,
@@ -158,10 +161,13 @@ export function SessionWorkspace({
 }: SessionWorkspaceProps) {
   const activeKey = activeSessionId ?? DRAFT_SESSION_KEY;
 
-  // Scope composer drafts, in-flight questions, JD submissions, and errors per session
-  // so activity in one session never bleeds into other sessions when switching tabs.
+  // Scope composer drafts, JD drafts, in-flight questions, JD submissions, and errors per session
+  // so activity or unsaved edits in one session never get lost or bleed into other sessions.
   const [questionBySession, setQuestionBySession] = useState<Record<string, string>>({});
   const [pendingBySession, setPendingBySession] = useState<Record<string, string>>({});
+  const [jdDraftByKey, setJdDraftByKey] = useState<Record<string, string>>({});
+  const [roleDraftByKey, setRoleDraftByKey] = useState<Record<string, string>>({});
+  const [companyDraftByKey, setCompanyDraftByKey] = useState<Record<string, string>>({});
   const [jdSubmittingByKey, setJdSubmittingByKey] = useState<Record<string, boolean>>({});
   const [errorBySession, setErrorBySession] = useState<Record<string, string>>({});
   const [isSavingTitle, setIsSavingTitle] = useState(false);
@@ -177,11 +183,37 @@ export function SessionWorkspace({
     activeKeyRef.current = activeKey;
   }, [activeKey]);
 
+  // Report in-flight session IDs so the sidebar list shows live generating badges.
+  useEffect(() => {
+    if (!onPendingSessionsChange) return;
+    const activeIds = Object.keys(pendingBySession).filter(
+      (k) => k !== DRAFT_SESSION_KEY && Boolean(pendingBySession[k])
+    );
+    onPendingSessionsChange(activeIds);
+  }, [pendingBySession, onPendingSessionsChange]);
+
   const question = questionBySession[activeKey] ?? "";
   const pendingQuestion = pendingBySession[activeKey] ?? null;
   const activeError = errorBySession[activeKey] ?? null;
   const isAskingActive = Boolean(pendingQuestion);
   const isSubmittingJD = Boolean(jdSubmittingByKey[activeKey]);
+
+  const jdDraft =
+    activeKey in jdDraftByKey ? jdDraftByKey[activeKey] : session?.jdText || "";
+  const roleDraft =
+    activeKey in roleDraftByKey ? roleDraftByKey[activeKey] : session?.role || "";
+  const companyDraft =
+    activeKey in companyDraftByKey ? companyDraftByKey[activeKey] : session?.company || "";
+
+  const setJdDraftForKey = (key: string, value: string) => {
+    setJdDraftByKey((prev) => ({ ...prev, [key]: value }));
+  };
+  const setRoleDraftForKey = (key: string, value: string) => {
+    setRoleDraftByKey((prev) => ({ ...prev, [key]: value }));
+  };
+  const setCompanyDraftForKey = (key: string, value: string) => {
+    setCompanyDraftByKey((prev) => ({ ...prev, [key]: value }));
+  };
 
   const setQuestionForKey = (key: string, value: string) => {
     setQuestionBySession((prev) => {
@@ -220,9 +252,6 @@ export function SessionWorkspace({
   };
 
   const [jdExpanded, setJdExpanded] = useState(false);
-  const [jdDraft, setJdDraft] = useState("");
-  const [roleDraft, setRoleDraft] = useState("");
-  const [companyDraft, setCompanyDraft] = useState("");
   const [jdFlashLabel, setJdFlashLabel] = useState<string | null>(null);
 
   const [editingTitle, setEditingTitle] = useState(false);
@@ -233,15 +262,12 @@ export function SessionWorkspace({
   const prevSessionIdRef = useRef<string | null>(null);
   const prevMsgCountRef = useRef<number>(0);
 
-  // Sync drafts when switching sessions
+  // Sync non-draft UI state when switching sessions
   useEffect(() => {
     if (isLoadingSession && !session) return;
     const nextId = session?.id ?? null;
     if (nextId !== prevSessionIdRef.current) {
       prevSessionIdRef.current = nextId;
-      setJdDraft(session?.jdText || "");
-      setRoleDraft(session?.role || "");
-      setCompanyDraft(session?.company || "");
       setTitleDraft(session?.title || "");
       setEditingTitle(false);
       setJdExpanded(!session);
@@ -291,21 +317,36 @@ export function SessionWorkspace({
         role: roleDraft.trim() || null,
         company: companyDraft.trim() || null,
       });
-      // Sync local inputs only if user is still viewing the same session/draft
+      // Remove any saved draft override for both the source key and the persisted session id
+      // so the session displays the server-processed JD, role, and company cleanly.
+      setJdDraftByKey((prev) => {
+        const next = { ...prev };
+        delete next[targetKey];
+        delete next[saved.id];
+        return next;
+      });
+      setRoleDraftByKey((prev) => {
+        const next = { ...prev };
+        delete next[targetKey];
+        delete next[saved.id];
+        return next;
+      });
+      setCompanyDraftByKey((prev) => {
+        const next = { ...prev };
+        delete next[targetKey];
+        delete next[saved.id];
+        return next;
+      });
       if (activeKeyRef.current === targetKey || activeKeyRef.current === saved.id) {
-        setJdDraft(saved.jdText || "");
-        setRoleDraft(saved.role || "");
-        setCompanyDraft(saved.company || "");
         setTitleDraft(saved.title || "");
         prevSessionIdRef.current = saved.id;
         showFlash(wasUpdate ? "JD Updated" : "JD Submitted");
       }
     } catch (err) {
-      const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
-      const msg =
-        axiosLike?.response?.data?.error ||
-        (err instanceof Error ? err.message : "Failed to process job description.");
-      setErrorForKey(targetKey, msg);
+      setErrorForKey(
+        targetKey,
+        getApiErrorMessage(err, "Failed to process job description.")
+      );
     } finally {
       submittingJdKeysRef.current.delete(targetKey);
       setJdSubmittingByKey((prev) => {
@@ -320,7 +361,7 @@ export function SessionWorkspace({
   const handleClearJd = async () => {
     if (clearingJdRef.current || isSubmittingJD) return;
     if (!session) {
-      setJdDraft("");
+      setJdDraftForKey(activeKey, "");
       setJdFlashLabel(null);
       return;
     }
@@ -333,14 +374,19 @@ export function SessionWorkspace({
         sessionId: targetKey,
         jdText: "",
       });
+      setJdDraftByKey((prev) => {
+        if (!(targetKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[targetKey];
+        return next;
+      });
       if (activeKeyRef.current === targetKey) {
-        setJdDraft("");
         setJdFlashLabel(null);
       }
     } catch (err) {
       setErrorForKey(
         targetKey,
-        err instanceof Error ? err.message : "Failed to clear job description."
+        getApiErrorMessage(err, "Failed to clear job description.")
       );
     } finally {
       clearingJdRef.current = false;
@@ -369,7 +415,7 @@ export function SessionWorkspace({
     } catch (err) {
       setErrorForKey(
         targetKey,
-        err instanceof Error ? err.message : "Failed to rename session."
+        getApiErrorMessage(err, "Failed to rename session.")
       );
     } finally {
       savingTitleRef.current = false;
@@ -416,17 +462,35 @@ export function SessionWorkspace({
                 next[createdId] = cleanQuestion;
                 return next;
               });
+              // Preserve any unsaved JD/role/company draft across draft -> persisted session transition.
+              setJdDraftByKey((prev) => {
+                if (!(initialKey in prev)) return prev;
+                const next = { ...prev, [createdId]: prev[initialKey] };
+                delete next[initialKey];
+                return next;
+              });
+              setRoleDraftByKey((prev) => {
+                if (!(initialKey in prev)) return prev;
+                const next = { ...prev, [createdId]: prev[initialKey] };
+                delete next[initialKey];
+                return next;
+              });
+              setCompanyDraftByKey((prev) => {
+                if (!(initialKey in prev)) return prev;
+                const next = { ...prev, [createdId]: prev[initialKey] };
+                delete next[initialKey];
+                return next;
+              });
             },
           }
         );
       }
     } catch (err) {
       setQuestionForKey(targetKey, cleanQuestion);
-      const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
-      const msg =
-        axiosLike?.response?.data?.error ||
-        (err instanceof Error ? err.message : "Failed to generate answer.");
-      setErrorForKey(targetKey, msg);
+      setErrorForKey(
+        targetKey,
+        getApiErrorMessage(err, "Failed to generate answer.")
+      );
     } finally {
       askingKeysRef.current.delete(initialKey);
       askingKeysRef.current.delete(targetKey);
@@ -474,25 +538,13 @@ export function SessionWorkspace({
 
   if (sessionError && !session && activeSessionId) {
     return (
-      <div className="bg-card border border-destructive/30 rounded-xl shadow-sm h-full min-h-[420px] flex flex-col items-center justify-center p-8 text-center space-y-3">
-        <AlertCircle className="w-9 h-9 text-destructive" />
-        <div className="space-y-1 max-w-md">
-          <h3 className="text-base font-bold text-destructive">Failed to load session</h3>
-          <p className="text-xs text-muted-foreground break-words">{sessionError.message}</p>
-        </div>
-        {onRetrySession && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onRetrySession}
-            className="h-8 px-3 text-xs font-semibold cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-            Retry
-          </Button>
-        )}
-      </div>
+      <ErrorBanner
+        variant="panel"
+        title="Failed to load session"
+        message={getApiErrorMessage(sessionError, "Failed to load session.")}
+        onRetry={onRetrySession}
+        className="h-full min-h-[420px]"
+      />
     );
   }
 
@@ -582,22 +634,13 @@ export function SessionWorkspace({
 
           <div className="flex items-center gap-2 shrink-0">
             {session && session.messages.length > 0 && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setClearAllOpen(true)}
+              <DeleteAllButton
+                count={session.messages.length}
+                isLoading={isClearingMessages}
                 disabled={isClearingMessages || isAskingActive}
                 title="Delete all messages in this session"
-                className="h-8 px-2.5 text-xs font-semibold text-muted-foreground hover:text-destructive hover:border-destructive/40 hover:bg-destructive/10 cursor-pointer shrink-0"
-              >
-                {isClearingMessages ? (
-                  <Spinner size="sm" className="mr-1.5" label="Deleting messages" />
-                ) : (
-                  <Trash2 className="w-3.5 h-3.5 mr-1.5" />
-                )}
-                Delete All
-              </Button>
+                onClick={() => setClearAllOpen(true)}
+              />
             )}
 
             <Button
@@ -632,7 +675,7 @@ export function SessionWorkspace({
                 <Briefcase className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <Input
                   value={roleDraft}
-                  onChange={(e) => setRoleDraft(e.target.value)}
+                  onChange={(e) => setRoleDraftForKey(activeKey, e.target.value)}
                   placeholder="Role title (auto-extracted if empty)"
                   className="pl-8 h-8 text-xs bg-background"
                   disabled={isSubmittingJD || isClearingJd}
@@ -642,7 +685,7 @@ export function SessionWorkspace({
                 <Building2 className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <Input
                   value={companyDraft}
-                  onChange={(e) => setCompanyDraft(e.target.value)}
+                  onChange={(e) => setCompanyDraftForKey(activeKey, e.target.value)}
                   placeholder="Company name (auto-extracted if empty)"
                   className="pl-8 h-8 text-xs bg-background"
                   disabled={isSubmittingJD || isClearingJd}
@@ -653,7 +696,7 @@ export function SessionWorkspace({
             <Textarea
               value={jdDraft}
               onChange={(e) => {
-                setJdDraft(e.target.value);
+                setJdDraftForKey(activeKey, e.target.value);
                 if (jdFlashLabel) setJdFlashLabel(null);
               }}
               placeholder="Paste the Job Description here, then click Submit JD to clean, process, and save it for all questions in this session."
@@ -852,12 +895,7 @@ export function SessionWorkspace({
         onSubmit={(e) => void handleSubmit(e)}
         className="p-3.5 border-t border-border/60 bg-background/50 shrink-0 space-y-2"
       >
-        {activeError && (
-          <div className="p-2.5 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center gap-2">
-            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-            <span className="break-words">{activeError}</span>
-          </div>
-        )}
+        {activeError && <ErrorBanner variant="inline" message={activeError} />}
 
         <div className="flex items-end gap-2">
           <Textarea

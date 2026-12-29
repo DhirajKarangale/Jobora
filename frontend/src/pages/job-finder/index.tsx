@@ -1,10 +1,14 @@
 import React, { useRef, useState } from "react";
 import { useAutomationStatus, useAiWorkerStatus, useEmbeddingIndexStatus, usePendingJobs } from "@/api/queries";
-import { Play, CheckCircle2, Trash2, ShieldAlert, CheckSquare, ExternalLink, ChevronLeft, ChevronRight, Globe, RotateCcw, AlertCircle, Database } from "lucide-react";
+import { Play, CheckCircle2, Trash2, ShieldAlert, CheckSquare, ExternalLink, ChevronLeft, ChevronRight, Globe, RotateCcw, AlertCircle, Database, Bot } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { Button } from "@/components/ui/button";
 import { TableSkeleton } from "@/components/LoadingState";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DeleteAllButton } from "@/components/DeleteAllButton";
+import { PageContainer, PageHeader } from "@/components/PageLayout";
+import { EmptyState, ErrorBanner } from "@/components/FeedbackStates";
 import { getSourceShortName } from "@/api/queries";
 
 export function JobFinder() {
@@ -208,15 +212,12 @@ export function JobFinder() {
   };
 
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6 md:space-y-8 animate-in fade-in duration-500">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-3xl md:text-4xl font-black tracking-tight text-foreground">
-          Job Finder
-        </h1>
-        <p className="text-sm md:text-base text-muted-foreground">
-          Monitor your automation scraper, control the AI worker, and manage pending jobs waiting for AI check.
-        </p>
-      </div>
+    <PageContainer>
+      <PageHeader
+        title="Job Finder"
+        description="Monitor your automation scraper, control the AI worker, and manage pending jobs waiting for AI check."
+        icon={Bot}
+      />
 
       {/* Engine & Worker Control Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
@@ -538,28 +539,22 @@ export function JobFinder() {
               These jobs are waiting in the queue to be analyzed by AI.
             </p>
           </div>
-          <button
-            onClick={handleRemoveAll}
+          <DeleteAllButton
+            count={displayJobs.length}
+            isLoading={isClearingAll}
+            loadingLabel="Removing..."
             disabled={displayJobs.length === 0 || isClearingAll}
-            className="flex items-center gap-2 px-4 py-2 bg-destructive/10 hover:bg-destructive/20 text-destructive text-sm font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isClearingAll ? (
-              <Spinner size="md" label="Removing pending jobs" />
-            ) : (
-              <Trash2 className="w-4 h-4" />
-            )}
-            Remove All Pending Jobs
-          </button>
+            title={
+              displayJobs.length === 0
+                ? "No pending jobs to remove"
+                : `Remove all ${displayJobs.length} pending job(s)`
+            }
+            onClick={handleRemoveAll}
+          />
         </div>
 
         {actionError && (
-          <div
-            role="alert"
-            className="mx-5 md:mx-6 mt-4 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-          >
-            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-            <span>{actionError}</span>
-          </div>
+          <ErrorBanner variant="inline" message={actionError} className="mx-5 md:mx-6 mt-4" />
         )}
 
         <div className="overflow-x-auto min-h-[300px] flex flex-col">
@@ -690,27 +685,31 @@ export function JobFinder() {
 
               {totalPages > 1 && (
                 <div className="flex items-center justify-between px-6 py-4 border-t border-border/50 bg-muted/10 mt-auto">
-                  <div className="text-sm text-muted-foreground">
+                  <div className="text-xs sm:text-sm text-muted-foreground">
                     Showing <span className="font-medium text-foreground">{(currentPage - 1) * itemsPerPage + 1}</span> to <span className="font-medium text-foreground">{Math.min(currentPage * itemsPerPage, displayJobs.length)}</span> of <span className="font-medium text-foreground">{displayJobs.length}</span> entries
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
                       onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                       disabled={currentPage === 1}
-                      className="p-1.5 rounded-md hover:bg-muted text-muted-foreground disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
-                      <ChevronLeft className="w-5 h-5" />
-                    </button>
-                    <span className="text-sm font-medium px-2">
+                      <ChevronLeft className="w-4 h-4 mr-1" /> Previous
+                    </Button>
+                    <span className="text-xs sm:text-sm text-muted-foreground px-1">
                       Page {currentPage} of {totalPages}
                     </span>
-                    <button
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
                       onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                       disabled={currentPage === totalPages}
-                      className="p-1.5 rounded-md hover:bg-muted text-muted-foreground disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
-                      <ChevronRight className="w-5 h-5" />
-                    </button>
+                      Next <ChevronRight className="w-4 h-4 ml-1" />
+                    </Button>
                   </div>
                 </div>
               )}
@@ -718,11 +717,13 @@ export function JobFinder() {
           ) : isPendingJobsLoading ? (
             <TableSkeleton rows={5} columns={4} />
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground min-h-[300px]">
-              <CheckCircle2 className="w-12 h-12 text-emerald-500/20 mb-3" />
-              <p className="font-medium">No pending jobs in the queue.</p>
-              <p className="text-xs mt-1">Start finding jobs to populate this list.</p>
-            </div>
+            <EmptyState
+              icon={CheckCircle2}
+              title="No pending jobs in the queue"
+              description="Start finding jobs to populate this list."
+              iconClassName="w-10 h-10 text-emerald-500/30"
+              className="flex-1 min-h-[300px]"
+            />
           )}
         </div>
       </div>
@@ -744,6 +745,6 @@ export function JobFinder() {
         isLoading={isClearingAll}
         onConfirm={confirmRemoveAll}
       />
-    </div>
+    </PageContainer>
   );
 }

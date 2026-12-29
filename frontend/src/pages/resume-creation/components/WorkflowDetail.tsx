@@ -22,6 +22,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { LoadingBar } from "@/components/LoadingState";
+import { EmptyState, ErrorBanner } from "@/components/FeedbackStates";
+import { getApiErrorMessage } from "@/lib/utils";
 import {
   downloadWorkflowResume,
   getWorkflowResumeDownloadUrl,
@@ -85,13 +87,14 @@ export function WorkflowDetail({
 
   if (!workflow) {
     return (
-      <Card className="border-dashed border-border/80 bg-card/50 py-14 flex flex-col items-center justify-center p-8 text-center">
-        <FileText className="w-12 h-12 text-indigo-500/30 mb-3" />
-        <h3 className="text-lg font-bold">No Workflow Selected</h3>
-        <p className="text-xs sm:text-sm text-muted-foreground max-w-md mt-1">
-          Submit a job description above or select an ongoing or previous workflow to view live multi-agent progress, scores, timing metrics, and generated resumes.
-        </p>
-      </Card>
+      <EmptyState
+        variant="dashed"
+        icon={FileText}
+        title="No Workflow Selected"
+        description="Submit a job description above or select an ongoing or previous workflow to view live multi-agent progress, scores, timing metrics, and generated resumes."
+        iconClassName="w-10 h-10 text-indigo-500/30"
+        className="py-14"
+      />
     );
   }
 
@@ -106,11 +109,8 @@ export function WorkflowDetail({
         profileName,
       });
     } catch (err: unknown) {
-      const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
       setDecisionError(
-        axiosLike?.response?.data?.error ||
-          (err instanceof Error ? err.message : null) ||
-          "Failed to submit decision. Please try again."
+        getApiErrorMessage(err, "Failed to submit decision. Please try again.")
       );
     } finally {
       decidingRef.current = false;
@@ -303,15 +303,7 @@ export function WorkflowDetail({
                 </div>
               </div>
 
-              {decisionError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-                >
-                  <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-                  <span className="break-words">{decisionError}</span>
-                </div>
-              )}
+              {decisionError && <ErrorBanner variant="inline" message={decisionError} />}
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-amber-500/20">
                 <div className="flex items-center gap-2 text-xs">
@@ -377,13 +369,7 @@ export function WorkflowDetail({
 
           {/* Error Banner */}
           {workflow.status === "failed" && workflow.errorMessage && (
-            <div className="p-4 rounded-xl border border-destructive/40 bg-destructive/10 flex items-start gap-2.5 text-xs text-destructive">
-              <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <div>
-                <span className="font-bold block">Workflow Failed</span>
-                <span>{workflow.errorMessage}</span>
-              </div>
-            </div>
+            <ErrorBanner title="Workflow Failed" message={workflow.errorMessage} />
           )}
 
           {/* Full-Width Multi-Agent Stage Pipeline Stepper */}

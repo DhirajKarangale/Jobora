@@ -4,10 +4,11 @@ import { useAnalytics } from "@/api/queries";
 import { fetchFilterOptions } from "@/api/queries";
 import type { AnalyticsFilter } from "@/api/queries";
 import type { Job } from "@/types";
-import { AlertCircle, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadingBar, TableSkeleton } from "@/components/LoadingState";
+import { PageContainer } from "@/components/PageLayout";
+import { ErrorBanner } from "@/components/FeedbackStates";
+import { getApiErrorMessage } from "@/lib/utils";
 import { AnalyticsHeader } from "./components/AnalyticsHeader";
 import { AnalyticsFilters } from "./components/AnalyticsFilters";
 import { AnalyticsSummaryCards } from "./components/AnalyticsSummaryCards";
@@ -107,7 +108,7 @@ export function Analytics() {
   };
 
   return (
-    <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <PageContainer>
       <AnalyticsHeader />
 
       <AnalyticsFilters 
@@ -124,21 +125,13 @@ export function Analytics() {
       {isLoading && <AnalyticsDashboardSkeleton />}
 
       {error && !isLoading && (
-        <div className="flex flex-col items-center justify-center p-8 rounded-2xl border border-destructive/30 bg-destructive/5 text-center space-y-3">
-          <AlertCircle className="w-10 h-10 text-destructive" />
-          <h3 className="text-lg font-bold text-destructive">Failed to load analytics</h3>
-          <p className="text-xs text-muted-foreground">{error.message}</p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void refetch()}
-            className="h-8 px-3 text-xs font-semibold cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-            Retry
-          </Button>
-        </div>
+        <ErrorBanner
+          variant="panel"
+          title="Failed to load analytics"
+          message={getApiErrorMessage(error, "Failed to load analytics data.")}
+          onRetry={() => void refetch()}
+          className="py-12"
+        />
       )}
 
       {data && !isLoading && (
@@ -170,6 +163,6 @@ export function Analytics() {
           onClose={() => setSelectedJob(null)}
         />
       )}
-    </section>
+    </PageContainer>
   );
 }
