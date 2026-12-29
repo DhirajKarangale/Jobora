@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { JOB_STATUS_CONFIG } from "@/components/jobStatusMeta";
 import type { WorkflowFilterCategory } from "@/api/resumeCreation";
 import type { ResumeCreationWorkflow } from "@/types";
@@ -45,6 +46,10 @@ export function WorkflowList({
   nowMs,
 }: WorkflowListProps) {
   const [filter, setFilter] = useState<WorkflowFilterCategory>("all");
+  const [pendingDeleteWorkflow, setPendingDeleteWorkflow] =
+    useState<ResumeCreationWorkflow | null>(null);
+  const [deleteOneOpen, setDeleteOneOpen] = useState(false);
+  const [deleteCategoryOpen, setDeleteCategoryOpen] = useState(false);
 
   const filtered = useMemo(() => {
     switch (filter) {
@@ -94,13 +99,7 @@ export function WorkflowList({
 
   const handleDeleteAllInCategory = () => {
     if (deletableInCategory.length === 0 || isDeletingCategory) return;
-    const msg =
-      filter === "all"
-        ? `Delete all ${deletableInCategory.length} completed/paused/stopped workflow(s) and their generated resumes? (Running/queued workflows will be kept.)`
-        : `Delete all ${deletableInCategory.length} workflow(s) in "${activeTabLabel}" and their generated resumes?`;
-    if (confirm(msg)) {
-      void onDeleteCategory(filter);
-    }
+    setDeleteCategoryOpen(true);
   };
 
   return (
@@ -260,13 +259,8 @@ export function WorkflowList({
                       disabled={isRowDeleting || isDeletingCategory}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (
-                          confirm(
-                            `Delete "${wf.title}" and its generated resume?`
-                          )
-                        ) {
-                          void onDeleteOne(wf.id);
-                        }
+                        setPendingDeleteWorkflow(wf);
+                        setDeleteOneOpen(true);
                       }}
                       title="Delete workflow"
                       className="p-2 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
@@ -284,6 +278,73 @@ export function WorkflowList({
           })
         )}
       </div>
+
+      <ConfirmDialog
+        open={deleteOneOpen}
+        onOpenChange={setDeleteOneOpen}
+        variant="destructive"
+        title="Delete workflow?"
+        description="This will permanently delete this workflow record and its generated resume. This action cannot be undone."
+        details={
+          pendingDeleteWorkflow && (
+            <div className="space-y-1">
+              <p className="font-semibold text-foreground break-words">
+                {pendingDeleteWorkflow.title}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                Status: {getWorkflowStatusMeta(pendingDeleteWorkflow.status).label}
+                {pendingDeleteWorkflow.selectedProfile
+                  ? ` · Resume: ${pendingDeleteWorkflow.selectedProfile}`
+                  : ""}
+              </p>
+            </div>
+          )
+        }
+        confirmLabel="Delete Workflow"
+        loadingLabel="Deleting..."
+        isLoading={
+          isDeleting &&
+          Boolean(pendingDeleteWorkflow) &&
+          deletingWorkflowId === pendingDeleteWorkflow?.id
+        }
+        onConfirm={() => {
+          if (!pendingDeleteWorkflow) return;
+          return onDeleteOne(pendingDeleteWorkflow.id);
+        }}
+      />
+
+      <ConfirmDialog
+        open={deleteCategoryOpen}
+        onOpenChange={setDeleteCategoryOpen}
+        variant="destructive"
+        title={
+          filter === "all"
+            ? "Delete all deletable workflows?"
+            : `Delete all "${activeTabLabel}" workflows?`
+        }
+        description="This will permanently delete the selected workflow records and their generated resumes. This action cannot be undone."
+        details={
+          <div className="space-y-1">
+            <p className="font-semibold text-foreground">
+              {deletableInCategory.length}{" "}
+              {deletableInCategory.length === 1 ? "workflow" : "workflows"} will be deleted
+            </p>
+            {filter === "all" ? (
+              <p className="text-[11px] text-muted-foreground">
+                Completed, paused, and stopped workflows will be removed. Running and queued workflows will be kept.
+              </p>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">
+                Category: {activeTabLabel}
+              </p>
+            )}
+          </div>
+        }
+        confirmLabel={`Delete All (${deletableInCategory.length})`}
+        loadingLabel="Deleting..."
+        isLoading={isDeletingCategory}
+        onConfirm={() => onDeleteCategory(filter)}
+      />
     </div>
   );
 }

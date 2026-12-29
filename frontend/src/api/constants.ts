@@ -1,6 +1,7 @@
 export const BASE_URL = import.meta.env.VITE_SERVER_URL;
 
 export const ENDPOINTS = {
+  AUTOMATION_STREAM: "/api/automation/stream",
   AUTOMATION_STATUS: "/api/automation/status",
   AUTOMATION_START: "/api/automation/start",
   AUTOMATION_STOP: "/api/automation/stop",

@@ -6,7 +6,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Cpu,
   Eye,
   FileText,
   Gauge,
@@ -24,12 +23,12 @@ import {
   downloadWorkflowResume,
   getWorkflowResumeDownloadUrl,
 } from "@/api/resumeCreation";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DownloadResumeButton } from "@/components/DownloadResumeButton";
 import { JOB_STATUS_CONFIG } from "@/components/jobStatusMeta";
 import type { JobStatus, ResumeCreationWorkflow } from "@/types";
 import { WorkflowJobStatusControl } from "./WorkflowJobStatusControl";
 import {
-  computeLiveActiveMs,
   computeLiveTotalMs,
   formatAgentDisplayName,
   formatDurationMs,
@@ -73,6 +72,7 @@ export function WorkflowDetail({
   const [selectedOverrideProfile, setSelectedOverrideProfile] = useState<string>("");
   const [showPreview, setShowPreview] = useState(false);
   const [showJd, setShowJd] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   if (!workflow) {
     return (
@@ -89,7 +89,6 @@ export function WorkflowDetail({
   const meta = getWorkflowStatusMeta(workflow.status);
   const steps = getPipelineSteps(workflow);
   const liveTotalMs = computeLiveTotalMs(workflow, nowMs);
-  const liveActiveMs = computeLiveActiveMs(workflow, nowMs);
   const activeProfile =
     selectedOverrideProfile &&
     (RESUME_PROFILES as readonly string[]).includes(selectedOverrideProfile)
@@ -179,11 +178,7 @@ export function WorkflowDetail({
                   variant="outline"
                   size="sm"
                   disabled={isDeleting}
-                  onClick={() => {
-                    if (confirm("Delete this workflow record and its generated resume?")) {
-                      void onDelete(workflow.id);
-                    }
-                  }}
+                  onClick={() => setConfirmDeleteOpen(true)}
                   className="text-xs h-8 text-destructive hover:bg-destructive/10 border-destructive/25 shrink-0 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5 mr-1.5" />
@@ -195,8 +190,8 @@ export function WorkflowDetail({
         </CardHeader>
 
         <CardContent className="space-y-5">
-          {/* 4 Balanced Metric Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {/* 3 Balanced Metric Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <div className="p-4 rounded-xl bg-teal-500/5 border border-teal-500/20 space-y-1">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-300">
                 <span>JD Match Score</span>
@@ -234,7 +229,7 @@ export function WorkflowDetail({
 
             <div className="p-4 rounded-xl bg-muted/40 border border-border/60 space-y-1">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <span>Total Time</span>
+                <span>Time Taken</span>
                 <Clock className="w-4 h-4 shrink-0" />
               </div>
               <div className="text-2xl font-black text-foreground tabular-nums">
@@ -242,19 +237,6 @@ export function WorkflowDetail({
               </div>
               <div className="text-[11px] text-muted-foreground">
                 Incl. queue & wait time
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-emerald-500/5 border border-emerald-500/20 space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                <span>Actual Processing</span>
-                <Cpu className="w-4 h-4 shrink-0" />
-              </div>
-              <div className="text-2xl font-black text-foreground tabular-nums">
-                {formatDurationMs(liveActiveMs)}
-              </div>
-              <div className="text-[11px] text-muted-foreground">
-                Excl. queue ({formatDurationMs(workflow.queueTimeMs)}) & wait ({formatDurationMs(workflow.approvalWaitMs)})
               </div>
             </div>
           </div>
@@ -639,6 +621,29 @@ export function WorkflowDetail({
           </Card>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        variant="destructive"
+        title="Delete workflow?"
+        description="This will permanently delete this workflow record and its generated resume. This action cannot be undone."
+        details={
+          <div className="space-y-1">
+            <p className="font-semibold text-foreground break-words">
+              {workflow.title}
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              Status: {meta.label}
+              {workflow.selectedProfile ? ` · Resume: ${workflow.selectedProfile}` : ""}
+            </p>
+          </div>
+        }
+        confirmLabel="Delete Workflow"
+        loadingLabel="Deleting..."
+        isLoading={isDeleting}
+        onConfirm={() => onDelete(workflow.id)}
+      />
     </div>
   );
 }

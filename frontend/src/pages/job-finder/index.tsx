@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useAutomationStatus, useAiWorkerStatus, useEmbeddingIndexStatus, usePendingJobs } from "@/api/queries";
 import { Play, Loader2, CheckCircle2, Trash2, ShieldAlert, CheckSquare, ExternalLink, ChevronLeft, ChevronRight, Globe, RotateCcw, AlertCircle, Database } from "lucide-react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { getSourceShortName } from "@/api/queries";
 
 export function JobFinder() {
@@ -50,6 +51,7 @@ export function JobFinder() {
   const [actionStates, setActionStates] = useState<Record<string, "applied" | "removed">>({});
   const [allJobsMap, setAllJobsMap] = useState<Record<string, any>>({});
   const [busyDbId, setBusyDbId] = useState<string | null>(null);
+  const [confirmClearAllOpen, setConfirmClearAllOpen] = useState(false);
 
   React.useEffect(() => {
     setAllJobsMap((prev) => {
@@ -101,11 +103,14 @@ export function JobFinder() {
   };
 
   const handleRemoveAll = () => {
-    if (confirm("Are you sure you want to remove all pending jobs? They will be marked as not eligible.")) {
-      clearAll();
-      setActionStates({});
-      setAllJobsMap({});
-    }
+    if (displayJobs.length === 0 || isClearingAll) return;
+    setConfirmClearAllOpen(true);
+  };
+
+  const confirmRemoveAll = () => {
+    clearAll();
+    setActionStates({});
+    setAllJobsMap({});
   };
 
   const handleApplyClick = async (job: any) => {
@@ -635,6 +640,24 @@ export function JobFinder() {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmClearAllOpen}
+        onOpenChange={setConfirmClearAllOpen}
+        variant="destructive"
+        title="Remove all pending jobs?"
+        description="All pending jobs in the queue will be removed and marked as not eligible. This action cannot be undone."
+        details={
+          <p className="font-semibold text-foreground">
+            {jobs?.length ?? displayJobs.length}{" "}
+            {(jobs?.length ?? displayJobs.length) === 1 ? "pending job" : "pending jobs"} in the queue
+          </p>
+        }
+        confirmLabel="Remove All"
+        loadingLabel="Removing..."
+        isLoading={isClearingAll}
+        onConfirm={confirmRemoveAll}
+      />
     </div>
   );
 }

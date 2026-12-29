@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getAutomationStatus, startAutomationProcess, stopAutomationProcess, getAiWorkerStatus, startAiWorkerProcess, stopAiWorkerProcess, getEmbeddingIndexStatus, getPendingJobs, removePendingJob, clearAllPendingJobs, markPendingJobApplied, undoPendingJob } from "./automation.ts";
+import { getAutomationStatus, streamAutomationStatus, startAutomationProcess, stopAutomationProcess, getAiWorkerStatus, startAiWorkerProcess, stopAiWorkerProcess, getEmbeddingIndexStatus, getPendingJobs, removePendingJob, clearAllPendingJobs, markPendingJobApplied, undoPendingJob } from "./automation.ts";
 import { getEligibleJobs, updateJobStatusHandler } from "./eligibleJobs.ts";
 import { getAnalytics, getFilterOptionsHandler } from "./analytics.ts";
 import { downloadResume } from "./resume.ts";
@@ -19,6 +19,7 @@ import {
 
 const router = Router();
 
+router.get("/automation/stream", streamAutomationStatus);
 router.get("/automation/status", getAutomationStatus);
 router.post("/automation/start", startAutomationProcess);
 router.post("/automation/stop", stopAutomationProcess);

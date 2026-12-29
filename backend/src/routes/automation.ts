@@ -7,8 +7,8 @@ import instahyre from "../job_portals/instahyre/index.ts";
 import wellfound from "../job_portals/wellfound/index.ts";
 import naukri from "../job_portals/naukri/index.ts";
 import cutshort from "../job_portals/cutshort/index.ts";
-import { getProcessState, resetProcessState, setProcessStarted } from "../utils/automationState.ts";
-import { getAiWorkerState, startAiWorker, stopAiWorker } from "../utils/aiWorkerManager.ts";
+import { getProcessState, onProcessStateChange, resetProcessState, setProcessStarted } from "../utils/automationState.ts";
+import { getAiWorkerState, onAiWorkerStateChange, startAiWorker, stopAiWorker } from "../utils/aiWorkerManager.ts";
 import { MAX_CONCURRENT_PORTALS, hasValidJobLinks, isWebsiteApplyLink } from "../utils/constants.ts";
 import { validateWebsiteApplyPage } from "../utils/websiteLinkValidator.ts";
 import { redis, connectRedis } from "../cloud/redis/config.ts";
@@ -155,6 +155,41 @@ async function getGlobalBrowser(): Promise<Browser> {
 
 export async function getAutomationStatus(_req: Request, res: Response): Promise<void> {
   res.json(getProcessState());
+}
+
+export async function streamAutomationStatus(req: Request, res: Response): Promise<void> {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders?.();
+
+  const sendFrame = (payload: Record<string, unknown>) => {
+    res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  };
+
+  sendFrame({ event: "connected", timestamp: new Date().toISOString() });
+  sendFrame({ event: "automation_status", status: getProcessState() });
+  sendFrame({ event: "ai_worker_status", status: getAiWorkerState() });
+
+  const unsubscribeAutomation = onProcessStateChange((status) => {
+    sendFrame({ event: "automation_status", status });
+  });
+  const unsubscribeAiWorker = onAiWorkerStateChange((status) => {
+    sendFrame({ event: "ai_worker_status", status });
+  });
+
+  const keepalive = setInterval(() => {
+    res.write(": keepalive\n\n");
+  }, 15000);
+  keepalive.unref();
+
+  req.on("close", () => {
+    clearInterval(keepalive);
+    unsubscribeAutomation();
+    unsubscribeAiWorker();
+    res.end();
+  });
 }
 
 async function runWithConcurrency(tasks: (() => Promise<void>)[], concurrencyLimit: number) {

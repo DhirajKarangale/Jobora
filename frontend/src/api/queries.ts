@@ -2,7 +2,7 @@ import axios from "axios";
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useState } from "react";
 import type { Job, JobStatus, ParsedJobData, ParsedDescriptionResult, UpdateJobStatusResponse } from "@/types";
-import { BASE_URL, ENDPOINTS } from "./constants";
+import { BASE_URL, ENDPOINTS, getApiUrl } from "./constants";
 
 export const api = axios.create({
   baseURL: BASE_URL,
@@ -445,11 +445,103 @@ export function useAnalytics(filters: AnalyticsFilter) {
 
 import React from "react";
 
+type AutomationStreamPayload =
+  | { event: "connected"; timestamp?: string }
+  | { event: "automation_status"; status: AutomationStatus }
+  | { event: "ai_worker_status"; status: AiWorkerStatus };
+
+interface AutomationStreamSubscriber {
+  onEvent: (payload: AutomationStreamPayload) => void;
+  onConnectionChange: (connected: boolean) => void;
+}
+
+const automationStreamSubscribers = new Set<AutomationStreamSubscriber>();
+let automationEventSource: EventSource | null = null;
+let automationReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let automationStreamConnected = false;
+
+function notifyAutomationStreamConnection(connected: boolean) {
+  automationStreamConnected = connected;
+  for (const sub of automationStreamSubscribers) {
+    sub.onConnectionChange(connected);
+  }
+}
+
+function connectAutomationStream() {
+  if (automationEventSource || automationStreamSubscribers.size === 0) return;
+
+  const source = new EventSource(getApiUrl(ENDPOINTS.AUTOMATION_STREAM));
+  automationEventSource = source;
+
+  source.onopen = () => {
+    notifyAutomationStreamConnection(true);
+  };
+
+  source.onmessage = (evt) => {
+    try {
+      const payload = JSON.parse(evt.data) as AutomationStreamPayload;
+      for (const sub of automationStreamSubscribers) {
+        sub.onEvent(payload);
+      }
+    } catch {
+      // Ignore non-JSON keepalive/comment frames.
+    }
+  };
+
+  source.onerror = () => {
+    source.close();
+    if (automationEventSource === source) {
+      automationEventSource = null;
+    }
+    notifyAutomationStreamConnection(false);
+    if (automationStreamSubscribers.size > 0 && !automationReconnectTimer) {
+      automationReconnectTimer = setTimeout(() => {
+        automationReconnectTimer = null;
+        connectAutomationStream();
+      }, 3000);
+    }
+  };
+}
+
+function subscribeAutomationStream(subscriber: AutomationStreamSubscriber): () => void {
+  automationStreamSubscribers.add(subscriber);
+  connectAutomationStream();
+
+  return () => {
+    automationStreamSubscribers.delete(subscriber);
+    if (automationStreamSubscribers.size === 0) {
+      if (automationReconnectTimer) {
+        clearTimeout(automationReconnectTimer);
+        automationReconnectTimer = null;
+      }
+      automationEventSource?.close();
+      automationEventSource = null;
+      automationStreamConnected = false;
+    }
+  };
+}
+
+function isAutomationStreamConnected(): boolean {
+  return automationStreamConnected;
+}
+
 export function useAutomationStatus() {
   const queryClient = useQueryClient();
   const wasRunning = React.useRef(false);
+  const [sseConnected, setSseConnected] = useState(isAutomationStreamConnected);
   const [showStoppedUI, setShowStoppedUI] = useState(false);
   const [stoppedStats, setStoppedStats] = useState({ scraped: 0, applied: 0 });
+
+  React.useEffect(() => {
+    return subscribeAutomationStream({
+      onConnectionChange: setSseConnected,
+      onEvent: (payload) => {
+        if (payload.event === "automation_status" && payload.status) {
+          queryClient.setQueryData<AutomationStatus>(["automationStatus"], payload.status);
+        }
+      },
+    });
+  }, [queryClient]);
 
   const {
     data: fetchedStatus,
@@ -458,7 +550,8 @@ export function useAutomationStatus() {
   } = useQuery({
     queryKey: ["automationStatus"],
     queryFn: fetchAutomationStatus,
-    refetchInterval: (query) => (!query.state.error && query.state.data?.isRunning ? 3000 : false),
+    refetchInterval: (query) =>
+      !sseConnected && !query.state.error && query.state.data?.isRunning ? 3000 : false,
     retry: 1,
     placeholderData: keepPreviousData,
   });
@@ -526,8 +619,20 @@ const DEFAULT_AI_WORKER_STATUS: AiWorkerStatus = {
 export function useAiWorkerStatus(keepPolling = false) {
   const queryClient = useQueryClient();
   const wasRunning = React.useRef(false);
+  const [sseConnected, setSseConnected] = useState(isAutomationStreamConnected);
   const [showStoppedUI, setShowStoppedUI] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    return subscribeAutomationStream({
+      onConnectionChange: setSseConnected,
+      onEvent: (payload) => {
+        if (payload.event === "ai_worker_status" && payload.status) {
+          queryClient.setQueryData<AiWorkerStatus>(["aiWorkerStatus"], payload.status);
+        }
+      },
+    });
+  }, [queryClient]);
 
   const {
     data: fetchedStatus,
@@ -537,13 +642,13 @@ export function useAiWorkerStatus(keepPolling = false) {
     queryKey: ["aiWorkerStatus"],
     queryFn: fetchAiWorkerStatus,
     refetchInterval: (query) => {
-      if (query.state.error) return false;
+      if (sseConnected || query.state.error) return false;
       const data = query.state.data;
       if (data?.isRunning && data.totalWorkers === 0) return 1000;
       if (keepPolling || data?.isRunning || data?.isStopping) return 3000;
       return false;
     },
-    refetchIntervalInBackground: true,
+    refetchIntervalInBackground: !sseConnected,
     refetchOnWindowFocus: true,
     retry: 1,
     placeholderData: keepPreviousData,

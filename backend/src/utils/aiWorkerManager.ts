@@ -1,4 +1,5 @@
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
@@ -49,6 +50,25 @@ let shutdownHooksRegistered = false;
 const workerStates = new Map<number, "idle" | "processing">();
 const stoppedWorkerIds = new Set<number>();
 
+const aiWorkerEvents = new EventEmitter();
+aiWorkerEvents.setMaxListeners(100);
+let lastEmittedStateJson: string | null = null;
+
+function emitAiWorkerState() {
+  const state = getAiWorkerState();
+  const serialized = JSON.stringify(state);
+  if (serialized === lastEmittedStateJson) return;
+  lastEmittedStateJson = serialized;
+  aiWorkerEvents.emit("change", state);
+}
+
+export function onAiWorkerStateChange(listener: (state: AiWorkerState) => void): () => void {
+  aiWorkerEvents.on("change", listener);
+  return () => {
+    aiWorkerEvents.off("change", listener);
+  };
+}
+
 function resetWorkerCounts() {
   workerStates.clear();
   stoppedWorkerIds.clear();
@@ -64,6 +84,7 @@ function updateWorkerCountsFromLine(line: string) {
           workerStates.set(i, "idle");
         }
       }
+      emitAiWorkerState();
     }
     return;
   }
@@ -73,6 +94,7 @@ function updateWorkerCountsFromLine(line: string) {
     const workerId = Number(pickedUpMatch[1]);
     stoppedWorkerIds.delete(workerId);
     workerStates.set(workerId, "processing");
+    emitAiWorkerState();
     return;
   }
 
@@ -81,6 +103,7 @@ function updateWorkerCountsFromLine(line: string) {
     const workerId = Number(finishedMatch[1]);
     if (!stoppedWorkerIds.has(workerId)) {
       workerStates.set(workerId, "idle");
+      emitAiWorkerState();
     }
     return;
   }
@@ -90,6 +113,7 @@ function updateWorkerCountsFromLine(line: string) {
     const workerId = Number(stoppedMatch[1]);
     stoppedWorkerIds.add(workerId);
     workerStates.delete(workerId);
+    emitAiWorkerState();
   }
 }
 
@@ -280,6 +304,7 @@ export async function startAiWorker(): Promise<StartAiWorkerResult> {
 
   if (!fs.existsSync(workerEntryScript)) {
     lastError = `AI worker entrypoint not found: ${workerEntryScript}`;
+    emitAiWorkerState();
     return {
       statusCode: 500,
       body: {
@@ -311,6 +336,7 @@ export async function startAiWorker(): Promise<StartAiWorkerResult> {
     });
   } catch (err) {
     lastError = `Failed to start AI worker: ${err instanceof Error ? err.message : String(err)}`;
+    emitAiWorkerState();
     return {
       statusCode: 500,
       body: {
@@ -327,6 +353,7 @@ export async function startAiWorker(): Promise<StartAiWorkerResult> {
   lastError = null;
   isStopping = false;
   resetWorkerCounts();
+  emitAiWorkerState();
 
   let lastDiagnosticLine: string | null = null;
   let onPoolReady: (() => void) | null = null;
@@ -389,6 +416,7 @@ export async function startAiWorker(): Promise<StartAiWorkerResult> {
         isStopping = false;
         resetWorkerCounts();
         lastError = `Failed to start AI worker (${pythonExecutable}): ${err.message}`;
+        emitAiWorkerState();
       }
       console.error(`${LOG_PREFIX} Failed to start: ${err.message}`);
       finish();
@@ -413,6 +441,7 @@ export async function startAiWorker(): Promise<StartAiWorkerResult> {
         } else {
           lastError = null;
         }
+        emitAiWorkerState();
       }
       console.log(
         `${LOG_PREFIX} Process exited (${signal ? `signal ${signal}` : `code ${code ?? 0}`}).`
@@ -469,6 +498,7 @@ export async function stopAiWorker(): Promise<StopAiWorkerResult> {
 
   isStopping = true;
   lastError = null;
+  emitAiWorkerState();
 
   stopPromise = (async () => {
     const exitWait = new Promise<void>((resolve) => {
@@ -494,6 +524,7 @@ export async function stopAiWorker(): Promise<StopAiWorkerResult> {
     }
     isStopping = false;
     stopPromise = null;
+    emitAiWorkerState();
   })();
 
   await stopPromise;
