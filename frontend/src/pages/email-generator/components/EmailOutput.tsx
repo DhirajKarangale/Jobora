@@ -1,7 +1,10 @@
 import { useState } from "react";
-import { AlertCircle, Briefcase, Building2, Check, Copy, FileCheck2, Loader2, Mail, RotateCcw, User } from "lucide-react";
+import { AlertCircle, Briefcase, Building2, Check, Copy, FileCheck2, Mail, RotateCcw, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { LoadingBar, ThinkingDots } from "@/components/LoadingState";
 import type { EmailGeneration } from "@/types";
 import {
   copyFormattedEmailToClipboard,
@@ -13,6 +16,7 @@ interface EmailOutputProps {
   email: EmailGeneration | null;
   onRetry?: () => void;
   isRetrying?: boolean;
+  retryError?: string | null;
 }
 
 function CopyButton({
@@ -155,7 +159,7 @@ function FormattedEmailBody({ body }: { body: string }) {
   );
 }
 
-export function EmailOutput({ email, onRetry, isRetrying }: EmailOutputProps) {
+export function EmailOutput({ email, onRetry, isRetrying, retryError }: EmailOutputProps) {
   if (!email) {
     return (
       <div className="bg-card border border-border border-dashed rounded-xl p-10 text-center text-muted-foreground space-y-2">
@@ -172,21 +176,36 @@ export function EmailOutput({ email, onRetry, isRetrying }: EmailOutputProps) {
 
   if (email.status === "generating") {
     return (
-      <div className="bg-card border border-indigo-500/30 rounded-xl shadow-sm p-6 space-y-4">
-        <div className="flex items-center gap-2.5 text-sm font-medium text-indigo-600 dark:text-indigo-400">
-          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-          <span>Generating email for this session...</span>
+      <div
+        role="status"
+        aria-label="Generating email"
+        className="relative bg-card border border-indigo-500/30 rounded-xl shadow-sm p-6 space-y-4 overflow-hidden"
+      >
+        <LoadingBar className="absolute top-0 left-0 right-0 rounded-none" />
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2.5 text-sm font-semibold text-indigo-600 dark:text-indigo-400">
+            <ThinkingDots />
+            <span>Generating email for this session...</span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Your submitted details are already saved. You can switch to other sessions or refresh the page without losing progress.
+          </p>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Your submitted details are already saved. You can switch to other sessions or refresh the page without losing progress.
-        </p>
-        <div className="space-y-3 animate-pulse pt-1">
-          <div className="h-9 w-full bg-muted/60 rounded-lg" />
-          <div className="space-y-2.5 bg-muted/40 rounded-lg p-4">
-            <div className="h-3.5 w-36 bg-muted rounded" />
-            <div className="h-3.5 w-full bg-muted rounded" />
-            <div className="h-3.5 w-11/12 bg-muted rounded" />
-            <div className="h-3.5 w-3/4 bg-muted rounded" />
+
+        <div className="space-y-3 pt-1">
+          <div className="space-y-2">
+            <Skeleton className="h-3 w-16" />
+            <Skeleton className="h-9 w-full rounded-lg" />
+          </div>
+          <div className="space-y-2.5 bg-muted/30 border border-border/60 rounded-lg p-4">
+            <Skeleton className="h-3.5 w-32" />
+            <Skeleton className="h-3.5 w-full" />
+            <Skeleton className="h-3.5 w-11/12" />
+            <Skeleton className="h-3.5 w-4/5" />
+            <div className="pt-2 border-t border-border/40 space-y-1.5">
+              <Skeleton className="h-3 w-28" />
+              <Skeleton className="h-3 w-44" />
+            </div>
           </div>
         </div>
       </div>
@@ -195,13 +214,14 @@ export function EmailOutput({ email, onRetry, isRetrying }: EmailOutputProps) {
 
   if (email.status === "failed") {
     return (
-      <div className="bg-card border border-destructive/30 rounded-xl shadow-sm p-6 space-y-3">
+      <div className="relative bg-card border border-destructive/30 rounded-xl shadow-sm p-6 space-y-3 overflow-hidden">
+        {isRetrying && <LoadingBar className="absolute top-0 left-0 right-0 rounded-none" />}
         <div className="flex items-start gap-2.5 text-destructive">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <div className="space-y-1 min-w-0">
             <p className="text-sm font-semibold">Email generation failed</p>
             <p className="text-xs text-muted-foreground break-words">
-              {email.errorMessage || "Something went wrong while generating the email. Your submitted details are saved."}
+              {retryError || email.errorMessage || "Something went wrong while generating the email. Your submitted details are saved."}
             </p>
           </div>
         </div>
@@ -217,7 +237,7 @@ export function EmailOutput({ email, onRetry, isRetrying }: EmailOutputProps) {
             >
               {isRetrying ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                  <Spinner size="sm" className="mr-1.5" label="Retrying email generation" />
                   Retrying...
                 </>
               ) : (

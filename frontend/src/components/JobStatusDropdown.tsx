@@ -1,5 +1,5 @@
 import React from "react";
-import { Loader2 } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Select,
   SelectContent,
@@ -60,7 +60,7 @@ export function JobStatusDropdown({
             {() => (
               <span className="inline-flex items-center gap-1.5 truncate">
                 {isUpdating ? (
-                  <Loader2 className="size-3 animate-spin shrink-0" />
+                  <Spinner size="xs" label="Updating status" />
                 ) : (
                   <span className={cn("h-1.5 w-1.5 rounded-full shrink-0", currentMeta.dotClass)} />
                 )}

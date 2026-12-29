@@ -30,7 +30,7 @@ interface AnalyticsJobModalProps {
 }
 
 export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalProps) {
-  const { updateStatus, isUpdatingStatus, updatingJobId } = useUpdateJobStatus();
+  const { updateStatus, updatingJobIds } = useUpdateJobStatus();
 
   if (!job) return null;
 
@@ -43,7 +43,7 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
   const selectionProbability = typeof job.selectionProbability === "number" ? job.selectionProbability : sections.selectionProbability;
   const shortlistingChances = job.shortlistingChances || sections.shortlistingChances;
   const statusMeta = getJobStatusMeta(job.status);
-  const isUpdating = isUpdatingStatus && updatingJobId === job.id;
+  const isUpdating = Boolean(updatingJobIds[job.id]);
 
   const handleStatusChange = (jobId: string, newStatus: JobStatus) => {
     updateStatus({ jobId, status: newStatus });

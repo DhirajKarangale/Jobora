@@ -331,11 +331,13 @@ export async function fetchFilterOptions(sourceName?: string, companyName?: stri
 
 export function useUpdateJobStatus() {
   const queryClient = useQueryClient();
+  const [updatingJobIds, setUpdatingJobIds] = useState<Record<string, boolean>>({});
 
   const mutation = useMutation({
     mutationFn: ({ jobId, status }: { jobId: string; status: JobStatus }) =>
       updateJobStatus(jobId, status),
     onMutate: async ({ jobId, status }) => {
+      setUpdatingJobIds((prev) => ({ ...prev, [jobId]: true }));
       await Promise.all([
         queryClient.cancelQueries({ queryKey: ["eligibleJobs"] }),
         queryClient.cancelQueries({ queryKey: ["analytics"] }),
@@ -403,7 +405,13 @@ export function useUpdateJobStatus() {
           : old
       );
     },
-    onSettled: () => {
+    onSettled: (_data, _err, vars) => {
+      setUpdatingJobIds((prev) => {
+        if (!(vars.jobId in prev)) return prev;
+        const next = { ...prev };
+        delete next[vars.jobId];
+        return next;
+      });
       queryClient.invalidateQueries({ queryKey: ["analytics"] });
     },
   });
@@ -412,6 +420,7 @@ export function useUpdateJobStatus() {
     updateStatus: mutation.mutate,
     updateStatusAsync: mutation.mutateAsync,
     updatingJobId: mutation.variables?.jobId,
+    updatingJobIds,
     targetStatus: mutation.variables?.status,
     isUpdatingStatus: mutation.isPending,
   };
@@ -800,15 +809,18 @@ export function usePendingJobs() {
     isError,
     refetch,
     removeJob: removeMutation.mutate,
+    removeJobAsync: removeMutation.mutateAsync,
     isRemoving: removeMutation.isPending,
     removingId: removeMutation.variables?.messageId,
     applyJob: applyMutation.mutate,
+    applyJobAsync: applyMutation.mutateAsync,
     isApplying: applyMutation.isPending,
     applyingId: applyMutation.variables?.messageId,
     undoJob: undoMutation.mutateAsync,
     isUndoing: undoMutation.isPending,
     undoingDbId: undoMutation.variables?.dbId,
     clearAll: clearAllMutation.mutate,
+    clearAllAsync: clearAllMutation.mutateAsync,
     isClearingAll: clearAllMutation.isPending,
   };
 }

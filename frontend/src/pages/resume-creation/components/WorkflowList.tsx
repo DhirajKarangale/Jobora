@@ -3,13 +3,13 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  Loader2,
   Sparkles,
   Trash2,
   XCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { JOB_STATUS_CONFIG } from "@/components/jobStatusMeta";
 import type { WorkflowFilterCategory } from "@/api/resumeCreation";
@@ -129,7 +129,7 @@ export function WorkflowList({
             className="h-7 px-2.5 text-[11px] font-semibold text-destructive hover:bg-destructive/10 border-destructive/25 shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             {isDeletingCategory ? (
-              <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+              <Spinner size="xs" className="mr-1" label="Deleting workflows" />
             ) : (
               <Trash2 className="w-3 h-3 mr-1" />
             )}
@@ -194,7 +194,9 @@ export function WorkflowList({
                       </p>
                     </div>
                     <Badge variant="outline" className={`text-[10px] shrink-0 ${meta.badgeClass}`}>
-                      {wf.status === "running" && <Loader2 className="w-2.5 h-2.5 mr-1 animate-spin" />}
+                      {(wf.status === "running" || wf.status === "queued") && (
+                        <Spinner size="xs" className="mr-1 size-2.5" label={meta.label} />
+                      )}
                       {wf.status === "awaiting_approval" && (
                         <AlertTriangle className="w-2.5 h-2.5 mr-1" />
                       )}
@@ -266,7 +268,7 @@ export function WorkflowList({
                       className="p-2 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       {isRowDeleting ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <Spinner size="sm" label="Deleting workflow" />
                       ) : (
                         <Trash2 className="w-3.5 h-3.5" />
                       )}

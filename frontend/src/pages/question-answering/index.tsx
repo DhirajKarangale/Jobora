@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, MessageSquareText } from "lucide-react";
+import { AlertCircle, MessageSquareText, RotateCcw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ListPanelSkeleton } from "@/components/LoadingState";
 import { useQASessionDetail, useQASessions } from "@/api/questionAnswering";
 import { SessionList } from "./components/SessionList";
 import { SessionWorkspace } from "./components/SessionWorkspace";
@@ -9,10 +11,9 @@ export function QuestionAnswering() {
     sessions,
     isLoading: isLoadingSessions,
     error: sessionsError,
+    refetch: refetchSessions,
     createSession,
-    isCreating,
     submitSessionJD,
-    isSubmittingJD,
     updateSession,
     isUpdating,
     deleteSession,
@@ -40,6 +41,8 @@ export function QuestionAnswering() {
   const {
     session: activeSession,
     isLoading: isLoadingDetail,
+    error: detailError,
+    refetch: refetchDetail,
     askQuestion,
     deleteMessage,
     isDeletingMessage,
@@ -134,9 +137,21 @@ export function QuestionAnswering() {
       </div>
 
       {sessionsError && (
-        <div className="p-3.5 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>Failed to load sessions: {sessionsError.message}</span>
+        <div className="p-3.5 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span className="truncate">Failed to load sessions: {sessionsError.message}</span>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refetchSessions()}
+            className="h-7 px-2.5 text-xs border-destructive/30 text-destructive hover:bg-destructive/10 shrink-0"
+          >
+            <RotateCcw className="w-3 h-3 mr-1" />
+            Retry
+          </Button>
         </div>
       )}
 
@@ -144,14 +159,14 @@ export function QuestionAnswering() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch lg:h-[calc(100vh-195px)] lg:min-h-[520px]">
         <div className="lg:col-span-4 h-full min-h-0">
           {isLoadingSessions ? (
-            <div className="h-full min-h-[300px] rounded-xl border border-border bg-card animate-pulse" />
+            <ListPanelSkeleton rows={5} hasAction />
           ) : (
             <SessionList
               sessions={sessions}
               selectedId={effectiveSelectedId}
               onSelect={handleSelectSession}
               onNewSession={handleStartNewSession}
-              isCreating={isCreating}
+              isCreating={false}
               onDelete={handleDeleteSession}
               isDeleting={isDeleting}
               deletingSessionId={deletingSessionId}
@@ -163,11 +178,12 @@ export function QuestionAnswering() {
           <SessionWorkspace
             session={activeSession}
             activeSessionId={effectiveSelectedId}
-            isLoadingSession={isLoadingDetail}
+            isLoadingSession={isLoadingDetail || (isLoadingSessions && !draftMode)}
+            sessionError={detailError}
+            onRetrySession={() => void refetchDetail()}
             onAsk={askQuestion}
             onCreateAndAsk={handleCreateAndAsk}
             onSubmitJD={handleSubmitJD}
-            isSubmittingJD={isSubmittingJD || isCreating}
             onUpdateSession={updateSession}
             isUpdatingSession={isUpdating}
             onDeleteMessage={deleteMessage}

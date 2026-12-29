@@ -1,5 +1,8 @@
 import { useMemo, useRef, useState } from "react";
-import { AlertCircle, Mail } from "lucide-react";
+import { AlertCircle, Mail, RotateCcw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ListPanelSkeleton } from "@/components/LoadingState";
 import { useEmailGenerations } from "@/api/emailGenerator";
 import type { EmailGeneration } from "@/types";
 import { EmailComposer } from "./components/EmailComposer";
@@ -13,6 +16,7 @@ export function EmailGenerator() {
     emails,
     isLoading,
     error: listError,
+    refetch: refetchEmails,
     generateEmail,
     isCreatingSession,
     generateError,
@@ -28,9 +32,11 @@ export function EmailGenerator() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftMode, setDraftMode] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [retryErrors, setRetryErrors] = useState<Record<string, string>>({});
 
-  // Synchronous lock to prevent duplicate session creation from rapid double-clicks.
+  // Synchronous locks to prevent duplicate submissions from rapid double-clicks.
   const submittingRef = useRef(false);
+  const retryingIdsRef = useRef<Set<string>>(new Set());
 
   const activeEmail = useMemo<EmailGeneration | null>(() => {
     if (draftMode) return null;
@@ -105,14 +111,30 @@ export function EmailGenerator() {
 
   const handleRetry = async () => {
     if (!activeEmail) return;
+    const targetId = activeEmail.id;
+    if (retryingIdsRef.current.has(targetId)) return;
+
+    retryingIdsRef.current.add(targetId);
     resetGenerateError();
+    setRetryErrors((prev) => {
+      if (!(targetId in prev)) return prev;
+      const next = { ...prev };
+      delete next[targetId];
+      return next;
+    });
     try {
       await retryEmail({
-        id: activeEmail.id,
+        id: targetId,
         rawInput: currentInput.trim(),
       });
-    } catch {
-      // Error surfaced via query/session state
+    } catch (err) {
+      const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
+      const msg =
+        axiosLike?.response?.data?.error ||
+        (err instanceof Error ? err.message : "Failed to retry email generation.");
+      setRetryErrors((prev) => ({ ...prev, [targetId]: msg }));
+    } finally {
+      retryingIdsRef.current.delete(targetId);
     }
   };
 
@@ -150,9 +172,21 @@ export function EmailGenerator() {
       </div>
 
       {listError && (
-        <div className="p-3.5 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>Failed to load email sessions: {listError.message}</span>
+        <div className="p-3.5 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span className="truncate">Failed to load email sessions: {listError.message}</span>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refetchEmails()}
+            className="h-7 px-2.5 text-xs border-destructive/30 text-destructive hover:bg-destructive/10 shrink-0"
+          >
+            <RotateCcw className="w-3 h-3 mr-1" />
+            Retry
+          </Button>
         </div>
       )}
 
@@ -160,7 +194,7 @@ export function EmailGenerator() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div className="lg:col-span-4 lg:sticky lg:top-6 lg:h-[calc(100vh-195px)] lg:min-h-[500px]">
           {isLoading ? (
-            <div className="h-full min-h-[300px] rounded-xl border border-border bg-card animate-pulse" />
+            <ListPanelSkeleton rows={5} hasAction />
           ) : (
             <EmailHistoryList
               emails={emails}
@@ -170,6 +204,8 @@ export function EmailGenerator() {
               onDelete={handleDeleteEmail}
               isDeleting={isDeleting}
               deletingId={deletingId}
+              isRetrying={isRetrying}
+              retryingId={retryingId}
             />
           )}
         </div>
@@ -185,11 +221,33 @@ export function EmailGenerator() {
             error={errorMessage}
           />
 
-          <EmailOutput
-            email={activeEmail}
-            onRetry={() => void handleRetry()}
-            isRetrying={isRetrying && retryingId === activeEmail?.id}
-          />
+          {isLoading && emails.length === 0 ? (
+            <div
+              role="status"
+              aria-label="Loading email output"
+              className="bg-card border border-border rounded-xl shadow-sm p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <Skeleton className="h-4 w-24" />
+                <Skeleton className="h-7 w-24 rounded-lg" />
+              </div>
+              <Skeleton className="h-10 w-full rounded-lg" />
+              <div className="space-y-2.5 pt-2">
+                <Skeleton className="h-4 w-36" />
+                <Skeleton className="h-3.5 w-full" />
+                <Skeleton className="h-3.5 w-11/12" />
+                <Skeleton className="h-3.5 w-3/4" />
+              </div>
+              <span className="sr-only">Loading email...</span>
+            </div>
+          ) : (
+            <EmailOutput
+              email={activeEmail}
+              onRetry={() => void handleRetry()}
+              isRetrying={isRetrying && retryingId === activeEmail?.id}
+              retryError={activeEmail ? retryErrors[activeEmail.id] ?? null : null}
+            />
+          )}
         </div>
       </div>
     </div>

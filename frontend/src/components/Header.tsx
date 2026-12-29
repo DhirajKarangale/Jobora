@@ -1,5 +1,6 @@
 import { useAutomationStatus } from "@/api/queries";
-import { Play, Loader2, Bot, CheckCircle2 } from "lucide-react";
+import { Bot, CheckCircle2 } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 
 export function Header() {
   const {
@@ -32,7 +33,7 @@ export function Header() {
               </span>
               {isLoading || isStarting ? (
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground whitespace-nowrap">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500" />
+                  <Spinner size="sm" className="text-indigo-500" label={isStarting ? "Starting" : "Checking status"} />
                   {isStarting ? "Starting..." : "Checking..."}
                 </span>
               ) : isRunning ? (

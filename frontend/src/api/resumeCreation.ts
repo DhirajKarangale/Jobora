@@ -265,6 +265,7 @@ export function useResumeCreationWorkflows() {
     submitDecision: decisionMutation.mutateAsync,
     isDeciding: decisionMutation.isPending,
     decidingWorkflowId: decisionMutation.variables?.workflowId,
+    decidingDecision: decisionMutation.variables?.decision,
     deleteWorkflow: deleteMutation.mutateAsync,
     isDeleting: deleteMutation.isPending,
     deletingWorkflowId: deleteMutation.variables,
@@ -272,5 +273,6 @@ export function useResumeCreationWorkflows() {
     isDeletingCategory: deleteCategoryMutation.isPending,
     updateJobStatus: jobStatusMutation.mutateAsync,
     isUpdatingJobStatus: jobStatusMutation.isPending,
+    updatingJobStatusWorkflowId: jobStatusMutation.variables?.workflowId,
   };
 }

@@ -1,5 +1,6 @@
-import React, { useState } from "react";
-import { Hash, Link2, Loader2, ShieldCheck } from "lucide-react";
+import React, { useRef, useState } from "react";
+import { Hash, Link2, ShieldCheck } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Select,
   SelectContent,
@@ -42,6 +43,7 @@ export function WorkflowJobStatusControl({
   const [jobUrl, setJobUrl] = useState("");
   const [externalJobId, setExternalJobId] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   const currentMeta = workflow.jobStatus ? JOB_STATUS_CONFIG[workflow.jobStatus] : null;
 
@@ -62,6 +64,7 @@ export function WorkflowJobStatusControl({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || isSaving) return;
     setFormError(null);
 
     const trimmedUrl = jobUrl.trim();
@@ -71,6 +74,7 @@ export function WorkflowJobStatusControl({
       return;
     }
 
+    submittingRef.current = true;
     try {
       await onSaveStatus({
         workflowId: workflow.id,
@@ -86,6 +90,8 @@ export function WorkflowJobStatusControl({
           (err instanceof Error ? err.message : null) ||
           "Failed to save job status."
       );
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -114,7 +120,7 @@ export function WorkflowJobStatusControl({
               {() => (
                 <span className="inline-flex items-center gap-1.5 truncate">
                   {isSaving ? (
-                    <Loader2 className="size-3 animate-spin shrink-0" />
+                    <Spinner size="xs" label="Saving job status" />
                   ) : currentMeta ? (
                     <span className={cn("h-1.5 w-1.5 rounded-full shrink-0", currentMeta.dotClass)} />
                   ) : (
@@ -142,7 +148,13 @@ export function WorkflowJobStatusControl({
         </Select>
       </div>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          if (!open && isSaving) return;
+          setDialogOpen(open);
+        }}
+      >
         <DialogContent className="sm:max-w-[480px] p-6 bg-background">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold flex items-center gap-2">
@@ -163,6 +175,7 @@ export function WorkflowJobStatusControl({
                 <Link2 className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <Input
                   value={jobUrl}
+                  disabled={isSaving}
                   onChange={(e) => {
                     setJobUrl(e.target.value);
                     if (formError) setFormError(null);
@@ -182,6 +195,7 @@ export function WorkflowJobStatusControl({
                 <Hash className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <Input
                   value={externalJobId}
+                  disabled={isSaving}
                   onChange={(e) => {
                     setExternalJobId(e.target.value);
                     if (formError) setFormError(null);
@@ -215,7 +229,7 @@ export function WorkflowJobStatusControl({
               >
                 {isSaving ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                    <Spinner size="sm" className="mr-1.5" label="Saving job status" />
                     Saving...
                   </>
                 ) : (

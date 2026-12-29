@@ -1,6 +1,8 @@
 import { Combobox } from "@/components/ui/combobox";
 import { Badge } from "@/components/ui/badge";
-import { Calendar, Filter, Search, Activity, Clock, Loader2 } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
+import { InlineLoader, LoadingBar } from "@/components/LoadingState";
+import { Calendar, Filter, Search, Activity, Clock } from "lucide-react";
 import type { AnalyticsData, AnalyticsFilter } from "@/api/queries";
 import { getAllTimeDateRangeInfo } from "../utils/dateRange";
 
@@ -11,6 +13,8 @@ interface AnalyticsFiltersProps {
   timeSeries?: AnalyticsData["timeSeries"];
   isLoadingRange?: boolean;
   isRangeError?: boolean;
+  isRefreshing?: boolean;
+  isLoadingOptions?: boolean;
 }
 
 export function AnalyticsFilters({
@@ -20,12 +24,17 @@ export function AnalyticsFilters({
   timeSeries,
   isLoadingRange = false,
   isRangeError = false,
+  isRefreshing = false,
+  isLoadingOptions = false,
 }: AnalyticsFiltersProps) {
   const isAllDateRange = !filters.dateRange || filters.dateRange === "all";
   const rangeInfo = isAllDateRange ? getAllTimeDateRangeInfo(timeSeries) : null;
 
   return (
-    <div className="bg-card p-5 rounded-2xl border border-border shadow-xs space-y-4">
+    <div className="relative bg-card p-5 rounded-2xl border border-border shadow-xs space-y-4 overflow-hidden">
+      {isRefreshing && (
+        <LoadingBar className="absolute top-0 left-0 right-0 rounded-none" />
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="flex flex-col gap-2">
           <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
@@ -55,6 +64,7 @@ export function AnalyticsFilters({
         <div className="flex flex-col gap-2">
           <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
             <Filter className="w-4 h-4" /> Source Name
+            {isLoadingOptions && <Spinner size="xs" className="text-indigo-500 ml-auto" label="Loading sources" />}
           </label>
           <Combobox
             options={filterOptions.sources}
@@ -67,6 +77,7 @@ export function AnalyticsFilters({
         <div className="flex flex-col gap-2">
           <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
             <Search className="w-4 h-4" /> Company Name
+            {isLoadingOptions && <Spinner size="xs" className="text-indigo-500 ml-auto" label="Loading companies" />}
           </label>
           <Combobox
             options={filterOptions.companies}
@@ -79,6 +90,9 @@ export function AnalyticsFilters({
         <div className="flex flex-col gap-2">
           <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
             <Activity className="w-4 h-4" /> Job Status
+            {isRefreshing && (
+              <InlineLoader label="Updating..." size="xs" className="ml-auto text-[11px]" />
+            )}
           </label>
           <Combobox
             options={[
@@ -99,7 +113,7 @@ export function AnalyticsFilters({
         <div className="pt-3.5 border-t border-border/60 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
           {isLoadingRange ? (
             <div className="flex items-center gap-2 text-muted-foreground">
-              <Loader2 className="w-4 h-4 animate-spin text-indigo-500 shrink-0" />
+              <Spinner size="md" className="text-indigo-500" label="Calculating date range" />
               <span>Calculating date range...</span>
             </div>
           ) : rangeInfo ? (

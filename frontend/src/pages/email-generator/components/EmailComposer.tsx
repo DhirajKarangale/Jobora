@@ -1,6 +1,8 @@
-import { AlertCircle, Loader2, Sparkles } from "lucide-react";
+import { AlertCircle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Spinner } from "@/components/ui/spinner";
+import { LoadingBar } from "@/components/LoadingState";
 
 interface EmailComposerProps {
   value: string;
@@ -30,8 +32,9 @@ export function EmailComposer({
         e.preventDefault();
         if (!busy) onSubmit();
       }}
-      className="bg-card border border-border rounded-xl shadow-sm p-4 space-y-3"
+      className="relative bg-card border border-border rounded-xl shadow-sm p-4 space-y-3 overflow-hidden"
     >
+      {busy && <LoadingBar className="absolute top-0 left-0 right-0 rounded-none" />}
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-bold text-foreground">Job / Outreach Details</h2>
@@ -91,12 +94,12 @@ export function EmailComposer({
         >
           {isSubmitting ? (
             <>
-              <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+              <Spinner size="sm" className="mr-1.5" label="Creating session" />
               Creating Session...
             </>
           ) : isSessionGenerating ? (
             <>
-              <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+              <Spinner size="sm" className="mr-1.5" label="Generating email" />
               Generating...
             </>
           ) : (

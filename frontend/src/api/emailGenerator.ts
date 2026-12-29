@@ -94,6 +94,7 @@ export function useEmailGenerations() {
     emails: query.data || [],
     isLoading: query.isLoading,
     error: query.error,
+    refetch: query.refetch,
     generateEmail: generateMutation.mutateAsync,
     isCreatingSession: generateMutation.isPending,
     generateError: generateMutation.error,

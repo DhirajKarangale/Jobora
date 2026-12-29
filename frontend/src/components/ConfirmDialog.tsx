@@ -1,7 +1,8 @@
 import * as React from "react";
-import { AlertCircle, AlertTriangle, Loader2 } from "lucide-react";
+import { AlertCircle, AlertTriangle } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { Spinner } from "@/components/ui/spinner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -165,7 +166,7 @@ export function ConfirmDialog({
           >
             {isBusy ? (
               <>
-                <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                <Spinner size="sm" className="mr-1.5" label={loadingLabel} />
                 {loadingLabel}
               </>
             ) : (

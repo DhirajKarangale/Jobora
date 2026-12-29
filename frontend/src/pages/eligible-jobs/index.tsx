@@ -4,10 +4,13 @@ import { useJobs } from "@/api/queries";
 import { JobCard } from "./components/JobCard";
 import { JobDetailModal } from "./components/JobDetailModal";
 import { Button } from "@/components/ui/button";
-import { Briefcase, Download, Sparkles, AlertCircle } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { InlineLoader } from "@/components/LoadingState";
+import { Briefcase, Download, Sparkles, AlertCircle, RotateCcw } from "lucide-react";
 
 export function JobGrid() {
-  const { jobs, isFetching, error, refetchJobs, updateStatus, isUpdatingStatus, updatingJobId } = useJobs();
+  const { jobs, isFetching, error, refetchJobs, updateStatus, updatingJobIds } = useJobs();
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -39,27 +42,44 @@ export function JobGrid() {
 
         <Button
           size="lg"
-          onClick={() => refetchJobs()}
+          onClick={() => void refetchJobs()}
           disabled={isFetching}
           className="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 text-white font-bold px-6 py-2.5 rounded-xl shadow-lg hover:shadow-indigo-500/25 transition-all duration-200 shrink-0 cursor-pointer disabled:cursor-not-allowed"
         >
-          <Download className={`w-4 h-4 mr-2 ${isFetching ? "animate-bounce" : ""}`} />
+          {isFetching ? (
+            <Spinner size="md" className="mr-2" label="Fetching eligible jobs" />
+          ) : (
+            <Download className="w-4 h-4 mr-2" />
+          )}
           {isFetching ? "Fetching Jobs..." : "Get Eligible Jobs"}
         </Button>
       </div>
 
       {isFetching && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5 py-4">
-          {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-            <div key={i} className="h-56 rounded-2xl border border-border/50 bg-card p-5 animate-pulse flex flex-col justify-between">
-              <div className="space-y-3">
-                <div className="h-3 bg-muted rounded-full w-1/4 ml-auto" />
-                <div className="h-5 bg-muted rounded-md w-3/4 mx-auto" />
-                <div className="h-10 bg-muted/60 rounded-md w-full" />
+        <div role="status" aria-label="Fetching eligible jobs" className="space-y-4 py-2">
+          <InlineLoader label="Fetching AI-matched eligible jobs..." />
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+              <div key={i} className="h-56 rounded-2xl border border-border/50 bg-card p-5 flex flex-col justify-between">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-3 w-16" />
+                    <Skeleton className="h-4 w-12 rounded-full" />
+                  </div>
+                  <Skeleton className="h-3.5 w-2/3 mx-auto" />
+                  <Skeleton className="h-5 w-4/5 mx-auto" />
+                  <div className="flex justify-center gap-1.5 pt-1">
+                    <Skeleton className="h-5 w-16 rounded-full" />
+                    <Skeleton className="h-5 w-14 rounded-full" />
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <Skeleton className="h-9 flex-1 rounded-lg" />
+                  <Skeleton className="h-9 flex-1 rounded-lg" />
+                </div>
               </div>
-              <div className="h-8 bg-muted rounded-lg w-2/3 mx-auto" />
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
 
@@ -68,6 +88,16 @@ export function JobGrid() {
           <AlertCircle className="w-10 h-10 text-destructive" />
           <h3 className="text-lg font-bold text-destructive">Failed to load jobs</h3>
           <p className="text-xs text-muted-foreground">Check backend server connectivity on port 2402.</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refetchJobs()}
+            className="h-8 px-3 text-xs font-semibold cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+            Retry
+          </Button>
         </div>
       )}
 
@@ -93,7 +123,7 @@ export function JobGrid() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
             {jobs.map((job: Job) => {
-              const isUpdating = isUpdatingStatus && updatingJobId === job.id;
+              const isUpdating = Boolean(updatingJobIds[job.id]);
 
               return (
                 <JobCard

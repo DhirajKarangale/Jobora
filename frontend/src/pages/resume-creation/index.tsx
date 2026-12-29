@@ -1,21 +1,72 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, FilePlus2, Wifi, WifiOff } from "lucide-react";
+import { AlertCircle, FilePlus2, RotateCcw, Wifi, WifiOff } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ListPanelSkeleton } from "@/components/LoadingState";
 import { useResumeCreationWorkflows } from "@/api/resumeCreation";
 import { WorkflowComposer } from "./components/WorkflowComposer";
 import { WorkflowList } from "./components/WorkflowList";
 import { WorkflowDetail } from "./components/WorkflowDetail";
 import { isOngoingStatus } from "./utils";
 
+function WorkflowDetailSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading workflow details"
+      className="rounded-xl border border-border bg-card shadow-sm p-6 space-y-5"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div className="space-y-2.5 flex-1">
+          <div className="flex gap-2">
+            <Skeleton className="h-5 w-24 rounded-full" />
+            <Skeleton className="h-5 w-20 rounded-full" />
+          </div>
+          <Skeleton className="h-6 w-2/3" />
+          <Skeleton className="h-3.5 w-1/2" />
+        </div>
+        <div className="flex gap-2 shrink-0">
+          <Skeleton className="h-8 w-36 rounded-lg" />
+          <Skeleton className="h-8 w-20 rounded-lg" />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="p-4 rounded-xl border border-border/60 bg-muted/20 space-y-2">
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className="h-7 w-20" />
+            <Skeleton className="h-3 w-32" />
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-3">
+        <Skeleton className="h-2 w-full rounded-full" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <Skeleton key={i} className="h-14 rounded-xl" />
+          ))}
+        </div>
+      </div>
+      <span className="sr-only">Loading workflow details...</span>
+    </div>
+  );
+}
+
 export function ResumeCreation() {
   const {
     workflows,
     isLoading,
     error,
+    refetch,
     sseConnected,
     createWorkflow,
     isCreating,
     submitDecision,
     isDeciding,
+    decidingWorkflowId,
+    decidingDecision,
     deleteWorkflow,
     isDeleting,
     deletingWorkflowId,
@@ -23,6 +74,7 @@ export function ResumeCreation() {
     isDeletingCategory,
     updateJobStatus,
     isUpdatingJobStatus,
+    updatingJobStatusWorkflowId,
   } = useResumeCreationWorkflows();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -98,29 +150,45 @@ export function ResumeCreation() {
           <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
             Total Workflows
           </span>
-          <span className="text-2xl font-black tabular-nums">{counts.total}</span>
+          {isLoading ? (
+            <Skeleton className="h-7 w-12 mt-1.5" />
+          ) : (
+            <span className="text-2xl font-black tabular-nums">{counts.total}</span>
+          )}
         </div>
         <div className="bg-card p-4 rounded-2xl border border-border shadow-sm">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
             Ongoing
           </span>
-          <span className="text-2xl font-black text-indigo-600 dark:text-indigo-400 tabular-nums">
-            {counts.ongoing}
-          </span>
+          {isLoading ? (
+            <Skeleton className="h-7 w-12 mt-1.5" />
+          ) : (
+            <span className="text-2xl font-black text-indigo-600 dark:text-indigo-400 tabular-nums">
+              {counts.ongoing}
+            </span>
+          )}
         </div>
         <div className="bg-card p-4 rounded-2xl border border-border shadow-sm">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
             Needs Approval
           </span>
-          <span className="text-2xl font-black text-amber-500 tabular-nums">{counts.approval}</span>
+          {isLoading ? (
+            <Skeleton className="h-7 w-12 mt-1.5" />
+          ) : (
+            <span className="text-2xl font-black text-amber-500 tabular-nums">{counts.approval}</span>
+          )}
         </div>
         <div className="bg-card p-4 rounded-2xl border border-border shadow-sm">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
             Completed
           </span>
-          <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
-            {counts.completed}
-          </span>
+          {isLoading ? (
+            <Skeleton className="h-7 w-12 mt-1.5" />
+          ) : (
+            <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+              {counts.completed}
+            </span>
+          )}
         </div>
       </div>
 
@@ -131,7 +199,7 @@ export function ResumeCreation() {
         </div>
         <div className="lg:col-span-5">
           {isLoading ? (
-            <div className="h-full min-h-[320px] rounded-xl border border-border bg-card animate-pulse" />
+            <ListPanelSkeleton rows={4} hasAction hasTabs className="min-h-[320px] max-h-[420px]" />
           ) : (
             <WorkflowList
               workflows={workflows}
@@ -149,24 +217,43 @@ export function ResumeCreation() {
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>Failed to load workflows: {error.message}</span>
+        <div className="p-4 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span className="truncate">Failed to load workflows: {error.message}</span>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refetch()}
+            className="h-7 px-2.5 text-xs border-destructive/30 text-destructive hover:bg-destructive/10 shrink-0"
+          >
+            <RotateCcw className="w-3 h-3 mr-1" />
+            Retry
+          </Button>
         </div>
       )}
 
       {/* Full-Width Selected Workflow Inspector */}
-      {!isLoading && (
+      {isLoading ? (
+        <WorkflowDetailSkeleton />
+      ) : (
         <WorkflowDetail
           key={selectedWorkflow?.id || "empty"}
           workflow={selectedWorkflow}
           nowMs={nowMs}
           onDecision={submitDecision}
-          isDeciding={isDeciding}
+          isDeciding={isDeciding && decidingWorkflowId === selectedWorkflow?.id}
+          decidingDecision={
+            decidingWorkflowId === selectedWorkflow?.id ? decidingDecision : undefined
+          }
           onDelete={deleteWorkflow}
-          isDeleting={isDeleting}
+          isDeleting={isDeleting && deletingWorkflowId === selectedWorkflow?.id}
           onSaveJobStatus={updateJobStatus}
-          isSavingJobStatus={isUpdatingJobStatus}
+          isSavingJobStatus={
+            isUpdatingJobStatus && updatingJobStatusWorkflowId === selectedWorkflow?.id
+          }
         />
       )}
     </div>

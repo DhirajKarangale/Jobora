@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { AlertCircle, FileText, Loader2, Mail, Plus, Trash2 } from "lucide-react";
+import { AlertCircle, FileText, Mail, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Spinner } from "@/components/ui/spinner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { EmailGeneration } from "@/types";
 import { cn } from "@/lib/utils";
@@ -14,6 +15,8 @@ interface EmailHistoryListProps {
   onDelete: (id: string) => Promise<unknown>;
   isDeleting: boolean;
   deletingId?: string;
+  isRetrying?: boolean;
+  retryingId?: string;
 }
 
 function formatRelativeTime(iso: string | null): string {
@@ -39,6 +42,8 @@ export function EmailHistoryList({
   onDelete,
   isDeleting,
   deletingId,
+  isRetrying = false,
+  retryingId,
 }: EmailHistoryListProps) {
   const [pendingDelete, setPendingDelete] = useState<EmailGeneration | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -75,14 +80,17 @@ export function EmailHistoryList({
           emails.map((email) => {
             const isSelected = email.id === selectedId;
             const isRowDeleting = isDeleting && deletingId === email.id;
-            const isRowGenerating = email.status === "generating";
-            const isRowFailed = email.status === "failed";
+            const isRowRetrying = isRetrying && retryingId === email.id;
+            const isRowGenerating = email.status === "generating" || isRowRetrying;
+            const isRowFailed = email.status === "failed" && !isRowRetrying;
 
-            const previewText = isRowGenerating
-              ? "Generating email..."
-              : isRowFailed
-                ? email.errorMessage || "Generation failed"
-                : email.subject;
+            const previewText = isRowRetrying
+              ? "Retrying email generation..."
+              : isRowGenerating
+                ? "Generating email..."
+                : isRowFailed
+                  ? email.errorMessage || "Generation failed"
+                  : email.subject;
 
             return (
               <div
@@ -131,8 +139,8 @@ export function EmailHistoryList({
                         variant="outline"
                         className="text-[10px] h-4.5 px-1.5 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25"
                       >
-                        <Loader2 className="w-2.5 h-2.5 mr-1 animate-spin" />
-                        Generating
+                        <Spinner size="xs" className="mr-1 size-2.5" label="Generating" />
+                        {isRowRetrying ? "Retrying" : "Generating"}
                       </Badge>
                     )}
                     {isRowFailed && (
@@ -177,7 +185,7 @@ export function EmailHistoryList({
                     className="p-1.5 rounded-lg text-muted-foreground/70 hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-45"
                   >
                     {isRowDeleting ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Spinner size="sm" label="Deleting session" />
                     ) : (
                       <Trash2 className="w-3.5 h-3.5" />
                     )}

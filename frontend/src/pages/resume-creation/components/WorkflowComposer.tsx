@@ -1,8 +1,10 @@
-import React, { useState } from "react";
-import { Sparkles, Loader2, Send, Building2, Briefcase } from "lucide-react";
+import React, { useRef, useState } from "react";
+import { Sparkles, Send, Building2, Briefcase } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Spinner } from "@/components/ui/spinner";
+import { LoadingBar } from "@/components/LoadingState";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 
 interface WorkflowComposerProps {
@@ -15,18 +17,21 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   const trimmedLen = jdText.trim().length;
   const canSubmit = trimmedLen >= 30 && !isCreating;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || isCreating) return;
     setFormError(null);
     if (trimmedLen < 30) {
       setFormError("Please paste the full job description (at least 30 characters).");
       return;
     }
 
+    submittingRef.current = true;
     try {
       await onCreate({
         jdText: jdText.trim(),
@@ -43,11 +48,14 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
         (err instanceof Error ? err.message : null) ||
         "Failed to launch resume creation workflow.";
       setFormError(msg);
+    } finally {
+      submittingRef.current = false;
     }
   };
 
   return (
-    <Card className="border-indigo-500/20 bg-card/90 shadow-sm h-full flex flex-col">
+    <Card className="relative border-indigo-500/20 bg-card/90 shadow-sm h-full flex flex-col overflow-hidden">
+      {isCreating && <LoadingBar className="absolute top-0 left-0 right-0 rounded-none" />}
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -75,6 +83,7 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
                 onChange={(e) => setRole(e.target.value)}
                 placeholder="Role title (optional — auto-detected)"
                 className="pl-8 h-9 text-xs"
+                disabled={isCreating}
               />
             </div>
             <div className="relative">
@@ -84,6 +93,7 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
                 onChange={(e) => setCompany(e.target.value)}
                 placeholder="Company name (optional — auto-detected)"
                 className="pl-8 h-9 text-xs"
+                disabled={isCreating}
               />
             </div>
           </div>
@@ -96,6 +106,7 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
             }}
             placeholder="Paste the complete external Job Description here (responsibilities, required skills, experience, qualifications, location)..."
             className="min-h-[160px] flex-1 max-h-[300px] resize-y text-xs sm:text-sm leading-relaxed bg-background/70"
+            disabled={isCreating}
           />
 
           {formError && (
@@ -113,7 +124,7 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
             >
               {isCreating ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  <Spinner size="md" className="mr-2" label="Launching workflow" />
                   Launching...
                 </>
               ) : (

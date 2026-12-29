@@ -1,13 +1,13 @@
 import { useState } from "react";
 import {
   FileText,
-  Loader2,
   MessageSquareText,
   Plus,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Spinner } from "@/components/ui/spinner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { QASession } from "@/types";
 import { cn } from "@/lib/utils";
@@ -71,7 +71,7 @@ export function SessionList({
           className="h-8 px-3 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer shrink-0"
         >
           {isCreating ? (
-            <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
+            <Spinner size="sm" className="mr-1" label="Creating session" />
           ) : (
             <Plus className="w-3.5 h-3.5 mr-1" />
           )}
@@ -152,7 +152,7 @@ export function SessionList({
                     className="p-1.5 rounded-lg text-muted-foreground/70 hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-45"
                   >
                     {isRowDeleting ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Spinner size="sm" label="Deleting session" />
                     ) : (
                       <Trash2 className="w-3.5 h-3.5" />
                     )}

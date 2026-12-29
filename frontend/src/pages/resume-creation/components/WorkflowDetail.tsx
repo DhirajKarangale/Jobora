@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
+  AlertCircle,
   AlertTriangle,
   Bot,
   CheckCircle2,
@@ -9,7 +10,6 @@ import {
   Eye,
   FileText,
   Gauge,
-  Loader2,
   Play,
   Sparkles,
   Target,
@@ -19,6 +19,9 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { LoadingBar } from "@/components/LoadingState";
 import {
   downloadWorkflowResume,
   getWorkflowResumeDownloadUrl,
@@ -46,6 +49,7 @@ interface WorkflowDetailProps {
     profileName?: string;
   }) => Promise<unknown>;
   isDeciding: boolean;
+  decidingDecision?: "proceed" | "cancel";
   onDelete: (workflowId: string) => Promise<unknown>;
   isDeleting: boolean;
   onSaveJobStatus: (payload: {
@@ -64,6 +68,7 @@ export function WorkflowDetail({
   nowMs,
   onDecision,
   isDeciding,
+  decidingDecision,
   onDelete,
   isDeleting,
   onSaveJobStatus,
@@ -71,8 +76,12 @@ export function WorkflowDetail({
 }: WorkflowDetailProps) {
   const [selectedOverrideProfile, setSelectedOverrideProfile] = useState<string>("");
   const [showPreview, setShowPreview] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState(false);
   const [showJd, setShowJd] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+  const decidingRef = useRef(false);
 
   if (!workflow) {
     return (
@@ -85,6 +94,30 @@ export function WorkflowDetail({
       </Card>
     );
   }
+
+  const handleDecision = async (decision: "proceed" | "cancel", profileName?: string) => {
+    if (decidingRef.current || isDeciding) return;
+    decidingRef.current = true;
+    setDecisionError(null);
+    try {
+      await onDecision({
+        workflowId: workflow.id,
+        decision,
+        profileName,
+      });
+    } catch (err: unknown) {
+      const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
+      setDecisionError(
+        axiosLike?.response?.data?.error ||
+          (err instanceof Error ? err.message : null) ||
+          "Failed to submit decision. Please try again."
+      );
+    } finally {
+      decidingRef.current = false;
+    }
+  };
+
+  const isWorkflowActive = workflow.status === "running" || workflow.status === "queued";
 
   const meta = getWorkflowStatusMeta(workflow.status);
   const steps = getPipelineSteps(workflow);
@@ -104,13 +137,16 @@ export function WorkflowDetail({
   return (
     <div className="space-y-5">
       {/* Full-Width Workflow Overview Card */}
-      <Card className="border-border shadow-sm">
+      <Card className="relative border-border shadow-sm overflow-hidden">
+        {isWorkflowActive && (
+          <LoadingBar className="absolute top-0 left-0 right-0 rounded-none" />
+        )}
         <CardHeader className="pb-4">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
             <div className="space-y-1.5 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline" className={`text-xs font-semibold ${meta.badgeClass}`}>
-                  {workflow.status === "running" && <Loader2 className="w-3 h-3 mr-1 animate-spin" />}
+                  {isWorkflowActive && <Spinner size="xs" className="mr-1" label={meta.label} />}
                   {meta.label}
                 </Badge>
                 {workflow.roleCategory && (
@@ -181,8 +217,17 @@ export function WorkflowDetail({
                   onClick={() => setConfirmDeleteOpen(true)}
                   className="text-xs h-8 text-destructive hover:bg-destructive/10 border-destructive/25 shrink-0 cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5 mr-1.5" />
-                  Delete
+                  {isDeleting ? (
+                    <>
+                      <Spinner size="sm" className="mr-1.5" label="Deleting workflow" />
+                      Deleting...
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5 mr-1.5" />
+                      Delete
+                    </>
+                  )}
                 </Button>
               )}
             </div>
@@ -258,13 +303,24 @@ export function WorkflowDetail({
                 </div>
               </div>
 
+              {decisionError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                >
+                  <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+                  <span className="break-words">{decisionError}</span>
+                </div>
+              )}
+
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-amber-500/20">
                 <div className="flex items-center gap-2 text-xs">
                   <span className="font-semibold text-muted-foreground">Resume track to use:</span>
                   <select
                     value={activeProfile}
+                    disabled={isDeciding}
                     onChange={(e) => setSelectedOverrideProfile(e.target.value)}
-                    className="h-8 px-2.5 rounded-md border border-border bg-background text-xs font-semibold"
+                    className="h-8 px-2.5 rounded-md border border-border bg-background text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {RESUME_PROFILES.map((p) => (
                       <option key={p} value={p}>
@@ -280,33 +336,39 @@ export function WorkflowDetail({
                     size="sm"
                     variant="outline"
                     disabled={isDeciding}
-                    onClick={() =>
-                      void onDecision({ workflowId: workflow.id, decision: "cancel" })
-                    }
+                    onClick={() => void handleDecision("cancel")}
                     className="h-8 text-xs border-destructive/40 text-destructive hover:bg-destructive/10 cursor-pointer"
                   >
-                    <XCircle className="w-3.5 h-3.5 mr-1.5" />
-                    Cancel
+                    {isDeciding && decidingDecision === "cancel" ? (
+                      <>
+                        <Spinner size="sm" className="mr-1.5" label="Cancelling workflow" />
+                        Cancelling...
+                      </>
+                    ) : (
+                      <>
+                        <XCircle className="w-3.5 h-3.5 mr-1.5" />
+                        Cancel
+                      </>
+                    )}
                   </Button>
                   <Button
                     type="button"
                     size="sm"
                     disabled={isDeciding}
-                    onClick={() =>
-                      void onDecision({
-                        workflowId: workflow.id,
-                        decision: "proceed",
-                        profileName: activeProfile,
-                      })
-                    }
+                    onClick={() => void handleDecision("proceed", activeProfile)}
                     className="h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer"
                   >
-                    {isDeciding ? (
-                      <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                    {isDeciding && decidingDecision !== "cancel" ? (
+                      <>
+                        <Spinner size="sm" className="mr-1.5" label="Proceeding" />
+                        Proceeding...
+                      </>
                     ) : (
-                      <Play className="w-3.5 h-3.5 mr-1.5" />
+                      <>
+                        <Play className="w-3.5 h-3.5 mr-1.5" />
+                        Proceed Anyway
+                      </>
                     )}
-                    Proceed Anyway
                   </Button>
                 </div>
               </div>
@@ -372,7 +434,7 @@ export function WorkflowDetail({
                       {i + 1}. {step.label}
                     </span>
                     {step.state === "done" && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
-                    {step.state === "active" && <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />}
+                    {step.state === "active" && <Spinner size="sm" label={`${step.label} in progress`} />}
                     {step.state === "paused" && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
                     {step.state === "failed" && <XCircle className="w-3.5 h-3.5 shrink-0" />}
                   </div>
@@ -423,7 +485,16 @@ export function WorkflowDetail({
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() => setShowPreview((v) => !v)}
+                      onClick={() => {
+                        setShowPreview((prev) => {
+                          const next = !prev;
+                          if (next) {
+                            setPreviewLoading(true);
+                            setPreviewError(false);
+                          }
+                          return next;
+                        });
+                      }}
                       className="h-9 text-xs font-semibold cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5 mr-1.5" />
@@ -488,12 +559,44 @@ export function WorkflowDetail({
                 )}
 
                 {showPreview && (
-                  <div className="rounded-xl overflow-hidden border border-border bg-background">
-                    <iframe
-                      title={`Generated Resume Preview - ${workflow.title}`}
-                      src={previewUrl}
-                      className="w-full h-[640px]"
-                    />
+                  <div className="relative rounded-xl overflow-hidden border border-border bg-background min-h-[260px]">
+                    {previewLoading && !previewError && (
+                      <div
+                        role="status"
+                        aria-label="Loading PDF preview"
+                        className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-card/95 p-6"
+                      >
+                        <Spinner size="lg" className="text-indigo-500" label="Loading PDF preview" />
+                        <p className="text-xs font-medium text-muted-foreground">
+                          Loading resume PDF preview...
+                        </p>
+                        <div className="w-full max-w-sm space-y-2 pt-2">
+                          <Skeleton className="h-3 w-1/2 mx-auto" />
+                          <Skeleton className="h-3 w-full" />
+                          <Skeleton className="h-3 w-5/6 mx-auto" />
+                        </div>
+                      </div>
+                    )}
+                    {previewError ? (
+                      <div className="flex flex-col items-center justify-center gap-2 p-10 text-center text-destructive">
+                        <AlertCircle className="w-7 h-7" />
+                        <p className="text-sm font-semibold">Unable to load PDF preview</p>
+                        <p className="text-xs text-muted-foreground">
+                          Try downloading the resume instead.
+                        </p>
+                      </div>
+                    ) : (
+                      <iframe
+                        title={`Generated Resume Preview - ${workflow.title}`}
+                        src={previewUrl}
+                        onLoad={() => setPreviewLoading(false)}
+                        onError={() => {
+                          setPreviewLoading(false);
+                          setPreviewError(true);
+                        }}
+                        className="w-full h-[640px]"
+                      />
+                    )}
                   </div>
                 )}
               </CardContent>

@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, Download, Loader2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { AlertCircle, CheckCircle2, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { downloadResume } from "@/api/queries";
 import type { DownloadResumeResponse } from "@/types";
 
@@ -19,10 +20,12 @@ export function DownloadResumeButton({
 }: DownloadResumeButtonProps) {
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [message, setMessage] = useState<string>("");
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     setStatus("idle");
     setMessage("");
+    inFlightRef.current = false;
   }, [jobId, resumePath]);
 
   useEffect(() => {
@@ -42,8 +45,9 @@ export function DownloadResumeButton({
   const handleDownload = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!jobId || status === "loading") return;
+    if (!jobId || inFlightRef.current) return;
 
+    inFlightRef.current = true;
     setStatus("loading");
     setMessage("");
     try {
@@ -55,9 +59,11 @@ export function DownloadResumeButton({
       }
       setStatus("success");
       setMessage(res.savedPath ? `Saved to ${res.savedPath}` : "Saved to Downloads/DhirajKarangale.pdf");
-    } catch (err: any) {
+    } catch (err: unknown) {
       setStatus("error");
-      setMessage(err?.message || "Resume not available");
+      setMessage(err instanceof Error && err.message ? err.message : "Resume not available");
+    } finally {
+      inFlightRef.current = false;
     }
   };
 
@@ -84,7 +90,7 @@ export function DownloadResumeButton({
           }`}
         >
           {status === "loading" ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
+            <Spinner size="md" label="Downloading resume" />
           ) : status === "success" ? (
             <CheckCircle2 className="w-4 h-4" />
           ) : status === "error" ? (
@@ -118,7 +124,7 @@ export function DownloadResumeButton({
         }`}
       >
         {status === "loading" ? (
-          <Loader2 className="w-3 h-3 animate-spin" />
+          <Spinner size="xs" label="Downloading resume" />
         ) : status === "success" ? (
           <CheckCircle2 className="w-3 h-3" />
         ) : status === "error" ? (
@@ -154,7 +160,7 @@ export function DownloadResumeButton({
       }`}
     >
       {status === "loading" ? (
-        <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+        <Spinner size="sm" className="mr-1.5" label="Downloading resume" />
       ) : status === "success" ? (
         <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
       ) : status === "error" ? (

@@ -8,9 +8,9 @@ import {
   ChevronUp,
   Copy,
   FileText,
-  Loader2,
   Pencil,
   RefreshCw,
+  RotateCcw,
   Send,
   Sparkles,
   Trash2,
@@ -20,6 +20,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { LoadingBar, ThinkingDots } from "@/components/LoadingState";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { QAMessage, QASession, QASessionDetail } from "@/types";
 
@@ -29,6 +32,8 @@ interface SessionWorkspaceProps {
   session: QASessionDetail | null;
   activeSessionId: string | null;
   isLoadingSession: boolean;
+  sessionError?: Error | null;
+  onRetrySession?: () => void;
   onAsk: (payload: { sessionId: string; question: string }) => Promise<unknown>;
   onCreateAndAsk: (
     payload: {
@@ -46,7 +51,6 @@ interface SessionWorkspaceProps {
     company?: string | null;
     role?: string | null;
   }) => Promise<QASession>;
-  isSubmittingJD: boolean;
   onUpdateSession: (payload: {
     sessionId: string;
     title?: string;
@@ -97,7 +101,7 @@ function AnswerCard({
           className="p-1 rounded-md text-muted-foreground/60 hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer shrink-0 disabled:opacity-45"
         >
           {isDeleting ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            <Spinner size="sm" label="Deleting answer" />
           ) : (
             <Trash2 className="w-3.5 h-3.5" />
           )}
@@ -139,10 +143,11 @@ export function SessionWorkspace({
   session,
   activeSessionId,
   isLoadingSession,
+  sessionError,
+  onRetrySession,
   onAsk,
   onCreateAndAsk,
   onSubmitJD,
-  isSubmittingJD,
   onUpdateSession,
   isUpdatingSession,
   onDeleteMessage,
@@ -153,16 +158,30 @@ export function SessionWorkspace({
 }: SessionWorkspaceProps) {
   const activeKey = activeSessionId ?? DRAFT_SESSION_KEY;
 
-  // Scope composer drafts, in-flight questions, and errors per session so asking in one
-  // session never bleeds into other sessions when switching tabs.
+  // Scope composer drafts, in-flight questions, JD submissions, and errors per session
+  // so activity in one session never bleeds into other sessions when switching tabs.
   const [questionBySession, setQuestionBySession] = useState<Record<string, string>>({});
   const [pendingBySession, setPendingBySession] = useState<Record<string, string>>({});
+  const [jdSubmittingByKey, setJdSubmittingByKey] = useState<Record<string, boolean>>({});
   const [errorBySession, setErrorBySession] = useState<Record<string, string>>({});
+  const [isSavingTitle, setIsSavingTitle] = useState(false);
+  const [isClearingJd, setIsClearingJd] = useState(false);
+
+  const askingKeysRef = useRef<Set<string>>(new Set());
+  const submittingJdKeysRef = useRef<Set<string>>(new Set());
+  const savingTitleRef = useRef(false);
+  const clearingJdRef = useRef(false);
+  const deletingMessageIdsRef = useRef<Set<string>>(new Set());
+  const activeKeyRef = useRef(activeKey);
+  useEffect(() => {
+    activeKeyRef.current = activeKey;
+  }, [activeKey]);
 
   const question = questionBySession[activeKey] ?? "";
   const pendingQuestion = pendingBySession[activeKey] ?? null;
   const activeError = errorBySession[activeKey] ?? null;
   const isAskingActive = Boolean(pendingQuestion);
+  const isSubmittingJD = Boolean(jdSubmittingByKey[activeKey]);
 
   const setQuestionForKey = (key: string, value: string) => {
     setQuestionBySession((prev) => {
@@ -258,9 +277,11 @@ export function SessionWorkspace({
 
   const handleSubmitOrUpdateJD = async () => {
     const cleanJd = jdDraft.trim();
-    if (!cleanJd || isSubmittingJD) return;
-
     const targetKey = activeKey;
+    if (!cleanJd || submittingJdKeysRef.current.has(targetKey)) return;
+
+    submittingJdKeysRef.current.add(targetKey);
+    setJdSubmittingByKey((prev) => ({ ...prev, [targetKey]: true }));
     const wasUpdate = hasSubmittedJd;
     setErrorForKey(targetKey, null);
     try {
@@ -270,43 +291,65 @@ export function SessionWorkspace({
         role: roleDraft.trim() || null,
         company: companyDraft.trim() || null,
       });
-      // Sync local inputs to the cleaned JD and extracted metadata.
-      setJdDraft(saved.jdText || "");
-      setRoleDraft(saved.role || "");
-      setCompanyDraft(saved.company || "");
-      setTitleDraft(saved.title || "");
-      prevSessionIdRef.current = saved.id;
-      showFlash(wasUpdate ? "JD Updated" : "JD Submitted");
+      // Sync local inputs only if user is still viewing the same session/draft
+      if (activeKeyRef.current === targetKey || activeKeyRef.current === saved.id) {
+        setJdDraft(saved.jdText || "");
+        setRoleDraft(saved.role || "");
+        setCompanyDraft(saved.company || "");
+        setTitleDraft(saved.title || "");
+        prevSessionIdRef.current = saved.id;
+        showFlash(wasUpdate ? "JD Updated" : "JD Submitted");
+      }
     } catch (err) {
       const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
       const msg =
         axiosLike?.response?.data?.error ||
         (err instanceof Error ? err.message : "Failed to process job description.");
       setErrorForKey(targetKey, msg);
+    } finally {
+      submittingJdKeysRef.current.delete(targetKey);
+      setJdSubmittingByKey((prev) => {
+        if (!(targetKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[targetKey];
+        return next;
+      });
     }
   };
 
   const handleClearJd = async () => {
-    setJdDraft("");
-    setJdFlashLabel(null);
-    if (!session) return;
+    if (clearingJdRef.current || isSubmittingJD) return;
+    if (!session) {
+      setJdDraft("");
+      setJdFlashLabel(null);
+      return;
+    }
     const targetKey = session.id;
+    clearingJdRef.current = true;
+    setIsClearingJd(true);
     setErrorForKey(targetKey, null);
     try {
       await onUpdateSession({
         sessionId: targetKey,
         jdText: "",
       });
+      if (activeKeyRef.current === targetKey) {
+        setJdDraft("");
+        setJdFlashLabel(null);
+      }
     } catch (err) {
       setErrorForKey(
         targetKey,
         err instanceof Error ? err.message : "Failed to clear job description."
       );
+    } finally {
+      clearingJdRef.current = false;
+      setIsClearingJd(false);
     }
   };
 
   const handleSaveTitle = async () => {
-    if (!session) return;
+    if (!session || savingTitleRef.current) return;
     const targetKey = session.id;
     const clean = titleDraft.trim();
     if (!clean) {
@@ -318,6 +361,8 @@ export function SessionWorkspace({
       setEditingTitle(false);
       return;
     }
+    savingTitleRef.current = true;
+    setIsSavingTitle(true);
     try {
       await onUpdateSession({ sessionId: targetKey, title: clean });
       setEditingTitle(false);
@@ -326,6 +371,9 @@ export function SessionWorkspace({
         targetKey,
         err instanceof Error ? err.message : "Failed to rename session."
       );
+    } finally {
+      savingTitleRef.current = false;
+      setIsSavingTitle(false);
     }
   };
 
@@ -333,9 +381,12 @@ export function SessionWorkspace({
     e?.preventDefault();
     const cleanQuestion = question.trim();
     const initialKey = activeKey;
-    if (!cleanQuestion || pendingBySession[initialKey]) return;
+    if (!cleanQuestion || askingKeysRef.current.has(initialKey) || pendingBySession[initialKey]) {
+      return;
+    }
 
     let targetKey = initialKey;
+    askingKeysRef.current.add(initialKey);
     setErrorForKey(initialKey, null);
     setPendingForKey(initialKey, cleanQuestion);
     setQuestionForKey(initialKey, "");
@@ -357,6 +408,8 @@ export function SessionWorkspace({
           {
             onSessionCreated: (createdId) => {
               targetKey = createdId;
+              askingKeysRef.current.delete(initialKey);
+              askingKeysRef.current.add(createdId);
               setPendingBySession((prev) => {
                 const next = { ...prev };
                 delete next[initialKey];
@@ -375,14 +428,70 @@ export function SessionWorkspace({
         (err instanceof Error ? err.message : "Failed to generate answer.");
       setErrorForKey(targetKey, msg);
     } finally {
+      askingKeysRef.current.delete(initialKey);
+      askingKeysRef.current.delete(targetKey);
+      setPendingForKey(initialKey, null);
       setPendingForKey(targetKey, null);
     }
   };
 
   if (isLoadingSession && !session) {
     return (
-      <div className="bg-card border border-border rounded-xl shadow-sm h-full min-h-[420px] flex items-center justify-center">
-        <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
+      <div
+        role="status"
+        aria-label="Loading session workspace"
+        className="bg-card border border-border rounded-xl shadow-sm flex flex-col h-full min-h-[420px] overflow-hidden"
+      >
+        <div className="p-4 border-b border-border/60 flex items-center justify-between gap-3 shrink-0">
+          <div className="space-y-1.5 flex-1">
+            <Skeleton className="h-5 w-48" />
+            <Skeleton className="h-3 w-64 max-w-full" />
+          </div>
+          <Skeleton className="h-8 w-28 rounded-lg shrink-0" />
+        </div>
+
+        <div className="flex-1 p-4 space-y-4 overflow-hidden">
+          {[1, 2].map((i) => (
+            <div key={i} className="rounded-xl border border-border/70 bg-background/60 p-4 space-y-3">
+              <Skeleton className="h-4 w-2/3" />
+              <div className="rounded-lg bg-muted/40 border border-border/50 p-3.5 space-y-2">
+                <Skeleton className="h-3.5 w-full" />
+                <Skeleton className="h-3.5 w-11/12" />
+                <Skeleton className="h-3.5 w-3/4" />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="p-3.5 border-t border-border/60 bg-background/50 flex items-end gap-2 shrink-0">
+          <Skeleton className="h-12 flex-1 rounded-lg" />
+          <Skeleton className="h-12 w-24 rounded-lg shrink-0" />
+        </div>
+        <span className="sr-only">Loading session...</span>
+      </div>
+    );
+  }
+
+  if (sessionError && !session && activeSessionId) {
+    return (
+      <div className="bg-card border border-destructive/30 rounded-xl shadow-sm h-full min-h-[420px] flex flex-col items-center justify-center p-8 text-center space-y-3">
+        <AlertCircle className="w-9 h-9 text-destructive" />
+        <div className="space-y-1 max-w-md">
+          <h3 className="text-base font-bold text-destructive">Failed to load session</h3>
+          <p className="text-xs text-muted-foreground break-words">{sessionError.message}</p>
+        </div>
+        {onRetrySession && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onRetrySession}
+            className="h-8 px-3 text-xs font-semibold cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+            Retry
+          </Button>
+        )}
       </div>
     );
   }
@@ -404,9 +513,10 @@ export function SessionWorkspace({
                   <Input
                     value={titleDraft}
                     onChange={(e) => setTitleDraft(e.target.value)}
+                    disabled={isSavingTitle}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") void handleSaveTitle();
-                      if (e.key === "Escape") {
+                      if (e.key === "Escape" && !isSavingTitle) {
                         setTitleDraft(session.title);
                         setEditingTitle(false);
                       }
@@ -418,15 +528,21 @@ export function SessionWorkspace({
                     type="button"
                     size="sm"
                     variant="ghost"
+                    disabled={isSavingTitle}
                     onClick={() => void handleSaveTitle()}
                     className="h-8 w-8 p-0 cursor-pointer"
                   >
-                    <Check className="w-4 h-4 text-emerald-600" />
+                    {isSavingTitle ? (
+                      <Spinner size="sm" className="text-indigo-500" label="Saving title" />
+                    ) : (
+                      <Check className="w-4 h-4 text-emerald-600" />
+                    )}
                   </Button>
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
+                    disabled={isSavingTitle}
                     onClick={() => {
                       setTitleDraft(session.title);
                       setEditingTitle(false);
@@ -476,7 +592,7 @@ export function SessionWorkspace({
                 className="h-8 px-2.5 text-xs font-semibold text-muted-foreground hover:text-destructive hover:border-destructive/40 hover:bg-destructive/10 cursor-pointer shrink-0"
               >
                 {isClearingMessages ? (
-                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                  <Spinner size="sm" className="mr-1.5" label="Deleting messages" />
                 ) : (
                   <Trash2 className="w-3.5 h-3.5 mr-1.5" />
                 )}
@@ -507,7 +623,10 @@ export function SessionWorkspace({
 
         {/* Collapsible Optional JD Editor */}
         {jdExpanded && (
-          <div className="rounded-lg border border-border/80 bg-muted/25 p-3 space-y-2.5">
+          <div className="relative rounded-lg border border-border/80 bg-muted/25 p-3 space-y-2.5 overflow-hidden">
+            {isSubmittingJD && (
+              <LoadingBar className="absolute top-0 left-0 right-0 rounded-none" />
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div className="relative">
                 <Briefcase className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -516,7 +635,7 @@ export function SessionWorkspace({
                   onChange={(e) => setRoleDraft(e.target.value)}
                   placeholder="Role title (auto-extracted if empty)"
                   className="pl-8 h-8 text-xs bg-background"
-                  disabled={isSubmittingJD}
+                  disabled={isSubmittingJD || isClearingJd}
                 />
               </div>
               <div className="relative">
@@ -526,7 +645,7 @@ export function SessionWorkspace({
                   onChange={(e) => setCompanyDraft(e.target.value)}
                   placeholder="Company name (auto-extracted if empty)"
                   className="pl-8 h-8 text-xs bg-background"
-                  disabled={isSubmittingJD}
+                  disabled={isSubmittingJD || isClearingJd}
                 />
               </div>
             </div>
@@ -539,8 +658,15 @@ export function SessionWorkspace({
               }}
               placeholder="Paste the Job Description here, then click Submit JD to clean, process, and save it for all questions in this session."
               className="min-h-[110px] max-h-[240px] resize-y text-xs leading-relaxed bg-background"
-              disabled={isSubmittingJD}
+              disabled={isSubmittingJD || isClearingJd}
             />
+
+            {isSubmittingJD && (
+              <p className="text-[11px] text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5 font-medium">
+                <Spinner size="xs" label="Processing job description" />
+                <span>Cleaning and extracting key requirements from the job description...</span>
+              </p>
+            )}
 
             {hasUnsavedJdChanges && jdDraft.trim().length > 0 && !isSubmittingJD && (
               <p className="text-[11px] text-amber-600 dark:text-amber-400">
@@ -604,10 +730,17 @@ export function SessionWorkspace({
                     variant="ghost"
                     size="sm"
                     onClick={() => void handleClearJd()}
-                    disabled={isUpdatingSession || isSubmittingJD}
+                    disabled={isUpdatingSession || isSubmittingJD || isClearingJd}
                     className="h-7 px-2.5 text-xs text-muted-foreground hover:text-destructive cursor-pointer"
                   >
-                    Clear JD
+                    {isClearingJd ? (
+                      <>
+                        <Spinner size="xs" className="mr-1" label="Clearing JD" />
+                        Clearing...
+                      </>
+                    ) : (
+                      "Clear JD"
+                    )}
                   </Button>
                 )}
 
@@ -615,12 +748,12 @@ export function SessionWorkspace({
                   type="button"
                   size="sm"
                   onClick={() => void handleSubmitOrUpdateJD()}
-                  disabled={jdButtonDisabled}
+                  disabled={jdButtonDisabled || isClearingJd}
                   className="h-7 px-3 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer"
                 >
                   {isSubmittingJD ? (
                     <>
-                      <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                      <Spinner size="xs" className="mr-1" label="Processing JD" />
                       {hasSubmittedJd ? "Updating JD..." : "Processing JD..."}
                     </>
                   ) : jdFlashLabel ? (
@@ -666,20 +799,46 @@ export function SessionWorkspace({
                 message={msg}
                 isDeleting={isDeletingMessage && deletingMessageId === msg.id}
                 onDelete={() => {
-                  if (!session) return;
-                  void onDeleteMessage({ sessionId: session.id, messageId: msg.id });
+                  if (!session || deletingMessageIdsRef.current.has(msg.id)) return;
+                  const targetKey = session.id;
+                  deletingMessageIdsRef.current.add(msg.id);
+                  setErrorForKey(targetKey, null);
+                  void onDeleteMessage({ sessionId: targetKey, messageId: msg.id })
+                    .catch((err) => {
+                      const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
+                      setErrorForKey(
+                        targetKey,
+                        axiosLike?.response?.data?.error ||
+                          (err instanceof Error ? err.message : "Failed to delete Q&A.")
+                      );
+                    })
+                    .finally(() => {
+                      deletingMessageIdsRef.current.delete(msg.id);
+                    });
                 }}
               />
             ))}
 
             {pendingQuestion && (
-              <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-4 space-y-3">
+              <div
+                role="status"
+                aria-label="Writing answer"
+                className="relative rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-4 space-y-3 overflow-hidden"
+              >
+                <LoadingBar className="absolute top-0 left-0 right-0 rounded-none" />
                 <p className="text-sm font-semibold text-foreground leading-snug whitespace-pre-wrap">
                   {pendingQuestion}
                 </p>
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500" />
-                  <span>Writing answer...</span>
+                <div className="rounded-lg bg-background/70 border border-indigo-500/15 p-3.5 space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                    <ThinkingDots />
+                    <span>Writing answer...</span>
+                  </div>
+                  <div className="space-y-2">
+                    <Skeleton className="h-3 w-full" />
+                    <Skeleton className="h-3 w-11/12" />
+                    <Skeleton className="h-3 w-2/3" />
+                  </div>
                 </div>
               </div>
             )}
@@ -723,7 +882,10 @@ export function SessionWorkspace({
             className="h-12 px-5 font-semibold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer shrink-0"
           >
             {isAskingActive ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <>
+                <Spinner size="md" className="mr-1.5" label="Sending question" />
+                Sending...
+              </>
             ) : (
               <>
                 <Send className="w-4 h-4 mr-1.5" />

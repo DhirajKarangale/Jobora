@@ -1,6 +1,9 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useAutomationStatus, useAiWorkerStatus, useEmbeddingIndexStatus, usePendingJobs } from "@/api/queries";
-import { Play, Loader2, CheckCircle2, Trash2, ShieldAlert, CheckSquare, ExternalLink, ChevronLeft, ChevronRight, Globe, RotateCcw, AlertCircle, Database } from "lucide-react";
+import { Play, CheckCircle2, Trash2, ShieldAlert, CheckSquare, ExternalLink, ChevronLeft, ChevronRight, Globe, RotateCcw, AlertCircle, Database } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { TableSkeleton } from "@/components/LoadingState";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { getSourceShortName } from "@/api/queries";
 
@@ -36,22 +39,19 @@ export function JobFinder() {
   const {
     jobs,
     isLoading: isPendingJobsLoading,
-    removeJob,
-    isRemoving,
-    removingId,
-    applyJob,
-    isApplying,
-    applyingId,
+    removeJobAsync,
+    applyJobAsync,
     undoJob,
-    isUndoing,
-    clearAll,
+    clearAllAsync,
     isClearingAll,
   } = usePendingJobs();
 
   const [actionStates, setActionStates] = useState<Record<string, "applied" | "removed">>({});
   const [allJobsMap, setAllJobsMap] = useState<Record<string, any>>({});
-  const [busyDbId, setBusyDbId] = useState<string | null>(null);
+  const [busyActionByDbId, setBusyActionByDbId] = useState<Record<string, "apply" | "remove" | "undo">>({});
+  const [actionError, setActionError] = useState<string | null>(null);
   const [confirmClearAllOpen, setConfirmClearAllOpen] = useState(false);
+  const busyIdsRef = useRef<Set<string>>(new Set());
 
   React.useEffect(() => {
     setAllJobsMap((prev) => {
@@ -107,16 +107,34 @@ export function JobFinder() {
     setConfirmClearAllOpen(true);
   };
 
-  const confirmRemoveAll = () => {
-    clearAll();
+  const confirmRemoveAll = async () => {
+    setActionError(null);
+    await clearAllAsync();
     setActionStates({});
     setAllJobsMap({});
   };
 
+  const setJobBusy = (dbId: string, kind: "apply" | "remove" | "undo" | null) => {
+    if (kind === null) {
+      busyIdsRef.current.delete(dbId);
+      setBusyActionByDbId((prev) => {
+        if (!(dbId in prev)) return prev;
+        const next = { ...prev };
+        delete next[dbId];
+        return next;
+      });
+    } else {
+      busyIdsRef.current.add(dbId);
+      setBusyActionByDbId((prev) => ({ ...prev, [dbId]: kind }));
+    }
+  };
+
   const handleApplyClick = async (job: any) => {
+    if (busyIdsRef.current.has(job.dbId)) return;
+    setActionError(null);
     const currentState = actionStates[job.dbId];
     if (currentState === "applied") {
-      setBusyDbId(job.dbId);
+      setJobBusy(job.dbId, "undo");
       try {
         const res = await undoJob({ dbId: job.dbId });
         if (res?.messageId) {
@@ -132,19 +150,30 @@ export function JobFinder() {
         });
       } catch (err) {
         console.error("Failed to undo apply:", err);
+        setActionError("Failed to undo applied status. Please try again.");
       } finally {
-        setBusyDbId(null);
+        setJobBusy(job.dbId, null);
       }
     } else {
-      applyJob({ messageId: job.messageId, dbId: job.dbId });
-      setActionStates((prev) => ({ ...prev, [job.dbId]: "applied" }));
+      setJobBusy(job.dbId, "apply");
+      try {
+        await applyJobAsync({ messageId: job.messageId, dbId: job.dbId });
+        setActionStates((prev) => ({ ...prev, [job.dbId]: "applied" }));
+      } catch (err) {
+        console.error("Failed to mark job applied:", err);
+        setActionError("Failed to mark job as applied. Please try again.");
+      } finally {
+        setJobBusy(job.dbId, null);
+      }
     }
   };
 
   const handleRemoveClick = async (job: any) => {
+    if (busyIdsRef.current.has(job.dbId)) return;
+    setActionError(null);
     const currentState = actionStates[job.dbId];
     if (currentState === "removed") {
-      setBusyDbId(job.dbId);
+      setJobBusy(job.dbId, "undo");
       try {
         const res = await undoJob({ dbId: job.dbId });
         if (res?.messageId) {
@@ -160,12 +189,21 @@ export function JobFinder() {
         });
       } catch (err) {
         console.error("Failed to undo remove:", err);
+        setActionError("Failed to restore removed job. Please try again.");
       } finally {
-        setBusyDbId(null);
+        setJobBusy(job.dbId, null);
       }
     } else {
-      removeJob({ messageId: job.messageId, dbId: job.dbId });
-      setActionStates((prev) => ({ ...prev, [job.dbId]: "removed" }));
+      setJobBusy(job.dbId, "remove");
+      try {
+        await removeJobAsync({ messageId: job.messageId, dbId: job.dbId });
+        setActionStates((prev) => ({ ...prev, [job.dbId]: "removed" }));
+      } catch (err) {
+        console.error("Failed to remove pending job:", err);
+        setActionError("Failed to remove pending job. Please try again.");
+      } finally {
+        setJobBusy(job.dbId, null);
+      }
     }
   };
 
@@ -194,24 +232,28 @@ export function JobFinder() {
                 <span className={`relative inline-flex rounded-full h-3 w-3 ${isRunning || isStarting ? 'bg-emerald-500' : 'bg-muted-foreground'}`}></span>
               </div>
               <span className="text-sm font-semibold text-muted-foreground">
-                {isLoading || isStarting ? "Starting up engine..."
-                  : isRunning ? "Engine is currently running"
-                    : showStoppedUI ? "Engine was recently stopped"
-                      : "Engine is currently stopped"}
+                {isLoading ? "Checking engine status..."
+                  : isStarting ? "Starting up engine..."
+                    : isStopping ? "Stopping engine..."
+                      : isRunning ? "Engine is currently running"
+                        : showStoppedUI ? "Engine was recently stopped"
+                          : "Engine is currently stopped"}
               </span>
             </div>
           </div>
 
           {isRunning ? (
             <button
-              onClick={() => stopAutomation()}
+              onClick={() => {
+                if (!isStopping && !isLoading) stopAutomation();
+              }}
               disabled={isStopping || isLoading}
-              className="flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl font-bold whitespace-nowrap transition-all shadow-md bg-red-600 hover:bg-red-700 text-white shadow-red-500/25 hover:shadow-red-500/40 relative overflow-hidden shrink-0"
+              className="flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl font-bold whitespace-nowrap transition-all shadow-md bg-red-600 hover:bg-red-700 text-white shadow-red-500/25 hover:shadow-red-500/40 relative overflow-hidden shrink-0 disabled:opacity-80 disabled:cursor-not-allowed cursor-pointer"
             >
               <span className="absolute inset-0 w-full h-full bg-red-500/20 animate-pulse rounded-xl"></span>
               {isStopping ? (
                 <>
-                  <Loader2 className="w-5 h-5 animate-spin relative z-10" />
+                  <Spinner size="lg" className="relative z-10" label="Stopping engine" />
                   <span className="relative z-10">Stopping...</span>
                 </>
               ) : (
@@ -229,13 +271,18 @@ export function JobFinder() {
               onClick={handleStart}
               disabled={isStarting || isLoading}
               className={`flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl font-bold whitespace-nowrap transition-all shadow-md shrink-0 ${!isStarting && !isLoading
-                ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-500/25 hover:shadow-indigo-500/40"
+                ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-500/25 hover:shadow-indigo-500/40 cursor-pointer"
                 : "bg-muted text-muted-foreground cursor-not-allowed border border-border"
                 }`}
             >
-              {isLoading || isStarting ? (
+              {isLoading ? (
                 <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <Spinner size="lg" label="Checking engine status" />
+                  Checking...
+                </>
+              ) : isStarting ? (
+                <>
+                  <Spinner size="lg" label="Starting engine" />
                   Starting...
                 </>
               ) : showStoppedUI ? (
@@ -303,14 +350,16 @@ export function JobFinder() {
 
             {isAiWorkerRunning || isAiWorkerStopping ? (
               <button
-                onClick={() => stopAiWorker()}
+                onClick={() => {
+                  if (!isAiWorkerStopping && !isAiWorkerLoading) stopAiWorker();
+                }}
                 disabled={isAiWorkerStopping || isAiWorkerLoading}
-                className="flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl font-bold whitespace-nowrap transition-all shadow-md bg-red-600 hover:bg-red-700 text-white shadow-red-500/25 hover:shadow-red-500/40 relative overflow-hidden shrink-0 disabled:opacity-80 disabled:cursor-not-allowed"
+                className="flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl font-bold whitespace-nowrap transition-all shadow-md bg-red-600 hover:bg-red-700 text-white shadow-red-500/25 hover:shadow-red-500/40 relative overflow-hidden shrink-0 disabled:opacity-80 disabled:cursor-not-allowed cursor-pointer"
               >
                 <span className="absolute inset-0 w-full h-full bg-red-500/20 animate-pulse rounded-xl"></span>
                 {isAiWorkerStopping ? (
                   <>
-                    <Loader2 className="w-5 h-5 animate-spin relative z-10" />
+                    <Spinner size="lg" className="relative z-10" label="Stopping AI worker" />
                     <span className="relative z-10">Stopping...</span>
                   </>
                 ) : (
@@ -328,18 +377,18 @@ export function JobFinder() {
                 onClick={handleStartAiWorker}
                 disabled={isAiWorkerStarting || isAiWorkerLoading}
                 className={`flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl font-bold whitespace-nowrap transition-all shadow-md shrink-0 ${!isAiWorkerStarting && !isAiWorkerLoading
-                  ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-500/25 hover:shadow-indigo-500/40"
+                  ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-500/25 hover:shadow-indigo-500/40 cursor-pointer"
                   : "bg-muted text-muted-foreground cursor-not-allowed border border-border"
                   }`}
               >
                 {isAiWorkerLoading ? (
                   <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    Loading...
+                    <Spinner size="lg" label="Checking AI worker" />
+                    Checking...
                   </>
                 ) : isAiWorkerStarting ? (
                   <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <Spinner size="lg" label="Starting AI worker" />
                     Starting...
                   </>
                 ) : showAiWorkerStoppedUI && !aiWorkerError ? (
@@ -360,15 +409,27 @@ export function JobFinder() {
           <div className="grid grid-cols-3 gap-3 pt-4 border-t border-border/50 select-none cursor-default">
             <div className="flex flex-col">
               <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Total</span>
-              <span className="text-xl font-black text-foreground">{aiWorkerStatus.totalWorkers}</span>
+              {isAiWorkerLoading ? (
+                <Skeleton className="h-6 w-10 mt-1" />
+              ) : (
+                <span className="text-xl font-black text-foreground tabular-nums">{aiWorkerStatus.totalWorkers}</span>
+              )}
             </div>
             <div className="flex flex-col">
               <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Idle</span>
-              <span className="text-xl font-black text-emerald-600 dark:text-emerald-400">{aiWorkerStatus.idleWorkers}</span>
+              {isAiWorkerLoading ? (
+                <Skeleton className="h-6 w-10 mt-1" />
+              ) : (
+                <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">{aiWorkerStatus.idleWorkers}</span>
+              )}
             </div>
             <div className="flex flex-col">
               <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Processing</span>
-              <span className="text-xl font-black text-amber-500">{aiWorkerStatus.processingWorkers}</span>
+              {isAiWorkerLoading ? (
+                <Skeleton className="h-6 w-10 mt-1" />
+              ) : (
+                <span className="text-xl font-black text-amber-500 tabular-nums">{aiWorkerStatus.processingWorkers}</span>
+              )}
             </div>
           </div>
 
@@ -389,7 +450,7 @@ export function JobFinder() {
               </span>
               {embeddingStatus.status === "indexing" ? (
                 <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 dark:text-indigo-400 min-w-0">
-                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                  <Spinner size="xs" label="Indexing resumes" />
                   <span className="truncate max-w-[220px]">
                     Indexing{embeddingStatus.activeCount > 1 ? ` (${embeddingStatus.activeCount})` : ""}
                     {embeddingStatus.activeFiles[0] ? `: ${embeddingStatus.activeFiles[0]}` : "..."}
@@ -406,8 +467,15 @@ export function JobFinder() {
                   Idle
                 </span>
               ) : (
-                <span className="font-medium text-muted-foreground">
-                  {isEmbeddingLoading ? "Checking..." : "Unavailable"}
+                <span className="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
+                  {isEmbeddingLoading ? (
+                    <>
+                      <Spinner size="xs" label="Checking vector index" />
+                      Checking...
+                    </>
+                  ) : (
+                    "Unavailable"
+                  )}
                 </span>
               )}
             </div>
@@ -434,15 +502,27 @@ export function JobFinder() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
         <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex flex-col gap-1 select-none cursor-default">
           <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Total Jobs Found</span>
-          <span className="text-3xl font-black">{status.jobsScraped}</span>
+          {isLoading ? (
+            <Skeleton className="h-8 w-16 mt-1" />
+          ) : (
+            <span className="text-3xl font-black tabular-nums">{status.jobsScraped}</span>
+          )}
         </div>
         <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex flex-col gap-1 select-none cursor-default">
           <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Auto Applied</span>
-          <span className="text-3xl font-black text-indigo-600 dark:text-indigo-400">{status.jobsAutoApplied}</span>
+          {isLoading ? (
+            <Skeleton className="h-8 w-16 mt-1" />
+          ) : (
+            <span className="text-3xl font-black text-indigo-600 dark:text-indigo-400 tabular-nums">{status.jobsAutoApplied}</span>
+          )}
         </div>
         <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex flex-col gap-1 select-none cursor-default">
           <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Pending AI Check</span>
-          <span className="text-3xl font-black text-amber-500">{pendingCount}</span>
+          {isPendingJobsLoading ? (
+            <Skeleton className="h-8 w-16 mt-1" />
+          ) : (
+            <span className="text-3xl font-black text-amber-500 tabular-nums">{pendingCount}</span>
+          )}
         </div>
       </div>
 
@@ -461,16 +541,26 @@ export function JobFinder() {
           <button
             onClick={handleRemoveAll}
             disabled={displayJobs.length === 0 || isClearingAll}
-            className="flex items-center gap-2 px-4 py-2 bg-destructive/10 hover:bg-destructive/20 text-destructive text-sm font-semibold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex items-center gap-2 px-4 py-2 bg-destructive/10 hover:bg-destructive/20 text-destructive text-sm font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isClearingAll ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <Spinner size="md" label="Removing pending jobs" />
             ) : (
               <Trash2 className="w-4 h-4" />
             )}
             Remove All Pending Jobs
           </button>
         </div>
+
+        {actionError && (
+          <div
+            role="alert"
+            className="mx-5 md:mx-6 mt-4 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+        )}
 
         <div className="overflow-x-auto min-h-[300px] flex flex-col">
           {displayJobs.length > 0 ? (
@@ -487,9 +577,8 @@ export function JobFinder() {
                 <tbody className="divide-y divide-border/50">
                   {currentJobs.map((job) => {
                     const state = actionStates[job.dbId];
-                    const isBusy = busyDbId === job.dbId ||
-                      (isApplying && applyingId === job.messageId) ||
-                      (isRemoving && removingId === job.messageId);
+                    const busyKind = busyActionByDbId[job.dbId];
+                    const isBusy = Boolean(busyKind);
 
                     return (
                       <tr
@@ -542,12 +631,12 @@ export function JobFinder() {
                                 className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-xs font-bold rounded-lg border border-emerald-500/30 transition-all cursor-pointer disabled:opacity-50"
                                 title="Applied! Click again to Undo"
                               >
-                                {isBusy ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                {busyKind === "undo" ? (
+                                  <Spinner size="sm" label="Undoing" />
                                 ) : (
                                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                                 )}
-                                <span>Applied (Undo)</span>
+                                <span>{busyKind === "undo" ? "Undoing..." : "Applied (Undo)"}</span>
                               </button>
                             ) : state === "removed" ? (
                               <button
@@ -556,23 +645,23 @@ export function JobFinder() {
                                 className="flex items-center gap-1.5 px-3 py-1.5 bg-destructive/15 hover:bg-destructive/25 text-destructive text-xs font-bold rounded-lg border border-destructive/30 transition-all cursor-pointer disabled:opacity-50"
                                 title="Removed! Click again to Undo"
                               >
-                                {isBusy ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                {busyKind === "undo" ? (
+                                  <Spinner size="sm" label="Undoing" />
                                 ) : (
                                   <RotateCcw className="w-3.5 h-3.5" />
                                 )}
-                                <span>Removed (Undo)</span>
+                                <span>{busyKind === "undo" ? "Undoing..." : "Removed (Undo)"}</span>
                               </button>
                             ) : (
                               <>
                                 <button
                                   onClick={() => handleApplyClick(job)}
                                   disabled={isBusy}
-                                  className="p-2 text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10 rounded-lg transition-colors disabled:opacity-50"
+                                  className="p-2 text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
                                   title="Mark as Applied"
                                 >
-                                  {isBusy ? (
-                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  {busyKind === "apply" ? (
+                                    <Spinner size="md" label="Marking applied" />
                                   ) : (
                                     <CheckSquare className="w-4 h-4" />
                                   )}
@@ -580,11 +669,11 @@ export function JobFinder() {
                                 <button
                                   onClick={() => handleRemoveClick(job)}
                                   disabled={isBusy}
-                                  className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors disabled:opacity-50"
+                                  className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
                                   title="Remove from queue & mark as not eligible"
                                 >
-                                  {isBusy ? (
-                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  {busyKind === "remove" ? (
+                                    <Spinner size="md" label="Removing job" />
                                   ) : (
                                     <Trash2 className="w-4 h-4" />
                                   )}
@@ -627,10 +716,7 @@ export function JobFinder() {
               )}
             </>
           ) : isPendingJobsLoading ? (
-            <div className="flex-1 flex flex-col justify-center items-center text-muted-foreground min-h-[300px]">
-              <Loader2 className="w-6 h-6 animate-spin mb-2" />
-              <p className="text-sm">Loading pending jobs...</p>
-            </div>
+            <TableSkeleton rows={5} columns={4} />
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground min-h-[300px]">
               <CheckCircle2 className="w-12 h-12 text-emerald-500/20 mb-3" />

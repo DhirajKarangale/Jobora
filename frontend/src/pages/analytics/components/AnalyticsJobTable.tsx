@@ -14,7 +14,7 @@ interface AnalyticsJobTableProps {
 }
 
 export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelectJob }: AnalyticsJobTableProps) {
-  const { updateStatus, isUpdatingStatus, updatingJobId } = useUpdateJobStatus();
+  const { updateStatus, updatingJobIds } = useUpdateJobStatus();
   const totalPages = pagination ? Math.ceil(pagination.total / pagination.limit) : 1;
   const currentPage = pagination?.page || 1;
 
@@ -103,7 +103,7 @@ export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelect
                     jobId={job.id}
                     status={job.status}
                     onStatusChange={handleStatusChange}
-                    isUpdating={isUpdatingStatus && updatingJobId === job.id}
+                    isUpdating={Boolean(updatingJobIds[job.id])}
                     size="sm"
                   />
                 </td>
