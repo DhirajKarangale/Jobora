@@ -28,6 +28,8 @@ export const ENDPOINTS = {
   QA_ASK: (id: string) => `/api/qa/sessions/${encodeURIComponent(id)}/ask`,
   QA_DELETE_MESSAGE: (sessionId: string, messageId: string) =>
     `/api/qa/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}`,
+  EMAIL_GENERATIONS: "/api/email/generations",
+  EMAIL_GENERATION: (id: string) => `/api/email/generations/${encodeURIComponent(id)}`,
 };
 
 export const getApiUrl = (endpoint: string) => `${BASE_URL}${endpoint}`;

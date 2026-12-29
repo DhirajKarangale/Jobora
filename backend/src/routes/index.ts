@@ -25,6 +25,12 @@ import {
   listQASessionsHandler,
   updateQASessionHandler,
 } from "./questionAnswering.ts";
+import {
+  deleteEmailGenerationHandler,
+  generateEmailHandler,
+  getEmailGenerationHandler,
+  listEmailGenerationsHandler,
+} from "./emailGenerator.ts";
 
 const router = Router();
 
@@ -68,5 +74,11 @@ router.patch("/qa/sessions/:sessionId", updateQASessionHandler);
 router.delete("/qa/sessions/:sessionId", deleteQASessionHandler);
 router.post("/qa/sessions/:sessionId/ask", askQuestionHandler);
 router.delete("/qa/sessions/:sessionId/messages/:messageId", deleteQAMessageHandler);
+
+// Email Generator Module
+router.get("/email/generations", listEmailGenerationsHandler);
+router.post("/email/generations", generateEmailHandler);
+router.get("/email/generations/:id", getEmailGenerationHandler);
+router.delete("/email/generations/:id", deleteEmailGenerationHandler);
 
 export default router;

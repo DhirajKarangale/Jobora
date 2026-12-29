@@ -312,3 +312,66 @@ export async function dispatchQuestionAnswer(
   }
   return (await res.json()) as QAAnswerResult;
 }
+
+export interface EmailGenerationPayload {
+  rawInput?: string;
+  jdText?: string;
+  company?: string | null;
+  role?: string | null;
+  recruiterName?: string | null;
+  extraDetails?: string | null;
+}
+
+export interface SuggestedResumeResult {
+  track: string;
+  label: string;
+  filename: string;
+  secondaryTrack: string | null;
+  secondaryFilename: string | null;
+  confidence: string;
+  reason: string;
+}
+
+export interface EmailGenerationResult {
+  company?: string | null;
+  role?: string | null;
+  recruiterName?: string | null;
+  hasJd?: boolean;
+  subject: string;
+  body: string;
+  suggestedResume?: SuggestedResumeResult | null;
+  provider?: string;
+  model?: string;
+  latencyMs?: number;
+}
+
+export async function dispatchGenerateEmail(
+  payload: EmailGenerationPayload
+): Promise<EmailGenerationResult> {
+  await ensureExternalResumeService();
+  const res = await fetch(`${SERVICE_BASE_URL}/email/generate`, {
+    method: "POST",
+    headers: buildInternalHeaders(),
+    body: JSON.stringify({
+      raw_input: payload.rawInput || "",
+      jd_text: payload.jdText || "",
+      company: payload.company || null,
+      role: payload.role || null,
+      recruiter_name: payload.recruiterName || null,
+      extra_details: payload.extraDetails || null,
+    }),
+    signal: AbortSignal.timeout(50000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let detail = text;
+    try {
+      const parsed = JSON.parse(text) as { detail?: string };
+      if (parsed?.detail) detail = parsed.detail;
+    } catch {
+      // keep raw text
+    }
+    throw new Error(`Email generator service failed (${res.status}): ${detail}`);
+  }
+  return (await res.json()) as EmailGenerationResult;
+}

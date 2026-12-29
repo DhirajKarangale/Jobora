@@ -194,3 +194,31 @@ export interface QAMessage {
 export interface QASessionDetail extends QASession {
   messages: QAMessage[];
 }
+
+export interface SuggestedResume {
+  track: string;
+  label: string;
+  filename: string;
+  secondaryTrack: string | null;
+  secondaryFilename: string | null;
+  confidence: string;
+  reason: string;
+}
+
+export interface EmailGeneration {
+  id: string;
+  title: string;
+  company: string | null;
+  role: string | null;
+  recruiterName: string | null;
+  extraDetails: string;
+  jdText: string;
+  hasJd: boolean;
+  subject: string;
+  body: string;
+  suggestedResume: SuggestedResume | null;
+  provider: string | null;
+  model: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}

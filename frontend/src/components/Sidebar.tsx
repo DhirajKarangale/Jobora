@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { Briefcase, BarChart3, Bot, FilePlus2, MessageSquareText } from "lucide-react";
+import { Briefcase, BarChart3, Bot, FilePlus2, Mail, MessageSquareText } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function Sidebar() {
@@ -10,6 +10,7 @@ export function Sidebar() {
     { name: "Eligible Opportunities", path: "/eligible", icon: Briefcase },
     { name: "Resume Creation", path: "/resume-creation", icon: FilePlus2 },
     { name: "Question Answering", path: "/question-answering", icon: MessageSquareText },
+    { name: "Email Generator", path: "/email-generator", icon: Mail },
     { name: "Analytics", path: "/analytics", icon: BarChart3 },
   ];
 
