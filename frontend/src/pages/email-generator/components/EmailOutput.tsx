@@ -3,6 +3,11 @@ import { Briefcase, Building2, Check, Copy, FileCheck2, Mail, User } from "lucid
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { EmailGeneration } from "@/types";
+import {
+  copyFormattedEmailToClipboard,
+  parseInlineSegments,
+  splitEmailBodyAndSignature,
+} from "../utils/formatEmail";
 
 interface EmailOutputProps {
   email: EmailGeneration | null;
@@ -10,19 +15,21 @@ interface EmailOutputProps {
 }
 
 function CopyButton({
-  value,
+  onCopy,
   label,
   copiedLabel = "Copied",
+  title,
 }: {
-  value: string;
+  onCopy: () => Promise<void>;
   label: string;
   copiedLabel?: string;
+  title?: string;
 }) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(value);
+      await onCopy();
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -35,6 +42,7 @@ function CopyButton({
       type="button"
       variant="outline"
       size="sm"
+      title={title}
       onClick={() => void handleCopy()}
       className="h-7 px-2.5 text-xs font-medium cursor-pointer shrink-0"
     >
@@ -50,6 +58,99 @@ function CopyButton({
         </>
       )}
     </Button>
+  );
+}
+
+function RichLine({ line, allowBold = true }: { line: string; allowBold?: boolean }) {
+  const segments = parseInlineSegments(line);
+  return (
+    <>
+      {segments.map((seg, i) => {
+        if (seg.type === "link" && seg.href) {
+          return (
+            <a
+              key={`${seg.href}-${i}`}
+              href={seg.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 dark:hover:text-indigo-300 underline underline-offset-2 font-medium transition-colors"
+            >
+              {seg.text}
+            </a>
+          );
+        }
+        if (seg.type === "bold" && allowBold) {
+          return (
+            <strong key={i} className="font-semibold text-foreground">
+              {seg.text}
+            </strong>
+          );
+        }
+        return <span key={i}>{seg.text}</span>;
+      })}
+    </>
+  );
+}
+
+function FormattedEmailBody({ body }: { body: string }) {
+  const { paragraphs, signatureLines } = splitEmailBodyAndSignature(body);
+
+  return (
+    <div className="space-y-3.5 text-[14px] leading-[1.65] text-foreground select-text break-words font-sans">
+      {paragraphs.map((para, pIdx) => {
+        const lines = para.split("\n");
+        return (
+          <p key={pIdx} className="text-foreground/95">
+            {lines.map((line, lIdx) => (
+              <span key={lIdx}>
+                {lIdx > 0 && <br />}
+                <RichLine line={line} allowBold />
+              </span>
+            ))}
+          </p>
+        );
+      })}
+
+      {signatureLines.length > 0 && (
+        <div className="pt-3 mt-4 border-t border-border/50 space-y-0.5 text-[13.5px] leading-snug">
+          {signatureLines.map((line, idx) => {
+            const isLinks =
+              line.includes("[Portfolio]") ||
+              line.includes("[LinkedIn]") ||
+              line.includes("http");
+            const isPhone = /^\+?\d[\d\s\-()]{6,}$/.test(line);
+
+            if (isPhone) {
+              return (
+                <p key={idx} className="text-muted-foreground tabular-nums">
+                  {line}
+                </p>
+              );
+            }
+            if (isLinks) {
+              const parts = line.split(/\s*\|\s*/);
+              return (
+                <p key={idx} className="pt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {parts.map((part, partIdx) => (
+                    <span key={partIdx} className="inline-flex items-center gap-2">
+                      {partIdx > 0 && (
+                        <span className="text-muted-foreground/50 select-none">|</span>
+                      )}
+                      <RichLine line={part} allowBold={false} />
+                    </span>
+                  ))}
+                </p>
+              );
+            }
+            return (
+              <p key={idx} className="text-foreground/90">
+                <RichLine line={line} allowBold={false} />
+              </p>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -78,7 +179,7 @@ export function EmailOutput({ email, isGenerating }: EmailOutputProps) {
           Your generated email will appear here
         </p>
         <p className="text-xs max-w-md mx-auto">
-          Fill in any details above and click Generate Email to get a short subject line, email body with your signature, and a resume suggestion if you added a JD.
+          Fill in any details above and click Generate Email to get a short subject line, formatted email body with clickable signature links, and a resume suggestion if you added a JD.
         </p>
       </div>
     );
@@ -153,27 +254,39 @@ export function EmailOutput({ email, isGenerating }: EmailOutputProps) {
           <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
             Subject
           </h3>
-          <CopyButton value={email.subject} label="Copy Subject" />
+          <CopyButton
+            onCopy={async () => {
+              await navigator.clipboard.writeText(email.subject);
+            }}
+            label="Copy Subject"
+          />
         </div>
-        <div className="rounded-lg bg-muted/40 border border-border/60 px-3.5 py-2.5">
-          <p className="text-sm font-medium text-foreground select-text break-words">
+        <div className="rounded-lg bg-muted/35 border border-border/60 px-3.5 py-2.5">
+          <p className="text-sm font-semibold text-foreground select-text break-words">
             {email.subject}
           </p>
         </div>
       </div>
 
-      {/* Email Body Output */}
+      {/* Email Body Output (Formatted Preview + Rich HTML Copy with clickable hyperlinks) */}
       <div className="bg-card border border-border rounded-xl shadow-sm p-4 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            Email Body
-          </h3>
-          <CopyButton value={email.body} label="Copy Body" />
+          <div className="flex items-center gap-2 min-w-0">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Email Body
+            </h3>
+            <span className="hidden sm:inline text-[11px] text-muted-foreground/80">
+              Copies with formatting &amp; clickable links
+            </span>
+          </div>
+          <CopyButton
+            onCopy={() => copyFormattedEmailToClipboard(email.body)}
+            label="Copy Body"
+            title="Copies formatted email with clickable hyperlinks for Gmail/Outlook"
+          />
         </div>
-        <div className="rounded-lg bg-muted/40 border border-border/60 p-4">
-          <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap select-text break-words">
-            {email.body}
-          </p>
+        <div className="rounded-lg bg-background border border-border/70 px-5 py-4 shadow-xs">
+          <FormattedEmailBody body={email.body} />
         </div>
       </div>
     </div>

@@ -139,7 +139,18 @@ def build_email_profile_context(
     parts: List[str] = ["# Candidate Profile: Dhiraj Karangale"]
 
     if "professional summary" in sections:
-        parts.append("## Summary\n" + _compact_block(sections["professional summary"], 900))
+        summary_text = _compact_block(sections["professional summary"], 900)
+        for bad, good in (
+            ("production-grade ", ""),
+            ("enterprise-grade ", ""),
+            ("architecting, building, and deploying", "building"),
+            ("leading the design and delivery of", "working on"),
+            ("multi-agent LLM orchestration pipelines", "multi-agent workflows"),
+            ("AI-powered document intelligence platforms", "document extraction tools"),
+            ("natural-language-to-SQL analytics engines", "text-to-SQL tools"),
+        ):
+            summary_text = summary_text.replace(bad, good)
+        parts.append("## Summary\n" + summary_text)
 
     if "education" in sections:
         parts.append("## Education\n" + _compact_block(sections["education"], 300))

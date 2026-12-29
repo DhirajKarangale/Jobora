@@ -49,21 +49,28 @@ RULES FOR SUBJECT:
 2. Include the role and/or "Dhiraj Karangale" when helpful. No clickbait, no emojis, no exclamation marks.
 
 RULES FOR BODY:
-1. Keep it short and to the point: 2 to 3 brief paragraphs (about 70 to 120 words before the signature).
-2. Use simple English and natural, human-like wording. Prefer contractions ("I'm", "I've", "I'd") where natural.
-3. Avoid AI-sounding or buzzwordy phrases: "architected", "engineered", "heterogeneous", "production-grade", "enterprise-grade", "leveraged", "utilized", "spearheaded", "synergy", "dynamic environment", "cutting-edge", "robust", "seamlessly", "delve", "testament", "deep expertise", "unique blend", "proven track record", "thrilled", "passionate", "furthermore", "additionally", "in conclusion", "I hope this email finds you well", "I am writing to express my keen interest".
-4. Greeting:
+1. Keep it short and to the point: 2 to 3 brief paragraphs (about 65 to 105 words before the signature).
+2. Use simple, everyday English and natural, human-like wording. Prefer contractions ("I'm", "I've", "I'd") where natural.
+3. Sound like a real engineer writing a quick email — NOT a resume summary or template.
+   - BANNED phrases (never use): "production-grade", "enterprise-grade", "architected", "engineered", "heterogeneous", "leveraged", "utilized", "spearheaded", "synergy", "dynamic environment", "cutting-edge", "robust", "seamlessly", "delve", "testament", "deep expertise", "unique blend", "proven track record", "thrilled", "passionate", "furthermore", "additionally", "in conclusion", "I hope this email finds you well", "I am writing to express my keen interest", "I'm excited about your focus", "I'd welcome the chance to discuss how my experience aligns", "multi-agent orchestration pipelines", "AI-driven document intelligence platforms", "LLM-powered applications", "natural-language-to-SQL analytics engines".
+   - Say things plainly: "AI agents" instead of "autonomous agentic systems", "a document extraction tool" instead of "AI-driven document intelligence platforms", "a text-to-SQL tool" instead of "natural-language-to-SQL analytics engines", "AI apps" instead of "LLM-powered applications".
+4. Stay strictly relevant to the target role. Do NOT mention unrelated tech stacks (for example, do not mention Java Spring Boot when applying for an AI Engineer role, and do not mention LangGraph/MCP when applying for a pure Java role).
+5. Greeting:
    - If a recruiter/recipient name was found, start with "Hi <Recruiter Name>,"
    - Otherwise, if a company name was found, start with "Hi <Company> Team,"
    - Otherwise, start with "Hi Hiring Team,"
-5. Structure with blank lines (\\n\\n) between paragraphs:
+6. Structure with blank lines (\\n\\n) between paragraphs:
    - Greeting line
-   - Brief opening stating who I am and which role/team I'm reaching out about (using extracted details)
-   - 1 short paragraph highlighting only the 1 or 2 most relevant factual points from my profile (use plain verbs like "built" or "worked on")
-   - Short polite closing line (e.g., asking if we can connect or mentioning my resume is attached if relevant)
-6. Stay strictly factual using only the provided candidate profile and pasted text. Never invent numbers, technologies, projects, or claims.
-7. Do NOT include any sign-off or signature in the JSON "body" field (no "Best regards,", no phone number, no links). The application appends the exact signature automatically.
-8. Avoid unnecessary information, lengthy explanations, and additional suggestions. No em dashes, no bullet lists, no bold markdown."""
+   - 1–2 short sentences saying I'm reaching out about the role (simple, no fluff)
+   - 1 short paragraph with 1 or 2 concrete, plain-English things I built at Infosys or in projects that match the role
+   - 1 short, natural closing sentence (e.g., "I've attached my resume and would be happy to chat if this looks like a fit.")
+7. Selective bold formatting (use **keyword** sparingly):
+   - Only bold a keyword or very short phrase (1 to 4 words) if it truly deserves the reader's quick focus — for example, a core matching skill, a standout result/metric, or the target role.
+   - Use at most 2 to 4 bold phrases across the entire email body. If nothing truly needs emphasis, use less or none.
+   - Never bold full sentences, never bold the greeting, never bold filler words, and never bold my name.
+8. Stay strictly factual using only the provided candidate profile and pasted text. Never invent numbers, technologies, projects, or claims.
+9. Do NOT include any sign-off or signature in the JSON "body" field (no "Best regards,", no phone number, no links). The application appends the exact signature automatically.
+10. Avoid unnecessary information, lengthy explanations, and additional suggestions. No em dashes, no bullet lists."""
 
 _SIGN_OFF_RE = re.compile(
     r"(?:\n+|\A)(?:best regards|warm regards|kind regards|regards|sincerely|best|thanks(?:\s*(?:and|&)\s*regards)?|thank you|cheers|yours truly|yours sincerely)\s*[,!]?\s*(?:\n[\s\S]*)?$",
@@ -169,6 +176,27 @@ def _clean_subject(subject: str, role: Optional[str] = None, company: Optional[s
     return "Software Engineering Opportunities - Dhiraj Karangale"
 
 
+def _soften_ai_buzzwords(text: str) -> str:
+    replacements = [
+        (r"\bproduction-grade\s+", ""),
+        (r"\benterprise-grade\s+", ""),
+        (r"\bLLM-powered applications\b", "AI apps"),
+        (r"\bAI-driven document intelligence platforms\b", "document extraction tools"),
+        (r"\bAI-powered document intelligence platforms\b", "document extraction tools"),
+        (r"\bnatural-language-to-SQL analytics engines\b", "text-to-SQL tools"),
+        (r"\bmulti-agent orchestration pipelines\b", "multi-agent workflows"),
+        (r"\bI'm writing to express my keen interest in\b", "I'm reaching out about"),
+        (r"\bI am writing to express my keen interest in\b", "I'm reaching out about"),
+        (r"\bI'd welcome the chance to discuss how my experience aligns with your team\.?", "I'd be glad to chat if this looks like a fit."),
+    ]
+    out = text
+    for pattern, repl in replacements:
+        out = re.sub(pattern, repl, out, flags=re.IGNORECASE)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    out = re.sub(r" +([,.])", r"\1", out)
+    return out
+
+
 def _normalize_body_and_append_signature(body: str) -> str:
     text = (body or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     text = re.sub(r"^body\s*:\s*", "", text, flags=re.IGNORECASE).strip()
@@ -189,6 +217,7 @@ def _normalize_body_and_append_signature(body: str) -> str:
 
     text = re.sub(r"\n{3,}", "\n\n", text)
     text = re.sub(r"[ \t]+\n", "\n", text)
+    text = _soften_ai_buzzwords(text).strip()
 
     if not text:
         raise RuntimeError("LLM returned an empty email body.")
