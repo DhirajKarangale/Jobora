@@ -87,6 +87,15 @@ _MODEL_UNAVAILABLE_MARKERS = (
     "does not exist",
     "model not found",
     "is not a chat model",
+    "is not a valid model id",
+    "unknown model:",
+    "not in our catalog",
+    "has been retired",
+    "is not available for this api key",
+    "is not available for your account",
+    "is not available on your usage tier",
+    "is not available for your current group",
+    "plus subscription required",
     "404 not found",
 )
 
@@ -214,9 +223,23 @@ def classify_llm_error(
             permanent_key_failure=True,
         )
 
-    # 403 for gated/restricted model repositories should skip the model without penalizing the key.
-    if status_code == 403 and any(
-        marker in msg_lower for marker in ("gated", "access to model", "restricted repo")
+    # 403/410 for gated, retired, or account/tier-ineligible models should skip the model without penalizing the key.
+    # Check BEFORE the generic 403 "api key" branch (e.g., SeaLion says "model ... is not available for this API key").
+    if status_code == 410 or (
+        status_code == 403
+        and any(
+            marker in msg_lower
+            for marker in (
+                "gated",
+                "access to model",
+                "restricted repo",
+                "is not available for this api key",
+                "is not available for your account",
+                "is not available on your usage tier",
+                "plus subscription required",
+                "has been retired",
+            )
+        )
     ):
         return LLMErrorInfo(
             category=ErrorCategory.MODEL_UNAVAILABLE,

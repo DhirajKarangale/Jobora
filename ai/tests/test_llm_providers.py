@@ -132,6 +132,29 @@ class TestLLMConfigAndProviders(unittest.TestCase):
             classify_llm_error(_FakeAPIError("model not found", 404)).category,
             ErrorCategory.MODEL_UNAVAILABLE,
         )
+        # SeaLion 403 mentions "api key" but means invalid/unavailable model (must NOT kill key)
+        sealion_403 = classify_llm_error(
+            _FakeAPIError(
+                "The requested model 'foo' is not available for this API key, or the model name is invalid.",
+                403,
+            )
+        )
+        self.assertEqual(sealion_403.category, ErrorCategory.MODEL_UNAVAILABLE)
+        self.assertFalse(sealion_403.permanent_key_failure)
+        self.assertTrue(sealion_403.skip_model)
+        # Retired model (410), unknown catalog (400), and tier-gated free model (403)
+        self.assertTrue(
+            classify_llm_error(_FakeAPIError("model has been retired", 410)).skip_model
+        )
+        self.assertTrue(
+            classify_llm_error(_FakeAPIError("Unknown model: foo. This model is not in our catalog.", 400)).skip_model
+        )
+        self.assertTrue(
+            classify_llm_error(_FakeAPIError("foo is not available on your usage tier.", 403)).skip_model
+        )
+        self.assertTrue(
+            classify_llm_error(_FakeAPIError("foo is not available for your account.", 403)).skip_model
+        )
 
     def test_key_rotation_on_auth_billing_and_quota_errors(self):
         calls: list[tuple[str, str]] = []
