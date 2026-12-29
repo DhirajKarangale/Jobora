@@ -5,6 +5,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from shared.job_parsing import ELIGIBILITY_MODELS
 from shared.resume_models import ResumeMatchEvaluation
+from agents.resume_optimization.evidence_library import select_evidence_blocks
 from agents.resume_optimization.projects_catalog import (
     build_project_catalog_prompt_payload,
     get_project_catalog,
@@ -1007,6 +1008,7 @@ def optimize_resume_latex(
     truth = candidate_profile_truth or _build_factual_profile_truth()
     template_titles = {p.title.strip().lower() for p in template.projects}
     evidence_map = build_jd_evidence_map(job_info)
+    evidence_selection = select_evidence_blocks(job_info)
     evidence_top_titles = {t.strip().lower() for t in (evidence_map.get("top_matching_projects") or [])}
     relevant_catalog = _select_relevant_catalog_projects(
         build_project_catalog_prompt_payload(),
@@ -1025,6 +1027,7 @@ def optimize_resume_latex(
         project_catalog=relevant_catalog,
         attempt_notes=attempt_notes,
         evidence_map=evidence_map,
+        evidence_selection=evidence_selection,
     )
 
     try:

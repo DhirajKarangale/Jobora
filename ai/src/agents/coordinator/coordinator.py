@@ -742,6 +742,16 @@ class AgentCoordinator:
                         },
                     })
                 if request.persist_path and request.conn is not None and job_id:
+                    enriched_expl = dict(candidate.evaluation.score_explanation or {})
+                    enriched_expl.setdefault("template_style", ctx.get_artifact("template_style") or "focused_curated_v2")
+                    outreach_pitch = ctx.get_artifact("outreach_pitch")
+                    proof_links = ctx.get_artifact("proof_links")
+                    if outreach_pitch:
+                        enriched_expl["outreach_pitch"] = outreach_pitch
+                    if proof_links:
+                        enriched_expl["proof_links"] = proof_links
+                    candidate.evaluation.score_explanation = enriched_expl
+                    diag_kwargs["score_explanation"] = enriched_expl
                     persist_resume_metadata(
                         request.conn,
                         job_id,
@@ -751,7 +761,7 @@ class AgentCoordinator:
                         shortlisting_chances=candidate.evaluation.shortlisting_chances,
                         selection_probability=candidate.evaluation.selection_probability,
                         dimension_scores=candidate.evaluation.dimension_scores,
-                        score_explanation=candidate.evaluation.score_explanation,
+                        score_explanation=enriched_expl,
                     )
                 res_obj = ResumeCreationResult(
                     success=True,

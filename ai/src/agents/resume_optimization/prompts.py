@@ -16,6 +16,7 @@ def get_resume_slot_optimization_prompt(
     project_catalog: Optional[List[Dict[str, Any]]] = None,
     attempt_notes: Optional[List[str]] = None,
     evidence_map: Optional[Dict[str, Any]] = None,
+    evidence_selection: Optional[Dict[str, Any]] = None,
 ) -> str:
     job_payload = _build_full_job_payload(job_info, include_eligibility_hints=False)
     all_catalog = build_project_catalog_prompt_payload()
@@ -97,6 +98,22 @@ def get_resume_slot_optimization_prompt(
         if evidence_map
         else ""
     )
+    sel_block = ""
+    if evidence_selection:
+        compact_sel = {
+            "recommended_section_order": evidence_selection.get("recommended_section_order"),
+            "include_saral_internship": bool(evidence_selection.get("include_saral")),
+            "verified_infosys_bullets": [
+                b.get("text", "") for b in (evidence_selection.get("selected_infosys_blocks") or [])
+            ],
+            "verified_saral_bullets": [
+                b.get("text", "") for b in (evidence_selection.get("saral_blocks") or [])
+            ],
+        }
+        sel_block = (
+            "\nSELECTED_VERIFIED_EVIDENCE_BLOCKS (PRIMARY bullet source — preserve bold system names & quantified metrics!):\n"
+            f"{json.dumps(compact_sel, separators=(',', ':'), ensure_ascii=False)}\n"
+        )
     other_proj_block = (
         "\nOTHER VERIFIED PROJECTS (available by exact title):\n- " + "\n- ".join(other_projects_index)
         if other_projects_index
@@ -105,22 +122,24 @@ def get_resume_slot_optimization_prompt(
 
     # Static instructions + complete factual profile FIRST for provider prompt-prefix caching.
     return f"""You are an autonomous Principal Technical Resume Architect and Hiring Manager Coach.
-Your mission is to engineer the **strongest, highest-ATS, highest-selection-potential 1-page tailored resume** possible for the target role — pulling freely from the candidate's COMPLETE factual profile across ALL tracks (AI/Agentic, Full-Stack/MERN, Java/Spring Boot, Cloud, Databases, Distributed Systems).
+Your mission is to engineer the **strongest, highest-credibility, highest-ATS, highest-selection-potential 1-page tailored resume** possible for the target role — pulling freely from the candidate's COMPLETE factual profile across ALL tracks (AI/Agentic, Full-Stack/MERN, Java/Spring Boot, Cloud, Databases, Distributed Systems).
 
-AUTONOMY & OPTIMIZATION STRATEGY:
+AUTONOMY & RECRUITER-FIRST STRATEGY:
 - You are NOT locked into the starting template's track! For hybrid/cross-stack roles (e.g., Full-Stack AI, Java + GenAI, Python + React, Frontend + LLMs), actively combine the candidate's strongest verified evidence from ANY Infosys system (DB Wiki, Universal Document Extraction, Transcript-to-PDD, Dashboard Export Library, Java/Spring Boot/gRPC/HikariCP/B-Tree, React 18 MFEs/Module Federation/Jenkins), optional Saral Group internship, and ANY project in PROJECT_CATALOG.
+- Start with `SELECTED_VERIFIED_EVIDENCE_BLOCKS` for `WORK EXPERIENCE`: preserve bold system lead-ins (`**DB Wiki (NL2SQL):**`, `**Universal Document Extraction (IDP):**`, etc.) and **DO NOT strip real quantified metrics** (`2,500+`, `-40%`, `-50%`, `-80%`, `-95%+`, `under 5 min`, `+25%`, `1.1K+`, `7+ projects`, `92%+`, `sub-850ms`) to replace them with vague JD echoes!
 - First formulate a concise `strategy` plan: identify the exact positioning angle, which verified profile skills were under-represented or missing from the current draft, which 2-3 projects create the maximum JD proof, and which genuine gaps MUST remain unfabricated.
 - Mirror the JD's EXACT technical terminology wherever truthfully supported (e.g., if JD says "OOPs", "DBMS", "ORM", "REST implementation", "AI orchestration", "agent memory", "embedding models", "server-side JavaScript", "Redux.js", "multi-threading", "AWS Cloud Services", write those exact high-signal terms in SKILLS + bullets backed by real work!).
+- **Strict Owned-Tech Allowlist:** NEVER mention ANY tool, framework, or platform absent from the candidate's factual profile (NOT even if it appears in JD responsibilities/prose — e.g., never claim Kafka, TensorFlow, Terraform, Angular, Vue, PowerShell, Artifactory, VDI, SSDLC, Airflow, Databricks, Prometheus, Grafana, Datadog, or Playwright unless present in the profile). Frame adjacent experience honestly (e.g., `Redis Streams (consumer groups, DLQ)` for message-queue roles).
 - Maximize proof inside WORK EXPERIENCE & PROJECTS bullets (not just the SKILLS row!), because recruiters & ATS score bullet-evidenced skills higher than skills-list-only mentions.
-- NEVER fabricate fake employers, job titles/dates, degrees, certifications, metrics, or unverified tools (especially items listed in `genuine_gaps_do_not_fabricate` unless genuinely adjacent). Preserve employers (`Infosys`, `Aug 2024 - Present`; optional `Saral Group`, `Jan 2024 - Jun 2024`), degree (`B.E. Computer Engineering, SPPU, CGPA 8.18`), and verified URLs.{attempt_guidance}
+- NEVER fabricate fake employers, job titles/dates, degrees, certifications, metrics, or unverified tools. Preserve exact employers (`Infosys`, `Aug 2024 - Present`; `Saral Group`, `Jan 2024 - Jun 2024` whenever `include_saral_internship` is true), degree (`B.E. Computer Engineering, SPPU, CGPA 8.18`), and verified URLs.{attempt_guidance}
 
-1-PAGE BUDGET (~520-620 words total — dense, crisp, zero fluff):
-- `section_order`: permutation of `["SKILLS","WORK EXPERIENCE","EDUCATION","ACHIEVEMENTS","PROJECTS"]` (`SKILLS` first; elevate `PROJECTS` above `ACHIEVEMENTS`/`EDUCATION` when project depth directly seals the role).
-- `headline`: `<Role> | <Specialization> | Pune, India` (<=80 chars, aligned to exact target role title without falsely inflating seniority).
-- `skills`: 4-6 well-structured rows `{{"label":"","value":""}}` (no trailing `.`); freely rename categories and reorder skills so top JD requirements appear FIRST.
-- `experience`: `Infosys` (`Specialist Programmer (<Role>)`, `Summary: ...` <=185 chars ending `.`, 6-10 high-impact bullets ~85-135 chars ending `.`, Action -> Tech -> Metric/Impact, `**bold**` key terms/metrics). Optional `Saral Group` (`Full-Stack Developer Intern`, 2-3 bullets) whenever frontend/Node.js/OAuth/WebSockets/tenure boosts the role.
-- `achievements`: 3-5 bullets (<=145 chars ending `.`), reordering and emphasizing the credentials most valued by this JD while preserving verified metrics & link phrases (`LeetCode Knight`, `open-source npm libraries`, `satyamark-react`) when used.
-- `projects`: 2-3 distinct, highest-impact projects from PROJECT_CATALOG (exact `title`); `tech_stack` <=105 chars, `Summary: ...` <=185 chars ending `.`, 3-5 sharp bullets ~85-130 chars ending `.`.
+1-PAGE BUDGET (~480-590 words total — crisp, scannable in 6 seconds, zero fluff):
+- `section_order`: permutation of `["SKILLS","WORK EXPERIENCE","EDUCATION","ACHIEVEMENTS","PROJECTS"]`. Default to `["SKILLS","WORK EXPERIENCE","PROJECTS","ACHIEVEMENTS","EDUCATION"]` so shipped engineering + credentials lead above degree.
+- `headline`: `<Role> | <Specialization> | Pune, India` (<=80 chars, honest standard role title without inflating seniority to Senior/Staff).
+- `skills`: **3-5 tight, JD-curated rows** `{{"label":"","value":""}}` (**~45-65 words total**, no trailing `.`). Include ONLY verified skills relevant to THIS JD + core stack anchors — cut unrelated buzzwords!
+- `experience`: `Infosys` (`Specialist Programmer (<Role>)`, `Summary: ...` <=185 chars ending `.`, **6-8 sharp system-grouped, metric-anchored bullets** ~85-135 chars ending `.`, `**bold**` key terms/metrics). Include `Saral Group` (`Full-Stack Developer Intern`, `Jan 2024 - Jun 2024`, 2 bullets) whenever `include_saral_internship` is true so external ATS & recruiters see full ~2.7y timeline!
+- `achievements`: 3-5 bullets (<=145 chars ending `.`), putting the credentials most valued by THIS JD first (`Anthropic Push to Prod 2026`, `Claude Certified Architect`, `Google Buildathon Winner`, `LeetCode Knight`, `npm`/`Play Store` metrics) while preserving verified links (`LeetCode Knight`, `open-source npm libraries`, `satyamark-react`).
+- `projects`: 2-3 distinct, highest-impact projects from PROJECT_CATALOG (exact `title`); `tech_stack` <=105 chars, `Summary: ...` <=185 chars ending `.`, 3-4 sharp bullets ~85-130 chars ending `.`.
 
 SAFETY: Plain ASCII + `**bold**` only (`|` ONLY in `headline`); plain `&`/`%` (never `\\&`/`\\%`). Forbid `< > [ ] {{ }} " \\ ` ^ _ * ? ! = ~ $ #`, emojis, curly quotes, en/em dashes. Return ONLY valid JSON (no fences, no double quotes inside strings).
 
@@ -129,7 +148,7 @@ CANDIDATE COMPLETE FACTUAL PROFILE:
 
 PROJECT_CATALOG (full highlights for top JD-matching projects):
 {json.dumps(compact_catalog, separators=(",", ":"), ensure_ascii=False)}{other_proj_block}
-{ev_map_block}
+{ev_map_block}{sel_block}
 TARGET JOB:
 {json.dumps(job_payload, separators=(",", ":"), ensure_ascii=False)}
 

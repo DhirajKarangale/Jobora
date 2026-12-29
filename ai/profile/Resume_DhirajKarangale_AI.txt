@@ -86,10 +86,10 @@
 {\huge\bfseries Dhiraj Karangale}\par\vspace{\HeaderLineGap}
 {\fontsize{11}{13}\selectfont AI Engineer | Forward Deployed Engineer | Pune, India}\par\vspace{\HeaderLineGap}
 {\small
-7620320595 \hspace{\ContactSep}%
-\href{mailto:dakarangale02@gmail.com}{\underLine{dakarangale02@gmail.com}} \hspace{\ContactSep}%
-\href{https://www.linkedin.com/in/dhirajkarangale/}{\underLine{linkedin.com/in/dhirajkarangale}} \hspace{\ContactSep}%
-\href{https://github.com/DhirajKarangale}{\underLine{github.com/dhirajkarangale}} \hspace{\ContactSep}%
++91-7620320595 | %
+\href{mailto:dakarangale02@gmail.com}{\underLine{dakarangale02@gmail.com}} | %
+\href{https://www.linkedin.com/in/dhirajkarangale/}{\underLine{linkedin.com/in/dhirajkarangale}} | %
+\href{https://github.com/DhirajKarangale}{\underLine{github.com/dhirajkarangale}} | %
 \href{https://dhirajkarangale.vercel.app}{\underLine{dhirajkarangale.vercel.app}}}\par}
 \vspace{\HeaderBottomGap}
 

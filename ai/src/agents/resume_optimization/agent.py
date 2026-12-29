@@ -12,6 +12,7 @@ from agents.core.messages import (
     ResumeOptimizationResult,
 )
 from agents.core.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
+from agents.resume_optimization.evidence_library import build_outreach_pitch, select_evidence_blocks
 from agents.resume_optimization.latex_to_pdf import compile_latex_to_pdf
 from agents.resume_optimization.optimizer import (
     _get_allowed_catalog_urls,
@@ -309,6 +310,14 @@ class ResumeOptimizationAgent(BaseAgent[ResumeOptimizationRequest, ResumeOptimiz
             error=error_msg,
         )
         if context is not None:
+            if req.job_info:
+                ev_sel = select_evidence_blocks(req.job_info)
+                context.set_artifact("template_style", ev_sel.get("template_style", "focused_curated_v2"))
+                context.set_artifact("proof_links", list(ev_sel.get("top_proof_links") or []))
+                context.set_artifact(
+                    "outreach_pitch",
+                    build_outreach_pitch(req.job_info, evidence_selection=ev_sel),
+                )
             context.set_artifact("last_resume_optimization", res)
         return res
 

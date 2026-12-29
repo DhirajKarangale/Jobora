@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS application_outcomes (
   snapshot_score_explanation JSONB,
   snapshot_scoring_version TEXT,
   snapshot_probability_model_version TEXT,
+  template_style TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

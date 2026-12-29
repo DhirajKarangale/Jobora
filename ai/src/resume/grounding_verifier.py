@@ -1,4 +1,4 @@
-"""Independent Grounding Verifier preventing fabricated metrics, employers, dates, and unverified claims."""
+"""Independent Grounding Verifier preventing fabricated metrics, tools, employers, dates, and unverified claims."""
 
 from __future__ import annotations
 
@@ -6,12 +6,12 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, List, Optional, Set
+from typing import Any, Callable, List, Optional, Set, Tuple
 
 from llm import AllTokensExhaustedException
 from schemas.llm_outputs import GroundingCheckOutput
 from shared.job_parsing import _contains_token
-from shared.resume_analysis import extract_resume_text_for_matching
+from shared.resume_analysis import _ALL_KNOWN_TECH_TOKENS, extract_resume_text_for_matching
 from utils.profile_parser import parse_candidate_profile
 
 logger = logging.getLogger(__name__)
@@ -21,7 +21,151 @@ _METRIC_RE = re.compile(
     re.IGNORECASE,
 )
 _DICT_LEAK_PATTERNS = ("'text':", '"text":', "{'text'", '{"text"')
-_KNOWN_EMPLOYERS_DEFAULT = ("infosys", "saral group", "saral")
+
+# Additional enterprise/infra/tool tokens frequently hallucinated from JD prose
+_EXTRA_AUDIT_TECH_TOKENS: Set[str] = {
+    "artifactory",
+    "vdi",
+    "vdi debugging",
+    "ssdlc",
+    "powershell",
+    "shell scripting",
+    "container hardening",
+    "helm",
+    "ansible",
+    "pulumi",
+    "cloudformation",
+    "openshift",
+    "istio",
+    "envoy",
+    "vault",
+    "consul",
+    "argocd",
+    "argo cd",
+    "sonarqube",
+    "veracode",
+    "snyk",
+    "splunk",
+    "new relic",
+    "dynatrace",
+    "sentry",
+    "redshift",
+    "airflow",
+    "dagster",
+    "prefect",
+    "dbt",
+    "bigquery",
+    "databricks",
+    "pyspark",
+    "hadoop",
+    "flink",
+    "logstash",
+    "kibana",
+    "tableau",
+    "power bi",
+    "looker",
+    "sap",
+    "salesforce",
+    "servicenow",
+    "workday",
+    "sharepoint",
+    "power automate",
+    "copilot studio",
+    "n8n",
+    "selenium",
+    "appium",
+    "locust",
+    "jmeter",
+    "svelte",
+    "remix",
+    "gatsby",
+    "nuxt",
+    "nuxt.js",
+    "webpack",
+    "turbo",
+    "turborepo",
+    "nx",
+    "storybook",
+    "django",
+    "flask",
+    "celery",
+    "pytest",
+    "llamaindex",
+    "crewai",
+    "autogen",
+    "semantic kernel",
+    "kubeflow",
+    "sagemaker",
+    "wandb",
+    "mlflow",
+    "weaviate",
+    "chromadb",
+    "milvus",
+    "angular",
+    "vue",
+    "vue.js",
+    "tensorflow",
+    "keras",
+    "kafka",
+    "rabbitmq",
+    "elasticsearch",
+    "opensearch",
+    "prometheus",
+    "grafana",
+    "datadog",
+    "terraform",
+    "dynamodb",
+    "iam",
+}
+
+# Signature verified metrics from Dhiraj_Karangale_Profile.md to prevent stripping real proof
+_SIGNATURE_ANCHOR_METRICS: Tuple[str, ...] = (
+    "2,500+", "2500+",
+    "40%", "50%", "80%", "95%", "25%", "35%", "92%",
+    "1.1k", "850ms", "5 min",
+)
+
+# Short/ambiguous tokens excluded from naive lowercase scan (handled with case-sensitive checks or skipped)
+_AMBIGUOUS_LOWER_TOKENS: Set[str] = {
+    "c", "r", "go", "tf", "ai", "ml", "dl", "db", "ui", "ux", "qa", "os",
+    "id", "js", "ts", "sql", "api", "app", "web", "git", "sse", "orm",
+    "oop", "dsa", "mcp", "rag", "llm", "nlp", "ocr", "vlm", "idp", "stt",
+    "tts", "dlq", "jwt", "tls", "sdk", "cli", "eda", "mfe", "bff", "cte",
+    "react",  # Handled separately to avoid matching ReAct
+    "node", "express", "spring", "spark", "ray", "echo", "gin", "act",
+    "container", "containers", "containerization", "testing", "security",
+    "monitoring", "logging", "tracing", "caching", "streaming", "search",
+    "evals", "tools", "tool", "models", "model", "data", "cloud", "core",
+    "base", "graph", "queue", "queues", "worker", "workers", "auth",
+    "access", "privacy", "design", "system", "systems", "patterns",
+    "services", "service", "storage", "database", "databases",
+    "embeddings", "embedding", "memory", "reasoning", "guardrails",
+    "observability", "serverless", "microservices", "distributed",
+    "concurrency", "multithreading", "multiprocessing", "async",
+    "asynchronous", "validation", "accessibility", "responsive",
+    "optimization", "automation", "analytics", "compliance",
+    "authentication", "authorization", "fault tolerance", "acid",
+    "solid", "rest", "restful", "webhook", "webhooks", "json", "xml",
+    "html", "css", "unix", "linux", "ubuntu", "bash", "torch",
+    "version control", "basic", "modern", "scalable", "enterprise",
+    "networking", "connectors", "plugins", "plugin",
+    "langchain",  # checked cleanly as known tool below
+}
+
+# Build clean audit token universe once (multi-char unambiguous technical tools/frameworks)
+_AUDIT_TECH_UNIVERSE: Tuple[str, ...] = tuple(
+    sorted(
+        {
+            tok.strip().lower()
+            for tok in (_ALL_KNOWN_TECH_TOKENS | _EXTRA_AUDIT_TECH_TOKENS)
+            if len(tok.strip()) >= 3
+            and tok.strip().lower() not in _AMBIGUOUS_LOWER_TOKENS
+            and not tok.strip().lower().startswith(("http", "rest "))
+            and not any(ch in tok for ch in ("(", ")", ","))
+        },
+        key=lambda t: (-len(t), t),
+    )
+)
 
 
 @dataclass
@@ -30,6 +174,8 @@ class GroundingReport:
     hard_issues: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     unsupported_claims: List[str] = field(default_factory=list)
+    unowned_tech_found: List[str] = field(default_factory=list)
+    anchor_metrics_retained: int = 0
 
 
 def _normalize_metric_token(raw: str) -> str:
@@ -43,6 +189,69 @@ def _extract_numeric_tokens(text: str) -> Set[str]:
         if token:
             norm.add(token)
     return norm
+
+
+def _token_present_strict(text_low: str, text_raw: str, tok: str) -> bool:
+    if tok == "go":
+        return bool(
+            re.search(
+                r"(?<![A-Za-z0-9+#.-])(?:Go|GO)(?![A-Za-z0-9+#-]|\.[A-Za-z0-9])(?!\s+(?:live|to|through|ahead|back)\b)",
+                text_raw,
+            )
+        )
+    if tok == "iam":
+        return bool(re.search(r"(?<![A-Za-z0-9])IAM(?![A-Za-z0-9])", text_raw))
+    if tok == "vdi":
+        return bool(re.search(r"(?<![A-Za-z0-9])VDI(?![A-Za-z0-9])", text_raw))
+    return _contains_token(text_low, tok)
+
+
+def find_unowned_tech_tokens(
+    cand_text: str,
+    source_corpus: str,
+) -> List[str]:
+    """Scan the entire rendered resume for ANY known technology absent from the candidate's verified profile."""
+    if not cand_text or not source_corpus:
+        return []
+    cand_low = cand_text.lower()
+    src_low = source_corpus.lower()
+    unowned: List[str] = []
+
+    for tok in _AUDIT_TECH_UNIVERSE:
+        if not _token_present_strict(cand_low, cand_text, tok):
+            continue
+        if _token_present_strict(src_low, source_corpus, tok):
+            continue
+        # Double-check hyphen/dot spacing variants (e.g. "vue.js" vs "vuejs", "scikit-learn" vs "scikit learn")
+        compact = tok.replace(".", "").replace("-", "").replace(" ", "")
+        if len(compact) >= 5 and compact in src_low.replace(".", "").replace("-", "").replace(" ", ""):
+            continue
+        unowned.append(tok)
+
+    # Also explicitly check case-sensitive "Go" / "Golang" when absent from source corpus
+    if _token_present_strict(cand_low, cand_text, "go") and not _token_present_strict(src_low, source_corpus, "go"):
+        if "golang" not in src_low:
+            unowned.append("go")
+
+    # Deduplicate substrings (e.g. keep "vdi debugging" without duplicate "vdi")
+    dedup: List[str] = []
+    for item in unowned:
+        if any(item != other and item in other for other in unowned):
+            continue
+        dedup.append(item)
+    return sorted(set(dedup))
+
+
+def count_signature_anchor_metrics(cand_text: str) -> int:
+    low = (cand_text or "").lower()
+    seen_groups: Set[str] = set()
+    for m in _SIGNATURE_ANCHOR_METRICS:
+        canonical = m.replace(",", "").rstrip("+")
+        if canonical in seen_groups:
+            continue
+        if m in low:
+            seen_groups.add(canonical)
+    return len(seen_groups)
 
 
 def _extract_changed_bullets(candidate_text: str, source_corpus: str) -> List[str]:
@@ -87,6 +296,13 @@ def verify_tailored_resume_grounding(
             hard_issues.append(f"Corrupted serialized dict artifact detected ({leak}).")
             break
 
+    # P0: Full-resume owned-tech allowlist scan (catches hallucinations from JD prose/responsibilities too)
+    unowned_tech = find_unowned_tech_tokens(cand_text, source_corpus)
+    if unowned_tech:
+        hard_issues.append(
+            f"Unverified technology/tool(s) absent from candidate profile: {', '.join(unowned_tech[:8])}."
+        )
+
     # Hard-block newly invented percentage/scale/latency metrics absent from both profile markdown and baseline resume.
     src_metrics = _extract_numeric_tokens(source_corpus)
     cand_metrics = _extract_numeric_tokens(cand_text)
@@ -104,16 +320,19 @@ def verify_tailored_resume_grounding(
             if len(clean_t) < 2:
                 continue
             t_low = clean_t.lower()
-            # Only flag if truly absent from profile AND baseline AND now present in candidate text.
-            if (
-                not _contains_token(src_low, t_low)
-                and _contains_token(cand_low, t_low)
-            ):
+            if not _contains_token(src_low, t_low) and _contains_token(cand_low, t_low):
                 leaked_gaps.append(clean_t)
         if leaked_gaps:
             hard_issues.append(
                 f"Fabricated genuine-gap skill(s) absent from profile: {', '.join(leaked_gaps[:6])}."
             )
+
+    # P0: Protect quantified credibility anchors so tailoring never strips all real proof for vague JD echoes.
+    anchor_count = count_signature_anchor_metrics(cand_text)
+    if anchor_count < 2:
+        warnings.append(
+            f"Low quantified proof density: only {anchor_count} signature verified metric(s) retained (target >= 3)."
+        )
 
     # Verify primary employer, exact dates, and real degree were not dropped or fabricated.
     if "infosys" not in cand_low and "infosys" in profile_text.lower():
@@ -166,14 +385,18 @@ def verify_tailored_resume_grounding(
     is_grounded = len(hard_issues) == 0 and len(unsupported_claims) == 0
     if hard_issues or warnings:
         logger.info(
-            "[GroundingVerifier] grounded=%s hard=%d warnings=%d",
+            "[GroundingVerifier] grounded=%s hard=%d warnings=%d unowned=%s anchors=%d",
             is_grounded,
             len(hard_issues),
             len(warnings),
+            unowned_tech[:5],
+            anchor_count,
         )
     return GroundingReport(
         grounded=is_grounded,
         hard_issues=hard_issues,
         warnings=warnings,
         unsupported_claims=unsupported_claims,
+        unowned_tech_found=unowned_tech,
+        anchor_metrics_retained=anchor_count,
     )
