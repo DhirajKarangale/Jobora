@@ -24,7 +24,7 @@ from agents.resume_optimization.storage import save_generated_resume
 from llm import AllTokensExhaustedException
 from resume.grounding_verifier import verify_tailored_resume_grounding
 from shared.job_parsing import ELIGIBILITY_MODELS
-from shared.resume_analysis import extract_resume_text_for_matching
+from shared.resume_analysis import build_jd_evidence_map, extract_resume_text_for_matching
 from shared.resume_models import ResumeMatchEvaluation
 
 logger = logging.getLogger(__name__)
@@ -277,10 +277,13 @@ class ResumeOptimizationAgent(BaseAgent[ResumeOptimizationRequest, ResumeOptimiz
                 metadata={"stage": "grounding_verify"},
             )
 
+        ev_map = build_jd_evidence_map(req.job_info) if req.job_info else {}
+        forbidden_gaps = list(ev_map.get("genuine_gaps_do_not_fabricate") or [])
         grounding = verify_tailored_resume_grounding(
             latex_source=final_latex,
             baseline_latex=reference_latex,
             plain_text=plain_text,
+            forbidden_terms=forbidden_gaps,
             llm_json_fn=_grounding_llm_fn,
         )
         error_msg = pdf_res.error

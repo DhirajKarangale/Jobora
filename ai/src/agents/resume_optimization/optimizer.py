@@ -26,7 +26,7 @@ from agents.resume_optimization.template import (
 from llm import AllTokensExhaustedException, get_llm_response
 from utils.parser import extract_json
 from utils.profile_parser import build_full_evidence_profile, parse_candidate_profile
-from shared.resume_analysis import build_jd_evidence_map
+from shared.resume_analysis import _term_present_in, build_jd_evidence_map
 
 logger = logging.getLogger(__name__)
 
@@ -1058,7 +1058,8 @@ def condense_latex_for_one_page(
     def _bullet_keep_score(bullet_text: str) -> Tuple[int, int, int]:
         plain = re.sub(r"\*\*", "", bullet_text).strip()
         low = plain.lower()
-        kw_hits = sum(1 for kw in kw_low if kw in low) if kw_low else 0
+        # Synonym-aware match so bullets proving Postgres/RESTful/etc. are not mistakenly dropped.
+        kw_hits = sum(1 for kw in kw_low if _term_present_in(low, kw, plain)) if kw_low else 0
         bold_cnt = bullet_text.count("**") // 2
         # Prefer dropping longer, lower-keyword bullets first to maximize vertical space savings
         return (kw_hits, bold_cnt, -len(plain))

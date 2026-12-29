@@ -33,6 +33,12 @@ from shared.resume_analysis import (
     load_resume_latex,
 )
 from shared.resume_models import normalize_shortlisting_chances
+from shared.scoring_config import (
+    INCOMPLETE_JD_MATCH_CAP,
+    INELIGIBLE_MATCH_CAP,
+    MISSING_DEGREE_MATCH_CAP,
+    interpolate_mandatory_cap,
+)
 from utils.parser import extract_json
 
 logger = logging.getLogger(__name__)
@@ -181,7 +187,7 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
             score = min(score, exp_cap)
 
         if not edu_fit.get("meets_education", True):
-            score = min(score, 62.0)
+            score = min(score, MISSING_DEGREE_MATCH_CAP)
             max_tier = _downgrade_tier(max_tier, "MEDIUM")
             applied_caps.append("edu_cap(missing_degree)")
 
@@ -197,8 +203,8 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
             dim_scores["required_qualifications"] = round(dim_scores["required_qualifications"] * max(0.15, rel_scale), 1)
             score = _compute_weighted_score(dim_scores, preferred_applicable=preferred_applicable)
 
-        if eff_mand_ratio is not None and eff_mand_ratio < 0.90:
-            mand_cap = round(min(92.0, max(8.0, 10.0 + 86.0 * eff_mand_ratio)), 1)
+        if eff_mand_ratio is not None and eff_mand_ratio < 1.0:
+            mand_cap = interpolate_mandatory_cap(eff_mand_ratio)
             if score > mand_cap:
                 score = mand_cap
             if eff_mand_ratio < 0.40:
@@ -215,7 +221,7 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
 
         is_incomplete_jd = bool(telemetry.get("is_incomplete_jd"))
         if is_incomplete_jd:
-            score = min(score, 50.0)
+            score = min(score, INCOMPLETE_JD_MATCH_CAP)
             max_tier = _downgrade_tier(max_tier, "LOW")
             applied_caps.append("incomplete_jd")
 
@@ -242,7 +248,9 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
 
         if not is_eligible:
             max_tier = "LOW"
-            score = min(score, 68.0)
+            score = min(score, INELIGIBLE_MATCH_CAP)
+
+        telemetry["preferred_applicable"] = preferred_applicable
 
         return MatchEvaluationResult(
             profile_name=profile_name,
@@ -484,12 +492,12 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
             if mand_assess["total"] >= 2 and reconciled_mand_ratio is not None:
                 effective_mand_ratio = reconciled_mand_ratio
             elif conc_total >= 3 and conc_ratio is not None:
-                effective_mand_ratio = min(1.0, conc_ratio + 0.10)
+                effective_mand_ratio = conc_ratio
             else:
                 effective_mand_ratio = None
 
-            if effective_mand_ratio is not None and effective_mand_ratio < 0.90:
-                mand_cap = round(min(97.0, max(8.0, 10.0 + 86.0 * effective_mand_ratio)), 1)
+            if effective_mand_ratio is not None and effective_mand_ratio < 1.0:
+                mand_cap = interpolate_mandatory_cap(effective_mand_ratio)
                 if score > mand_cap:
                     score = mand_cap
                 if effective_mand_ratio < 0.35:
@@ -502,10 +510,24 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
                     max_tier = _downgrade_tier(max_tier, "HIGH")
                     applied_caps.append(f"minor_mand_gap({effective_mand_ratio:.0%})")
 
+            # Unified hard-constraint caps matching deterministic fallback path
+            if not edu_fit.get("meets_education", True):
+                if score > MISSING_DEGREE_MATCH_CAP:
+                    score = MISSING_DEGREE_MATCH_CAP
+                max_tier = _downgrade_tier(max_tier, "MEDIUM")
+                if "edu_cap(missing_degree)" not in applied_caps:
+                    applied_caps.append("edu_cap(missing_degree)")
+
+            if not request.is_eligible:
+                if score > INELIGIBLE_MATCH_CAP:
+                    score = INELIGIBLE_MATCH_CAP
+                max_tier = "LOW"
+                applied_caps.append("ineligible_match_cap")
+
             critical_blockers = _clean_str_list(llm_result.get("critical_blockers"))
             is_incomplete_jd = bool(telemetry.get("is_incomplete_jd"))
             if is_incomplete_jd:
-                score = min(score, 50.0)
+                score = min(score, INCOMPLETE_JD_MATCH_CAP)
                 max_tier = _downgrade_tier(max_tier, "LOW")
                 applied_caps.append("incomplete_jd")
                 if not any("incomplete" in b.lower() or "insufficient" in b.lower() for b in critical_blockers):
@@ -586,6 +608,8 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
                 )
                 if m.lower() not in missing_set_clean
             ]
+
+            telemetry["preferred_applicable"] = preferred_applicable
 
             res = MatchEvaluationResult(
                 profile_name=profile_name,

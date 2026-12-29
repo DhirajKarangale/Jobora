@@ -80,10 +80,11 @@ def get_resume_slot_optimization_prompt(
         "missing_concepts": gap_dict.get("missing_concepts", [])[:6],
         "blockers": evaluation.critical_blockers[:5],
         "improvement_suggestions": list(evaluation.resume_improvements or evaluation.improvement_suggestions or [])[:8],
+        "LOCKED_MATCHED_ITEMS_MUST_PRESERVE": list(evaluation.matched_keywords or [])[:18] if attempt > 1 else [],
         "notes": list(attempt_notes or [])[-3:],
     }
     attempt_guidance = (
-        f"\nREFINEMENT (Attempt {attempt}): Build on the strongest version so far! Keep every already-matched JD requirement, "
+        f"\nREFINEMENT (Attempt {attempt}): Build on the strongest version so far! Keep EVERY item in `LOCKED_MATCHED_ITEMS_MUST_PRESERVE`, "
         f"fix every item in `notes`, move every verified skill in `unproven_in_bullets` and `SURFACE_FROM_PROFILE_MUST_ADD` into concrete "
         f"WORK EXPERIENCE or PROJECTS bullets with real metrics/tools, and swap projects/section_order if it materially increases selection potential."
         if attempt > 1

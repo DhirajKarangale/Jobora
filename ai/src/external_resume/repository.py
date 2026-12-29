@@ -74,6 +74,11 @@ ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS job_status TEXT;
 ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS job_url TEXT;
 ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS external_job_id TEXT;
 ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS job_record_id UUID;
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS dimension_scores JSONB;
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS score_explanation JSONB;
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS jd_match_version TEXT;
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS probability_model_version TEXT;
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS probability_calibration_status TEXT;
 """
 
 _JSONB_COLUMNS = frozenset({
@@ -83,6 +88,8 @@ _JSONB_COLUMNS = frozenset({
     "matched_keywords",
     "missing_keywords",
     "gap_analysis",
+    "dimension_scores",
+    "score_explanation",
 })
 
 

@@ -24,21 +24,18 @@ from shared.resume_models import (
     downgrade_tier,
     normalize_shortlisting_chances,
 )
+from shared.scoring_config import (
+    DIMENSION_WEIGHTS,
+    EVIDENCE_CREDIT,
+    PROJECT_PROOF_WEIGHT,
+)
 from utils.latex_cleaner import _strip_latex
 from utils.profile_parser import PROFILE_DIR, get_verified_resume_files, parse_candidate_profile
 
 logger = logging.getLogger(__name__)
 
-# Authoritative scoring weights (sum = 1.00)
-DIMENSION_WEIGHTS: Dict[str, float] = {
-    "mandatory_skills": 0.35,
-    "experience_years": 0.15,
-    "responsibilities_alignment": 0.15,
-    "projects_practical_depth": 0.10,
-    "domain_knowledge": 0.10,
-    "preferred_qualifications": 0.10,
-    "required_qualifications": 0.05,
-}
+# Single source of truth imported from shared.scoring_config
+_STATUS_CREDIT: Dict[str, float] = EVIDENCE_CREDIT
 
 # Strict lexical synonyms ONLY (identical technology/concept — never distinct tools/frameworks).
 _STRICT_SYNONYMS: Dict[str, Tuple[str, ...]] = {
@@ -1446,13 +1443,7 @@ def _are_paren_items_same_family(items: List[str]) -> bool:
     return False
 
 
-_STATUS_CREDIT: Dict[str, float] = {
-    "MISSING": 0.0,
-    "ADJACENT": 0.35,
-    "PARTIAL": 0.55,
-    "EXACT_SKILLS": 0.80,
-    "EXACT_EXP": 1.0,
-}
+_STATUS_CREDIT = EVIDENCE_CREDIT
 
 
 def _score_single_clause(
@@ -1469,6 +1460,8 @@ def _score_single_clause(
     raw = _normalize_skill_text(clause)
     if not raw:
         return "MISSING", [], 0.0
+    sk_credit = _STATUS_CREDIT["EXACT_SKILLS"]
+    adj_credit = _STATUS_CREDIT["ADJACENT"]
 
     # Check paired slash compounds ("html/css", "ai/ml") before decomposition
     if raw in _PAIR_SPLIT_COMPOUNDS:
@@ -1480,19 +1473,19 @@ def _score_single_clause(
         if e1 and e2:
             return "EXACT_EXP", [], 1.0
         if s1 and s2:
-            return "EXACT_SKILLS", [], (0.80 if (e1 or e2) else 0.60)
+            return "EXACT_SKILLS", [], (round((1.0 + sk_credit) / 2.0, 3) if (e1 or e2) else sk_credit)
         if s1 or s2:
-            return "PARTIAL", [], (0.50 if (e1 or e2) else 0.35)
+            return "PARTIAL", [], (0.50 if (e1 or e2) else round(sk_credit * 0.5, 3))
         return "MISSING", [], 0.0
 
     if raw == "ai/ml":
         if _term_present_in(exp_proj_lower, "ai/ml", exp_proj_raw):
             return "EXACT_EXP", [], 1.0
         if _term_present_in(full_lower, "ai/ml", full_raw):
-            return "EXACT_SKILLS", [], 0.60
+            return "EXACT_SKILLS", [], sk_credit
         has_any_ai = any(_term_present_in(full_lower, t, full_raw) for t in ("genai", "llm", "agentic ai", "rag", "nlp", "machine learning", "pytorch", "tensorflow"))
         if has_any_ai:
-            return "PARTIAL", [], 0.50
+            return "PARTIAL", [], _STATUS_CREDIT["PARTIAL"]
         return "MISSING", [], 0.0
 
     # Handle explicit version-lower conflicts like "Java 17+" vs "Java 8" -> PARTIAL
@@ -1501,7 +1494,7 @@ def _score_single_clause(
     if ver_exp == "EXACT":
         return "EXACT_EXP", [], 1.0
     if ver_full == "EXACT":
-        return "EXACT_SKILLS", [], 0.60
+        return "EXACT_SKILLS", [], sk_credit
     if ver_full == "LOWER":
         return "PARTIAL", [], 0.45
 
@@ -1534,11 +1527,11 @@ def _score_single_clause(
                 if "EXACT_EXP" in statuses:
                     return "EXACT_EXP", [], 1.0
                 if "EXACT_SKILLS" in statuses:
-                    return "EXACT_SKILLS", [], 0.60
+                    return "EXACT_SKILLS", [], sk_credit
                 if "PARTIAL" in statuses:
                     return "PARTIAL", sub_adj, round(max(sub_credits), 3)
                 if "ADJACENT" in statuses:
-                    return "ADJACENT", sub_adj, 0.30
+                    return "ADJACENT", sub_adj, adj_credit
                 return "MISSING", [], 0.0
 
             if all(st == "EXACT_EXP" for st in statuses):
@@ -1548,8 +1541,8 @@ def _score_single_clause(
                 return st_out, [], round(min(0.95, max(_STATUS_CREDIT[st_out], avg_credit)), 3)
             if any(st in ("EXACT_EXP", "EXACT_SKILLS", "PARTIAL", "ADJACENT") for st in statuses):
                 if all(st == "ADJACENT" for st in statuses):
-                    return "ADJACENT", sub_adj, 0.30
-                return "PARTIAL", sub_adj, round(min(0.92, max(0.35, avg_credit)), 3)
+                    return "ADJACENT", sub_adj, adj_credit
+                return "PARTIAL", sub_adj, round(min(0.92, max(adj_credit, avg_credit)), 3)
             return "MISSING", [], 0.0
         raw = stripped_raw or raw
 
@@ -1580,7 +1573,7 @@ def _score_single_clause(
         if outer_status != "MISSING":
             return outer_status, [], _STATUS_CREDIT[outer_status]
         adj = _find_adjacent_hits(full_lower, outer or raw, full_raw)
-        return ("ADJACENT", adj, 0.30) if adj else ("MISSING", [], 0.0)
+        return ("ADJACENT", adj, adj_credit) if adj else ("MISSING", [], 0.0)
 
     # Evaluate parenthetical items:
     # - Disjunctive examples ("e.g. Qdrant, FAISS, Pinecone" / "A or B" / "A / B" / same-family tools) -> 1 match suffices
@@ -1627,22 +1620,22 @@ def _score_single_clause(
                 paren_credits.append(1.0)
             elif item_hits_sk > 0:
                 paren_statuses.append("EXACT_SKILLS")
-                paren_credits.append(0.60)
+                paren_credits.append(sk_credit)
             elif item_adj_cnt > 0:
                 paren_statuses.append("ADJACENT")
-                paren_credits.append(0.30)
+                paren_credits.append(adj_credit)
             else:
                 paren_statuses.append("MISSING")
                 paren_credits.append(0.0)
         else:
-            raw_c = (item_hits_exp * 1.0 + item_hits_sk * 0.60 + item_adj_cnt * 0.30) / len(items)
+            raw_c = (item_hits_exp * 1.0 + item_hits_sk * sk_credit + item_adj_cnt * adj_credit) / len(items)
             if total_exact == len(items):
                 st_p = "EXACT_EXP" if item_hits_exp > 0 else "EXACT_SKILLS"
                 paren_statuses.append(st_p)
                 paren_credits.append(round(min(1.0, max(_STATUS_CREDIT[st_p], raw_c)), 3))
             elif total_exact > 0 or item_adj_cnt > 0:
                 paren_statuses.append("PARTIAL")
-                paren_credits.append(round(min(0.92, max(0.35, raw_c)), 3))
+                paren_credits.append(round(min(0.92, max(adj_credit, raw_c)), 3))
             else:
                 paren_statuses.append("MISSING")
                 paren_credits.append(0.0)
@@ -1651,7 +1644,7 @@ def _score_single_clause(
         if outer_status != "MISSING":
             return outer_status, [], _STATUS_CREDIT[outer_status]
         adj = _find_adjacent_hits(full_lower, outer or raw, full_raw)
-        return ("ADJACENT", adj, 0.30) if adj else ("MISSING", [], 0.0)
+        return ("ADJACENT", adj, adj_credit) if adj else ("MISSING", [], 0.0)
 
     paren_avg = sum(paren_credits) / len(paren_credits)
     outer_c = _STATUS_CREDIT.get(outer_status, 0.0)
@@ -1665,15 +1658,15 @@ def _score_single_clause(
         return st_out, [], cr_out
     if any(st in ("EXACT_EXP", "EXACT_SKILLS", "PARTIAL") for st in paren_statuses):
         blended = max(paren_avg, 0.35 * outer_c + 0.65 * paren_avg) if outer_c > 0 else paren_avg
-        return "PARTIAL", dedup_adj, round(min(0.92, max(0.35, blended)), 3)
+        return "PARTIAL", dedup_adj, round(min(0.92, max(adj_credit, blended)), 3)
     if any_disjunctive and outer_status != "MISSING":
         return "PARTIAL", dedup_adj, round(max(0.45, 0.60 * outer_c + 0.40 * paren_avg), 3)
     if outer_status != "MISSING":
         return "PARTIAL", dedup_adj, round(max(0.45, 0.60 * outer_c + 0.40 * paren_avg), 3)
     if dedup_adj:
-        return "ADJACENT", dedup_adj, 0.30
+        return "ADJACENT", dedup_adj, adj_credit
     adj = _find_adjacent_hits(full_lower, outer or raw, full_raw)
-    return ("ADJACENT", adj, 0.30) if adj else ("MISSING", [], 0.0)
+    return ("ADJACENT", adj, adj_credit) if adj else ("MISSING", [], 0.0)
 
 
 def _classify_single_clause(
@@ -1922,6 +1915,20 @@ def _get_canonical_profile_experience_years(reference_date: datetime.date) -> Di
     return estimate_resume_experience_years("\n".join(pseudo_lines), reference_date=reference_date)
 
 
+def get_canonical_profile_experience_summary(
+    reference_date: Optional[datetime.date] = None,
+) -> Dict[str, Any]:
+    """Return canonical YOE summary dynamically derived from Dhiraj_Karangale_Profile.md."""
+    ref = reference_date or datetime.date.today()
+    canon = _get_canonical_profile_experience_years(ref)
+    summary_text = (
+        f"{canon['effective_years']}y effective "
+        f"({canon['full_time_years']}y full-time + {canon['internship_years']}y internship at 0.5x) "
+        f"as of {ref.isoformat()}"
+    )
+    return {**canon, "reference_date": ref.isoformat(), "summary_text": summary_text}
+
+
 def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], reference_date: datetime.date) -> Dict[str, Any]:
     cand = estimate_resume_experience_years(resume_text, reference_date=reference_date)
     # Keep candidate YOE consistent across AI/MERN/Java when a 1-page resume omits the Saral internship.
@@ -1988,6 +1995,7 @@ def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], referen
     if concrete_req and (exp_text_lower or proj_text_lower):
         exp_credits: List[float] = []
         combined_credits: List[float] = []
+        proven_direct: List[float] = []
         for req in concrete_req:
             cr_exp = (
                 _score_skill_expression(
@@ -2005,12 +2013,15 @@ def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], referen
             )
             exp_credits.append(cr_exp)
             combined_credits.append(max(cr_exp, 0.85 * cr_proj))
+            proven_direct.append(min(1.0, max(cr_exp, PROJECT_PROOF_WEIGHT * cr_proj)))
         exp_stack_ratio = round(sum(exp_credits) / len(concrete_req), 3) if exp_text_lower else None
         comb_ratio = sum(combined_credits) / len(concrete_req)
+        proven_skill_ratio = round(sum(proven_direct) / len(concrete_req), 3)
         eff_stack_ratio = max(exp_stack_ratio or 0.0, 0.92 * comb_ratio)
         relevant_years = round(effective_years * min(1.0, max(0.40, eff_stack_ratio * 1.25)), 2)
     else:
         exp_stack_ratio = None
+        proven_skill_ratio = None
         relevant_years = effective_years
 
     overqualified = False
@@ -2040,6 +2051,7 @@ def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], referen
         "candidate_effective_years": effective_years,
         "relevant_years_estimate": relevant_years,
         "work_exp_skill_ratio": exp_stack_ratio,
+        "proven_skill_ratio": proven_skill_ratio,
         "concrete_req_count": len(concrete_req),
         "required_min_years": req_min,
         "required_max_years": req_max,
@@ -2050,6 +2062,10 @@ def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], referen
         "relevant_exp_ratio": relevant_ratio,
         "exp_gap_years": gap_years,
         "roles_parsed": cand["roles_parsed"],
+        "canonical_summary": (
+            f"{effective_years}y effective ({cand['full_time_years']}y full-time + "
+            f"{cand['internship_years']}y internship at 0.5x) as of {reference_date.isoformat()}"
+        ),
     }
 
 
@@ -2114,11 +2130,11 @@ def compute_deterministic_keyword_overlap(
                     if v_status == "MISSING":
                         status, adj_hits, credit = "MISSING", [], 0.0
                     elif v_status == "ADJACENT":
-                        status, adj_hits, credit = "ADJACENT", v_adj, min(credit, 0.30)
+                        status, adj_hits, credit = "ADJACENT", v_adj, min(credit, _STATUS_CREDIT["ADJACENT"])
                     elif v_status == "PARTIAL":
                         status, adj_hits, credit = "PARTIAL", v_adj or adj_hits, min(credit, v_credit)
                     elif v_status == "EXACT_SKILLS" and status == "EXACT_EXP":
-                        status, credit = "EXACT_SKILLS", min(credit, 0.80)
+                        status, credit = "EXACT_SKILLS", min(credit, _STATUS_CREDIT["EXACT_SKILLS"])
             total_credit += credit
             is_concrete = _is_concrete_tech_requirement(s)
             if is_concrete:
@@ -2364,6 +2380,21 @@ def build_jd_evidence_map(job_info: Dict[str, Any]) -> Dict[str, Any]:
     _inspect_list(job_info.get("required_core_skills") or [], "required")
     _inspect_list(job_info.get("preferred_skills") or [], "preferred")
     _inspect_list(job_info.get("secondary_skills") or [], "secondary")
+
+    # Also inspect responsibility/domain technical terms so optimization targets full JD prose
+    resp_blob = " ".join(
+        [str(job_info.get("domain") or "")]
+        + [str(r) for r in (job_info.get("responsibilities") or []) if str(r).strip()]
+    ).strip()
+    resp_extra_terms: List[str] = []
+    if resp_blob:
+        for tok in _extract_meaningful_terms(resp_blob):
+            if tok in _RESP_PROSE_FLUFF or len(tok) < 3:
+                continue
+            if tok in _ALL_KNOWN_TECH_TOKENS and tok not in seen:
+                resp_extra_terms.append(tok)
+    if resp_extra_terms:
+        _inspect_list(resp_extra_terms[:18], "responsibility")
 
     # Recommend top projects from profile based on matched requirements inside project blocks.
     proj_hits: List[Tuple[int, str]] = []

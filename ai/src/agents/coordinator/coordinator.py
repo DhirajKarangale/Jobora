@@ -363,7 +363,27 @@ class AgentCoordinator:
         llm_selection_prob: Optional[float] = None,
         is_eligible: bool = True,
         job_info: Optional[Dict[str, Any]] = None,
+        dimension_scores: Optional[Dict[str, float]] = None,
+        preferred_applicable: bool = True,
     ) -> float:
+        prob_agent = self.get_agent("selection_probability")
+        if prob_agent is not None and hasattr(prob_agent, "calculate_probability"):
+            return float(
+                prob_agent.calculate_probability(
+                    matching_score=matching_score,
+                    exp_fit=exp_fit,
+                    domain_fit=domain_fit,
+                    education_fit=education_fit,
+                    missing_mandatory=missing_mandatory,
+                    critical_blockers=critical_blockers,
+                    effective_mand_ratio=effective_mand_ratio,
+                    llm_selection_prob=llm_selection_prob,
+                    is_eligible=is_eligible,
+                    job_info=job_info,
+                    dimension_scores=dimension_scores,
+                    preferred_applicable=preferred_applicable,
+                )
+            )
         req = SelectionProbabilityRequest(
             matching_score=matching_score,
             experience_fit=exp_fit,
@@ -730,6 +750,8 @@ class AgentCoordinator:
                         resume_match_score=candidate.evaluation.matching_score,
                         shortlisting_chances=candidate.evaluation.shortlisting_chances,
                         selection_probability=candidate.evaluation.selection_probability,
+                        dimension_scores=candidate.evaluation.dimension_scores,
+                        score_explanation=candidate.evaluation.score_explanation,
                     )
                 res_obj = ResumeCreationResult(
                     success=True,
@@ -761,7 +783,11 @@ class AgentCoordinator:
                     context=ctx,
                 )
                 compiled_baseline_opt = compile_reply.payload
-                if compiled_baseline_opt.latex_source != baseline_latex:
+                latex_changed = compiled_baseline_opt.latex_source != baseline_latex
+                norm_compiled = " ".join((compiled_baseline_opt.plain_text or "").split())
+                norm_baseline = " ".join((baseline_text or "").split())
+                # Skip redundant LLM re-evaluation when LaTeX is unchanged or changed in layout only.
+                if latex_changed and norm_compiled and norm_compiled != norm_baseline:
                     current_eval_res = self.evaluate_resume(
                         ResumeEvaluationRequest(
                             profile_name=profile_name,
@@ -784,16 +810,25 @@ class AgentCoordinator:
                 )
 
             precompiled_baseline: Optional[ResumeCandidate] = None
-            if not request.force_optimize and baseline_eval_res.meets_target:
+            baseline_at_ceiling = (
+                not request.force_optimize
+                and bool(baseline_eval_res.feedback.is_at_achievable_ceiling)
+            )
+            if not request.force_optimize and (baseline_eval_res.meets_target or baseline_at_ceiling):
                 logger.info(
-                    "[IterativeResume] Baseline '%s' meets target (>=%.0f%% & VERY_HIGH, score=%.1f%%) for job %s.",
+                    "[IterativeResume] Baseline '%s' meets target or achievable ceiling "
+                    "(score=%.1f%%, headroom=%.1f, %s) for job %s.",
                     profile_name,
-                    TARGET_MATCH_SCORE,
                     baseline_eval_res.matching_score,
+                    baseline_eval_res.feedback.fixable_headroom,
+                    baseline_eval_res.shortlisting_chances,
                     job_id,
                 )
                 precompiled_baseline = _compile_baseline()
-                if precompiled_baseline.is_valid_one_page_pdf and current_eval_res.meets_target:
+                if precompiled_baseline.is_valid_one_page_pdf and (
+                    current_eval_res.meets_target
+                    or (not request.force_optimize and current_eval_res.feedback.is_at_achievable_ceiling)
+                ):
                     return _finalize_and_save(precompiled_baseline, attempts_run=0)
 
             # Optional Old Resume Reuse check (LLM verification routed through ResumeEvaluationAgent)
@@ -835,6 +870,8 @@ class AgentCoordinator:
                             resume_match_score=eval_obj.matching_score,
                             shortlisting_chances=eval_obj.shortlisting_chances,
                             selection_probability=eval_obj.selection_probability,
+                            dimension_scores=eval_obj.dimension_scores,
+                            score_explanation=eval_obj.score_explanation,
                         )
                     diag_kwargs = _evaluation_result_kwargs(eval_obj, baseline_eval=baseline_eval)
                     reused_res = ResumeCreationResult(
@@ -1022,12 +1059,23 @@ class AgentCoordinator:
                         },
                     })
 
-                    # Step 4: Stop early if target achieved or score improvement plateaued
+                    # Step 4: Stop early if target achieved, achievable ceiling reached, or score plateaued
                     if best_eval_res.meets_target and best_candidate.is_valid_one_page_pdf:
                         logger.info(
                             "[IterativeResume] Target achieved on attempt %d (>=%.0f%% & VERY_HIGH, 1 page).",
                             attempt,
                             TARGET_MATCH_SCORE,
+                        )
+                        break
+
+                    if (
+                        best_candidate.is_valid_one_page_pdf
+                        and best_eval_res.feedback.is_at_achievable_ceiling
+                    ):
+                        logger.info(
+                            "[IterativeResume] Achievable ceiling reached on attempt %d (headroom=%.1f); remaining gaps are immutable.",
+                            attempt,
+                            best_eval_res.feedback.fixable_headroom,
                         )
                         break
 

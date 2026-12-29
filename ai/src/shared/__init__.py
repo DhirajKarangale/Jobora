@@ -36,6 +36,20 @@ from shared.role_classifier import (
     evaluate_location_fit,
     resolve_final_role_category,
 )
+from shared.scoring_config import (
+    CONTENT_FIT_WEIGHTS,
+    DIMENSION_WEIGHTS,
+    EVIDENCE_CREDIT,
+    FIXABLE_HEADROOM_STOP_THRESHOLD,
+    INCOMPLETE_JD_MATCH_CAP,
+    INELIGIBLE_MATCH_CAP,
+    MISSING_DEGREE_MATCH_CAP,
+    PROBABILITY_CALIBRATION_STATUS,
+    PROBABILITY_MODEL_VERSION,
+    SCORING_VERSION,
+    compute_content_fit_score,
+    interpolate_mandatory_cap,
+)
 
 __all__ = [
     "ELIGIBILITY_MODELS",

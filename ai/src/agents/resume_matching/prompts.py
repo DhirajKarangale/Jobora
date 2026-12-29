@@ -60,9 +60,10 @@ EVIDENCE & CALIBRATION RULES:
    - PARTIAL: Adjacent/transferable sibling technology only (e.g., React vs Angular/Vue; Qdrant/FAISS vs Weaviate; Jenkins vs GitHub Actions; Jest vs Playwright).
    - MISSING: Neither directly present nor functionally demonstrated anywhere on THIS resume.
    IMPORTANT: If a skill appears in `verified_in_candidate_profile_but_not_on_this_draft`, it is missing from THIS draft resume (so do NOT pretend it is on this resume — mark it appropriately AND put it in `improvement_suggestions` prefixed with "ADD FROM PROFILE:" so the optimization agent immediately surfaces it!).
-4. Years of experience MUST be computed from the WORK EXPERIENCE dates shown on the resume as of {keyword_telemetry.get("reference_date", "today")}. Do NOT count college years as work experience.
-5. Score EACH dimension INDEPENDENTLY and FAIRLY based on its own evidence — do NOT cascade a YOE or domain gap into unrelated dimensions.
+4. Years of experience MUST use `experience_check.canonical_summary` (which accounts for verified work experience dates across the candidate's factual profile as of {keyword_telemetry.get("reference_date", "today")}, including internships at 0.5x when omitted from a 1-page draft). Do NOT count college years as work experience.
+5. Score EACH dimension INDEPENDENTLY and FAIRLY based on its own evidence — do NOT cascade a YOE, location, title, or domain gap into unrelated dimensions.
 6. Set "preferred_applicable" to false if the job description has zero concrete technical preferred/nice-to-have/bonus requirements (or only soft-skill/non-technical preferences).
+7. Note: Python computes the final authoritative `jd_match_score` AND deterministic `selection_probability` directly from your verified requirement table, dimension scores, and hiring-friction signals. Your `selection_probability` field is recorded solely as a subjective diagnostic reference.
 
 SCORING DIMENSIONS (each an integer 0-100; Python computes the final weighted score):
 - mandatory_skills (35%): Proportional strictly to mandatory technical requirements coverage (EXACT with work/project proof = 100%, EXACT skills-list-only = 80%, PARTIAL/adjacent = 50%, MISSING = 0%). If all mandatory technical skills are evidenced in experience/projects, score 98-100.

@@ -355,6 +355,9 @@ class ResumeEvaluationFeedback:
     applied_caps: List[str] = field(default_factory=list)
     summary: str = ""
     attempt_notes: List[str] = field(default_factory=list)
+    score_explanation: Dict[str, Any] = field(default_factory=dict)
+    fixable_headroom: float = 100.0
+    is_at_achievable_ceiling: bool = False
 
     @classmethod
     def from_evaluation(
@@ -364,9 +367,45 @@ class ResumeEvaluationFeedback:
         attempt_notes: Optional[List[str]] = None,
     ) -> "ResumeEvaluationFeedback":
         """Build structured feedback directly from a `ResumeMatchEvaluation` instance."""
+        from shared.scoring_config import DIMENSION_WEIGHTS, FIXABLE_HEADROOM_STOP_THRESHOLD
+
         dim_scores = dict(getattr(evaluation, "dimension_scores", {}) or {})
         gap_analysis = dict(getattr(evaluation, "gap_analysis", {}) or {})
+        score_explanation = dict(getattr(evaluation, "score_explanation", {}) or {})
         weak_dims = [f"{k}={v:.0f}" for k, v in dim_scores.items() if float(v) < 95.0]
+        surface_from_profile = list(gap_analysis.get("skills_to_surface_from_profile") or [])
+        unproven_in_bullets = list(gap_analysis.get("skills_without_bullet_proof") or [])
+        missing_concepts = list(gap_analysis.get("missing_concepts") or [])
+        missing_mand = list(getattr(evaluation, "missing_mandatory", []) or [])
+
+        # Estimate tailor-fixable headroom strictly from dimensions & verified profile gaps
+        # (excludes immutable constraints: experience_years, domain_knowledge, required_qualifications).
+        fixable_dims = (
+            "mandatory_skills",
+            "responsibilities_alignment",
+            "projects_practical_depth",
+            "preferred_qualifications",
+        )
+        headroom = 0.0
+        for dk in fixable_dims:
+            if dk in dim_scores:
+                gap_pts = max(0.0, 98.0 - float(dim_scores[dk] or 0.0))
+                if dk == "mandatory_skills" and missing_mand and not surface_from_profile:
+                    # True unowned mandatory skills cannot be fixed by rewriting.
+                    gap_pts = min(gap_pts, 4.0)
+                headroom += gap_pts * DIMENSION_WEIGHTS.get(dk, 0.0)
+        if surface_from_profile:
+            headroom = max(headroom, 6.0)
+        elif unproven_in_bullets:
+            headroom = max(headroom, 3.0)
+        headroom = round(headroom, 1)
+        at_ceiling = (
+            bool(dim_scores)
+            and headroom <= FIXABLE_HEADROOM_STOP_THRESHOLD
+            and not surface_from_profile
+            and not unproven_in_bullets
+        )
+
         return cls(
             matching_score=float(getattr(evaluation, "matching_score", 0.0) or 0.0),
             selection_probability=float(getattr(evaluation, "selection_probability", 0.0) or 0.0),
@@ -377,13 +416,13 @@ class ResumeEvaluationFeedback:
             matched_keywords=list(getattr(evaluation, "matched_keywords", []) or []),
             partial_matches=list(getattr(evaluation, "partial_matches", []) or []),
             missing_keywords=list(getattr(evaluation, "missing_keywords", []) or []),
-            missing_mandatory=list(getattr(evaluation, "missing_mandatory", []) or []),
+            missing_mandatory=missing_mand,
             critical_blockers=list(getattr(evaluation, "critical_blockers", []) or []),
             weak_dimensions=weak_dims,
-            skills_without_bullet_proof=list(gap_analysis.get("skills_without_bullet_proof") or []),
-            skills_to_surface_from_profile=list(gap_analysis.get("skills_to_surface_from_profile") or []),
+            skills_without_bullet_proof=unproven_in_bullets,
+            skills_to_surface_from_profile=surface_from_profile,
             missing_preferred_skills=list(gap_analysis.get("missing_preferred_skills") or []),
-            missing_concepts=list(gap_analysis.get("missing_concepts") or []),
+            missing_concepts=missing_concepts,
             gaps=list(getattr(evaluation, "gaps", []) or []),
             rejection_reasons=list(getattr(evaluation, "rejection_reasons", []) or []),
             improvement_suggestions=list(
@@ -396,6 +435,9 @@ class ResumeEvaluationFeedback:
             applied_caps=list(getattr(evaluation, "applied_caps", []) or []),
             summary=str(getattr(evaluation, "summary", "") or ""),
             attempt_notes=list(attempt_notes or []),
+            score_explanation=score_explanation,
+            fixable_headroom=headroom,
+            is_at_achievable_ceiling=at_ceiling,
         )
 
 

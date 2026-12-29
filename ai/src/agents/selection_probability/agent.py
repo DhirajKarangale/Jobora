@@ -51,6 +51,8 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
         llm_selection_prob: Optional[float] = None,
         is_eligible: bool = True,
         job_info: Optional[Dict[str, Any]] = None,
+        dimension_scores: Optional[Dict[str, float]] = None,
+        preferred_applicable: bool = True,
     ) -> float:
         """Direct calculation helper compatible with `selection_probability_fn` callbacks."""
         min_p = float(self.config.get("min_probability", 2.0))
@@ -68,6 +70,8 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
                 llm_selection_prob=llm_selection_prob,
                 is_eligible=is_eligible,
                 job_info=job_info,
+                dimension_scores=dimension_scores,
+                preferred_applicable=preferred_applicable,
                 min_probability=min_p,
                 max_probability=max_p,
                 ineligible_cap=inelig_cap,
@@ -124,6 +128,12 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
         max_p = float(self.config.get("max_probability", 88.0))
         inelig_cap = float(self.config.get("ineligible_cap", 30.0))
 
+        dim_scores = mr.dimension_scores if (mr is not None and mr.dimension_scores) else None
+        pref_applicable = (
+            bool((mr.telemetry or {}).get("preferred_applicable", True))
+            if mr is not None
+            else True
+        )
         breakdown = compute_selection_probability_breakdown(
             matching_score=req.matching_score,
             exp_fit=req.experience_fit,
@@ -135,6 +145,8 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
             llm_selection_prob=req.llm_selection_probability,
             is_eligible=req.is_eligible,
             job_info=req.job_info,
+            dimension_scores=dim_scores,
+            preferred_applicable=pref_applicable,
             min_probability=min_p,
             max_probability=max_p,
             ineligible_cap=inelig_cap,
@@ -185,6 +197,20 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
                 + (rejection_reasons[0] if rejection_reasons else "Reasonable alignment with minor adjustments needed.")
             )
 
+            score_explanation = {
+                "jd_match_score": round(float(mr.matching_score), 1),
+                "content_fit_score": factors.get("content_fit_score"),
+                "selection_probability": sel_prob,
+                "shortlisting_chances": chances,
+                "scoring_version": factors.get("scoring_version", "v2.0"),
+                "probability_model_version": factors.get("probability_model_version", "heuristic_v2"),
+                "probability_calibration_status": factors.get("probability_calibration_status", "heuristic_uncalibrated"),
+                "applied_factors": list(factors.get("applied_factors") or []),
+                "immutable_multiplier": factors.get("immutable_multiplier", 1.0),
+                "llm_subjective_prob": factors.get("llm_subjective_prob"),
+            }
+            factors["score_explanation"] = score_explanation
+
             evaluation = ResumeMatchEvaluation(
                 matching_score=mr.matching_score,
                 selection_probability=sel_prob,
@@ -208,6 +234,7 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
                 raw_llm_score=mr.raw_llm_score,
                 applied_caps=mr.applied_caps,
                 llm_missing_mandatory=mr.llm_missing_mandatory,
+                score_explanation=score_explanation,
             )
 
         res = SelectionProbabilityResult(

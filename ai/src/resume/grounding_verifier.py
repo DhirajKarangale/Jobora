@@ -1,4 +1,4 @@
-"""Independent Grounding Verifier preventing fabricated metrics, employers, and unverified claims."""
+"""Independent Grounding Verifier preventing fabricated metrics, employers, dates, and unverified claims."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import Any, Callable, List, Optional, Set
 
 from llm import AllTokensExhaustedException
 from schemas.llm_outputs import GroundingCheckOutput
+from shared.job_parsing import _contains_token
 from shared.resume_analysis import extract_resume_text_for_matching
 from utils.profile_parser import parse_candidate_profile
 
@@ -31,10 +32,14 @@ class GroundingReport:
     unsupported_claims: List[str] = field(default_factory=list)
 
 
+def _normalize_metric_token(raw: str) -> str:
+    return re.sub(r"\s+", "", (raw or "").lower()).rstrip("+")
+
+
 def _extract_numeric_tokens(text: str) -> Set[str]:
     norm: Set[str] = set()
     for m in _METRIC_RE.findall(text or ""):
-        token = re.sub(r"\s+", "", m.lower()).rstrip("+")
+        token = _normalize_metric_token(m)
         if token:
             norm.add(token)
     return norm
@@ -61,6 +66,7 @@ def verify_tailored_resume_grounding(
     latex_source: str,
     baseline_latex: str = "",
     plain_text: str = "",
+    forbidden_terms: Optional[List[str]] = None,
     llm_json_fn: Optional[Callable[[str, Any], GroundingCheckOutput]] = None,
 ) -> GroundingReport:
     """Validate tailored resume text against the candidate's factual profile & baseline resume."""
@@ -70,6 +76,7 @@ def verify_tailored_resume_grounding(
     cand_text = plain_text or extract_resume_text_for_matching(latex_source)
 
     source_corpus = f"{profile_text}\n{baseline_text}"
+    src_low = source_corpus.lower()
     hard_issues: List[str] = []
     warnings: List[str] = []
     unsupported_claims: List[str] = []
@@ -80,22 +87,49 @@ def verify_tailored_resume_grounding(
             hard_issues.append(f"Corrupted serialized dict artifact detected ({leak}).")
             break
 
-    # Flag newly invented percentage/scale/latency metrics absent from both profile markdown and baseline resume.
+    # Hard-block newly invented percentage/scale/latency metrics absent from both profile markdown and baseline resume.
     src_metrics = _extract_numeric_tokens(source_corpus)
     cand_metrics = _extract_numeric_tokens(cand_text)
     invented_metrics = sorted(m for m in cand_metrics if m not in src_metrics)
     if invented_metrics:
-        warnings.append(
+        hard_issues.append(
             f"Unverified metric(s) not found in profile or baseline: {', '.join(invented_metrics[:6])}."
         )
 
-    # Verify primary employer, dates, and real degree were not dropped or fabricated.
+    # Hard-block genuine-gap skills newly fabricated into the tailored resume.
+    if forbidden_terms:
+        leaked_gaps: List[str] = []
+        for term in forbidden_terms:
+            clean_t = str(term or "").strip()
+            if len(clean_t) < 2:
+                continue
+            t_low = clean_t.lower()
+            # Only flag if truly absent from profile AND baseline AND now present in candidate text.
+            if (
+                not _contains_token(src_low, t_low)
+                and _contains_token(cand_low, t_low)
+            ):
+                leaked_gaps.append(clean_t)
+        if leaked_gaps:
+            hard_issues.append(
+                f"Fabricated genuine-gap skill(s) absent from profile: {', '.join(leaked_gaps[:6])}."
+            )
+
+    # Verify primary employer, exact dates, and real degree were not dropped or fabricated.
     if "infosys" not in cand_low and "infosys" in profile_text.lower():
         hard_issues.append("Verified primary employer 'Infosys' missing from tailored resume.")
-    if "infosys" in cand_low and "2024" not in cand_low:
-        hard_issues.append("Verified employment year '2024' missing from tailored resume.")
-    if "saral group" in cand_low and "2024" not in cand_low:
-        warnings.append("Saral Group internship appears without verified 2024 date.")
+    if "infosys" in cand_low:
+        if not re.search(r"\b(?:aug(?:ust)?\.?\s+2024)\s*[-–—to]+\s*(?:present|current|now)\b", cand_low):
+            if "2024" not in cand_low:
+                hard_issues.append("Verified employment year '2024' missing from tailored resume.")
+            else:
+                warnings.append("Infosys date format differs from canonical 'Aug 2024 - Present'.")
+    if "saral group" in cand_low:
+        if not re.search(r"\b(?:jan(?:uary)?\.?\s+2024)\s*[-–—to]+\s*(?:jun(?:e)?\.?\s+2024)\b", cand_low):
+            if "2024" not in cand_low:
+                hard_issues.append("Saral Group internship missing verified 2024 dates.")
+            else:
+                warnings.append("Saral Group date format differs from canonical 'Jan 2024 - Jun 2024'.")
     if not any(tok in cand_low for tok in ("sinhgad", "sppu", "savitribai phule")):
         hard_issues.append("Verified university/college (Sinhgad College of Engineering / SPPU) missing.")
     if "8.18" not in cand_low and re.search(r"\b(?:cgpa|gpa)\s*[:\-]?\s*\d", cand_low):

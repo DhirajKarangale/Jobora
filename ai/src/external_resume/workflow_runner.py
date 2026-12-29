@@ -389,6 +389,13 @@ class ExternalResumeWorkflowRunner:
                 "matched_keywords": list(res.matched_keywords or []),
                 "missing_keywords": list(res.missing_keywords or []),
                 "gap_analysis": dict(res.gap_analysis or {}),
+                "dimension_scores": dict(res.dimension_scores or {}),
+                "score_explanation": dict(res.score_explanation or {}),
+                "jd_match_version": (res.score_explanation or {}).get("scoring_version", "v2.0"),
+                "probability_model_version": (res.score_explanation or {}).get("probability_model_version", "heuristic_v2"),
+                "probability_calibration_status": (res.score_explanation or {}).get(
+                    "probability_calibration_status", "heuristic_uncalibrated"
+                ),
                 "completed_at": completed_at,
                 "active_processing_ms": final_active_ms,
                 "queue_time_ms": total_queue_ms,

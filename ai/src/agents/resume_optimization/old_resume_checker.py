@@ -32,6 +32,7 @@ from shared.resume_analysis import (
     fetch_job_information,
 )
 from shared.resume_models import ResumeMatchEvaluation
+from shared.scoring_config import EVIDENCE_CREDIT, MISSING_DEGREE_MATCH_CAP
 from agents.resume_optimization.rules_validator import extract_pdf_text
 from llm import AllTokensExhaustedException
 from utils.profile_parser import CANONICAL_RESUME_TRACKS, RESUME_TRACK_SPECS
@@ -724,13 +725,7 @@ def extract_jd_keywords(job_info: Dict[str, Any]) -> ExtractedJDKeywords:
 
 
 def _status_credit(status: str) -> float:
-    return {
-        "EXACT_EXP": 1.00,
-        "EXACT_SKILLS": 0.60,
-        "PARTIAL": 0.45,
-        "ADJACENT": 0.25,
-        "MISSING": 0.00,
-    }.get(status, 0.0)
+    return EVIDENCE_CREDIT.get(status, 0.0)
 
 
 def _score_weighted_skill_list(
@@ -1109,7 +1104,7 @@ def score_resume_against_jd(
 
     edu_fit = telemetry.get("education_fit") or {}
     if not edu_fit.get("meets_education", True):
-        score = min(score, 64.0)
+        score = min(score, MISSING_DEGREE_MATCH_CAP)
         applied_caps.append(f"missing_degree({edu_fit.get('missing_requirement', 'required')})")
 
     if domain_score < 0.55:
@@ -1187,23 +1182,92 @@ def _build_direct_reuse_evaluation(
     missing_mand = list(best.missing_mandatory_concrete)
     caps = list(best.applied_caps)
 
-    if selection_probability_fn is not None:
-        prob_fn = selection_probability_fn
-    else:
-        from agents.core.protocols import DefaultSelectionProbabilityCallableAdapter
-        prob_fn = DefaultSelectionProbabilityCallableAdapter()
-    sel_prob = prob_fn(
-        score_rounded,
-        exp_fit,
-        domain_fit,
-        edu_fit,
-        missing_mand,
-        [],
-        None,
+    dim_scores = {
+        "mandatory_skills": best.mandatory_score,
+        "experience_years": best.experience_score,
+        "responsibilities_alignment": best.responsibilities_score,
+        "projects_practical_depth": best.mandatory_score,
+        "domain_knowledge": best.domain_score,
+        "preferred_qualifications": best.preferred_score,
+        "required_qualifications": 90.0 if edu_fit.get("meets_education", True) else 25.0,
+    }
+    pref_applicable = bool(job_info.get("preferred_skills") or job_info.get("secondary_skills"))
+
+    from agents.selection_probability.calculator import (
+        _reconcile_tier_with_score,
+        compute_selection_probability_breakdown,
+    )
+
+    breakdown = compute_selection_probability_breakdown(
+        matching_score=score_rounded,
+        exp_fit=exp_fit,
+        domain_fit=domain_fit,
+        education_fit=edu_fit,
+        missing_mandatory=missing_mand,
+        critical_blockers=[],
+        effective_mand_ratio=None,
         llm_selection_prob=None,
         is_eligible=True,
+        job_info=job_info,
+        dimension_scores=dim_scores,
+        preferred_applicable=pref_applicable,
     )
-    chances = "VERY_HIGH" if (score_rounded >= 92.0 and sel_prob >= 75.0 and not missing_mand) else "HIGH"
+    if selection_probability_fn is not None:
+        try:
+            sel_prob = float(
+                selection_probability_fn(
+                    score_rounded,
+                    exp_fit,
+                    domain_fit,
+                    edu_fit,
+                    missing_mand,
+                    [],
+                    None,
+                    llm_selection_prob=None,
+                    is_eligible=True,
+                    job_info=job_info,
+                    dimension_scores=dim_scores,
+                    preferred_applicable=pref_applicable,
+                )
+            )
+        except TypeError:
+            sel_prob = float(
+                selection_probability_fn(
+                    score_rounded,
+                    exp_fit,
+                    domain_fit,
+                    edu_fit,
+                    missing_mand,
+                    [],
+                    None,
+                    llm_selection_prob=None,
+                    is_eligible=True,
+                    job_info=job_info,
+                )
+            )
+    else:
+        sel_prob = float(breakdown["selection_probability"])
+
+    max_tier = "MEDIUM" if not edu_fit.get("meets_education", True) else "VERY_HIGH"
+    chances = _reconcile_tier_with_score(
+        score_rounded,
+        max_tier,
+        "VERY_HIGH" if score_rounded >= 92.0 else "HIGH",
+        selection_probability=sel_prob,
+        has_blockers_or_missing_mand=bool(missing_mand),
+    )
+    factors = dict(breakdown["factors"])
+    score_explanation = {
+        "jd_match_score": score_rounded,
+        "content_fit_score": factors.get("content_fit_score"),
+        "selection_probability": sel_prob,
+        "shortlisting_chances": chances,
+        "scoring_version": factors.get("scoring_version", "v2.0"),
+        "probability_model_version": factors.get("probability_model_version", "heuristic_v2"),
+        "probability_calibration_status": factors.get("probability_calibration_status", "heuristic_uncalibrated"),
+        "applied_factors": list(factors.get("applied_factors") or []),
+        "immutable_multiplier": factors.get("immutable_multiplier", 1.0),
+    }
     matched_role = best.headline[:80] if best.headline else _derive_default_matched_role(profile_name, job_info)
     gap_dict, gap_bullets, rejection_reasons, resume_improvements = _build_structured_diagnostics(
         telemetry,
@@ -1232,23 +1296,16 @@ def _build_direct_reuse_evaluation(
         resume_improvements=resume_improvements,
         summary=(
             f"Reused existing resume '{best.filename}' directly "
-            f"(JD match {best.keyword_match_score:.1f}%, Est. Selection Probability {sel_prob}%)."
+            f"(JD match {best.keyword_match_score:.1f}%, Est. Selection Probability {sel_prob}% [{chances}])."
         ),
         partial_matches=partial_list,
         missing_mandatory=missing_mand,
         critical_blockers=[],
-        dimension_scores={
-            "mandatory_skills": best.mandatory_score,
-            "experience_years": best.experience_score,
-            "responsibilities_alignment": best.responsibilities_score,
-            "projects_practical_depth": best.mandatory_score,
-            "domain_knowledge": best.domain_score,
-            "preferred_qualifications": best.preferred_score,
-            "required_qualifications": 90.0 if edu_fit.get("meets_education", True) else 25.0,
-        },
+        dimension_scores=dim_scores,
         experience_fit=exp_fit,
         raw_llm_score=None,
         applied_caps=caps,
+        score_explanation=score_explanation,
     )
 
 

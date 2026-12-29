@@ -1,8 +1,16 @@
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-TARGET_MATCH_SCORE = 92.0
-MAX_OPTIMIZATION_ATTEMPTS = 3
+from shared.scoring_config import (
+    MAX_OPTIMIZATION_ATTEMPTS,
+    MAX_PROBABILITY,
+    MIN_PROBABILITY,
+    PROBABILITY_CALIBRATION_STATUS,
+    PROBABILITY_MODEL_VERSION,
+    SCORING_VERSION,
+    TARGET_MATCH_SCORE,
+)
+
 SHORTLISTING_LEVELS = ("LOW", "MEDIUM", "HIGH", "VERY_HIGH")
 SHORTLISTING_RANK: Dict[str, int] = {
     "LOW": 1,
@@ -55,21 +63,41 @@ class ResumeMatchEvaluation:
     gap_analysis: Dict[str, Any] = field(default_factory=dict)
     rejection_reasons: List[str] = field(default_factory=list)
     resume_improvements: List[str] = field(default_factory=list)
+    score_explanation: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.shortlisting_chances = normalize_shortlisting_chances(self.shortlisting_chances)
         if self.selection_probability is None:
-            m = float(self.matching_score or 0.0)
-            if self.shortlisting_chances == "VERY_HIGH":
-                self.selection_probability = round(min(88.0, max(75.0, m * 0.84)), 1)
-            elif self.shortlisting_chances == "HIGH":
-                self.selection_probability = round(min(74.0, max(58.0, m * 0.74)), 1)
-            elif self.shortlisting_chances == "MEDIUM":
-                self.selection_probability = round(min(57.0, max(35.0, m * 0.58)), 1)
-            else:
-                self.selection_probability = round(min(34.0, max(2.0, m * 0.35)), 1)
+            from agents.selection_probability.calculator import compute_selection_probability_breakdown
+
+            breakdown = compute_selection_probability_breakdown(
+                matching_score=float(self.matching_score or 0.0),
+                exp_fit=dict(self.experience_fit or {}),
+                domain_fit={},
+                education_fit={"meets_education": True},
+                missing_mandatory=list(self.missing_mandatory or []),
+                critical_blockers=list(self.critical_blockers or []),
+                effective_mand_ratio=None,
+                is_eligible=True,
+                dimension_scores=self.dimension_scores or None,
+            )
+            self.selection_probability = float(breakdown["selection_probability"])
+            if not self.score_explanation:
+                self.score_explanation = {
+                    "jd_match_score": round(float(self.matching_score or 0.0), 1),
+                    "content_fit_score": breakdown["factors"].get("content_fit_score"),
+                    "selection_probability": self.selection_probability,
+                    "shortlisting_chances": self.shortlisting_chances,
+                    "scoring_version": SCORING_VERSION,
+                    "probability_model_version": PROBABILITY_MODEL_VERSION,
+                    "probability_calibration_status": PROBABILITY_CALIBRATION_STATUS,
+                    "applied_factors": list(breakdown["factors"].get("applied_factors") or []),
+                    "immutable_multiplier": breakdown["factors"].get("immutable_multiplier", 1.0),
+                }
         else:
-            self.selection_probability = round(max(0.0, min(100.0, float(self.selection_probability))), 1)
+            self.selection_probability = round(
+                max(MIN_PROBABILITY, min(MAX_PROBABILITY, float(self.selection_probability))), 1
+            )
         if not self.resume_improvements and self.improvement_suggestions:
             self.resume_improvements = list(self.improvement_suggestions)
         if not self.improvement_suggestions and self.resume_improvements:
@@ -151,6 +179,7 @@ class ResumeCreationResult:
     gap_analysis: Dict[str, Any] = field(default_factory=dict)
     rejection_reasons: List[str] = field(default_factory=list)
     resume_improvements: List[str] = field(default_factory=list)
+    score_explanation: Dict[str, Any] = field(default_factory=dict)
 
     def to_metadata_dict(self) -> Dict[str, Any]:
         meta: Dict[str, Any] = {
@@ -195,6 +224,8 @@ class ResumeCreationResult:
             meta["rejection_reasons"] = self.rejection_reasons[:15]
         if self.resume_improvements:
             meta["resume_improvements"] = self.resume_improvements[:15]
+        if self.score_explanation:
+            meta["score_explanation"] = self.score_explanation
         return meta
 
 
@@ -233,4 +264,5 @@ def evaluation_result_kwargs(
         "gap_analysis": gap_analysis,
         "rejection_reasons": rejection_reasons,
         "resume_improvements": resume_improvements,
+        "score_explanation": dict(ev.score_explanation or {}),
     }

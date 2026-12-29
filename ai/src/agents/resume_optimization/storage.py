@@ -1,9 +1,15 @@
+import json
 import logging
 import os
 import re
 import tempfile
 from typing import Any, Dict, Optional
 
+from shared.scoring_config import (
+    PROBABILITY_CALIBRATION_STATUS,
+    PROBABILITY_MODEL_VERSION,
+    SCORING_VERSION,
+)
 from utils.db import safe_rollback, update_job
 
 logger = logging.getLogger(__name__)
@@ -90,6 +96,11 @@ def ensure_resume_path_column(conn) -> None:
             cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS resume_match_score NUMERIC(5,2);")
             cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS selection_probability NUMERIC(5,2);")
             cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS shortlisting_chances TEXT;")
+            cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS dimension_scores JSONB;")
+            cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS score_explanation JSONB;")
+            cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS jd_match_version TEXT;")
+            cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS probability_model_version TEXT;")
+            cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS probability_calibration_status TEXT;")
         conn.commit()
     except Exception:
         safe_rollback(conn)
@@ -104,13 +115,22 @@ def persist_resume_metadata(
     resume_match_score: Optional[float] = None,
     shortlisting_chances: Optional[str] = None,
     selection_probability: Optional[float] = None,
+    dimension_scores: Optional[Dict[str, Any]] = None,
+    score_explanation: Optional[Dict[str, Any]] = None,
 ):
     fields: Dict[str, Any] = {
         "resume_path": resume_path,
         "matched_role": matched_role,
         "resume_match_score": resume_match_score,
         "shortlisting_chances": shortlisting_chances,
+        "jd_match_version": SCORING_VERSION,
+        "probability_model_version": PROBABILITY_MODEL_VERSION,
+        "probability_calibration_status": PROBABILITY_CALIBRATION_STATUS,
     }
     if selection_probability is not None:
         fields["selection_probability"] = selection_probability
+    if dimension_scores is not None:
+        fields["dimension_scores"] = json.dumps(dimension_scores, ensure_ascii=False)
+    if score_explanation is not None:
+        fields["score_explanation"] = json.dumps(score_explanation, ensure_ascii=False)
     return update_job(conn, job_id, fields)

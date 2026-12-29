@@ -125,7 +125,13 @@ def apply_hard_filters(
     tier_cfg = _get_tier_config(rules_config, effective_tier_cat)
 
     candidate_exp = parsed_profile["candidate_experience"]
-    candidate_exp_label = "~2.8 yrs" if candidate_exp == 2 else f"~{candidate_exp:g} yrs"
+    try:
+        from shared.resume_analysis import get_canonical_profile_experience_summary
+
+        _canon_exp = get_canonical_profile_experience_summary()
+        candidate_exp_label = f"~{_canon_exp['effective_years']:g} yrs"
+    except Exception:
+        candidate_exp_label = f"~{candidate_exp:g} yrs"
     exp_hard_ceiling = float(tier_cfg.get("experience_hard_ceiling_years", rules_config.get("experience_hard_ceiling_years", 6)))
     exp_senior_min = float(tier_cfg.get("experience_senior_range_min", 5))
     exp_senior_max = float(tier_cfg.get("experience_senior_range_max", 8))
