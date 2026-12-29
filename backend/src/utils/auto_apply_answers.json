@@ -382,9 +382,9 @@
   },
   {
     "pattern": "current\\s+and\\s+expected|(?:current|present).*?(?:ctc|salary|package|compensation|\\bincome\\b).*\\band\\b.*?(?:expected|desired)|(?:expected|desired).*?(?:ctc|salary|package|compensation|\\bincome\\b).*\\band\\b.*?(?:current|present)",
-    "numericValue": "Current: 10.48 LPA, Expected: 20 LPA",
-    "textValue": "Current: 10.48 LPA, Expected: 20 LPA",
-    "dropdownValue": "Current: 10.48 LPA, Expected: 20 LPA"
+    "numericValue": "Current: 10.48 LPA, Expected: 16 LPA",
+    "textValue": "Current: 10.48 LPA, Expected: 16 LPA",
+    "dropdownValue": "Current: 10.48 LPA, Expected: 16 LPA"
   },
   {
     "pattern": "monthly\\s+(?:expected|desired).*?(?:salary|ctc|pay|\\bincome\\b)|(?:expected|desired).*?monthly\\s+(?:salary|ctc|pay|\\bincome\\b)|monthly\\s+(?:salary|ctc|pay|\\bincome\\b).*?(?:expect|expectations?|desired|target)|expected.*per\\s+month",
@@ -416,17 +416,17 @@
   },
   {
     "pattern": "(?:expected|desired|target).*(?:package|compensation|ctc|salary|pay|\\bincome\\b).*?(?:lpa|lakhs?|in\\s+lac)|(?:package|compensation|ctc|salary|pay|\\bincome\\b).*(?:expect|expectations?|desired|target).*?(?:lpa|lakhs?|in\\s+lac)|\\bectc\\b.*?(?:lpa|lakhs?)",
-    "numericValue": "20",
-    "fallbackNumericValue": "20",
-    "textValue": "20",
-    "fallbackTextValue": "20"
+    "numericValue": "16",
+    "fallbackNumericValue": "16",
+    "textValue": "16",
+    "fallbackTextValue": "16"
   },
   {
     "pattern": "^ectc\\s*\\*?$|\\bectc\\b|(?:expected|desired|target).*(?:package|compensation|ctc|salary|pay|\\bincome\\b)|(?:package|compensation|ctc|salary|pay|\\bincome\\b).*(?:expect|expectations?|desired|target)",
-    "numericValue": "2000000",
-    "fallbackNumericValue": "2000000",
-    "textValue": "2000000",
-    "fallbackTextValue": "2000000"
+    "numericValue": "1600000",
+    "fallbackNumericValue": "1600000",
+    "textValue": "1600000",
+    "fallbackTextValue": "1600000"
   },
   {
     "pattern": "year\\s+pass\\s+out|graduation\\s+year|year\\s+of\\s+graduation|passing\\s+year|(?:when|what\\s+year).*?(?:graduate|complete.*degree)",
