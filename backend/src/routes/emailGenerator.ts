@@ -57,6 +57,8 @@ function runBackgroundEmailGeneration(
         suggestedResume: aiResult.suggestedResume ?? null,
         provider: aiResult.provider ?? null,
         model: aiResult.model ?? null,
+        profileHash: aiResult.profileHash ?? null,
+        groundingReport: aiResult.groundingReport ?? null,
         rawInput: payload.rawInput || payload.extraDetails || payload.jdText,
       });
     } catch (error) {

@@ -9,7 +9,14 @@ PROBABILITY_MODEL_VERSION = "heuristic_v2"
 PROBABILITY_CALIBRATION_STATUS = "heuristic_uncalibrated"
 
 TARGET_MATCH_SCORE = 92.0
-AUTO_ACCEPT_MATCH_SCORE = 95.0
+
+
+def get_auto_accept_match_score() -> float:
+    from profile_store import load_profile_bundle
+    return float(load_profile_bundle().workflow_policies.resume_creation.auto_accept_match_score)
+
+
+AUTO_ACCEPT_MATCH_SCORE = get_auto_accept_match_score()
 MAX_OPTIMIZATION_ATTEMPTS = 3
 MIN_PROBABILITY = 2.0
 MAX_PROBABILITY = 88.0
@@ -17,6 +24,7 @@ INELIGIBLE_PROBABILITY_CAP = 30.0
 INELIGIBLE_MATCH_CAP = 65.0
 MISSING_DEGREE_MATCH_CAP = 78.0
 INCOMPLETE_JD_MATCH_CAP = 50.0
+INCOMPLETE_JD_PROBABILITY_CAP = 28.0
 FIXABLE_HEADROOM_STOP_THRESHOLD = 2.0
 
 # Authoritative 7-dimension weights for JD Match % (sum = 1.00)

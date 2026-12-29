@@ -1,0 +1,38 @@
+{
+  "meta": {
+    "id": "experience",
+    "status": "draft",
+    "last_verified": "2026-01-01",
+    "source": "example template"
+  },
+  "roles": [
+    {
+      "id": "example_role_2024",
+      "company": "Example Company",
+      "base_title": "Software Engineer",
+      "role_variants_allowed": [
+        "Software Engineer",
+        "Backend Engineer"
+      ],
+      "employment_type": "Full-time",
+      "is_internship": false,
+      "yoe_weight": 1.0,
+      "start_date": "2024-01",
+      "end_date": null,
+      "is_current": true,
+      "location": "City, State, Country",
+      "resume_location": "City, State, Country",
+      "summary_default": "Summary: Replace with a concise summary of verified production work.",
+      "track_specializations": [
+        "Backend"
+      ],
+      "track_tags": [
+        "AI"
+      ],
+      "status": "draft",
+      "last_verified": "2026-01-01",
+      "source": "example template",
+      "systems": []
+    }
+  ]
+}

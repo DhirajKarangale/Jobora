@@ -26,113 +26,26 @@ _STOP_WORDS = frozenset({
     "engineering", "developer", "development", "solutions", "solution", "platform",
 })
 
-# Strict lexical synonyms ONLY (identical tech/concept; never conflates e.g. Java vs JavaScript).
-_STRICT_SYNONYMS: Dict[str, Tuple[str, ...]] = {
-    "java": ("java", "core java", "java 8", "java 11", "java 17", "java 21", "java 17/21", "java (17/21)", "java (17 / 21)"),
-    "javascript": ("javascript", "js", "es6", "es6+"),
-    "typescript": ("typescript", "ts"),
-    "python": ("python", "python3", "python 3", "asyncio"),
-    "rust": ("rust",),
-    "spring boot": ("spring boot", "springboot"),
-    "spring security": ("spring security",),
-    "spring data jpa": ("spring data jpa", "spring data"),
-    "hibernate": ("hibernate",),
-    "jpa": ("jpa", "spring data jpa"),
-    "junit": ("junit", "junit 5", "junit5"),
-    "mockito": ("mockito",),
-    "react": ("react", "react.js", "reactjs", "react 18", "react 19", "react 18/19"),
-    "next.js": ("next.js", "nextjs"),
-    "angular": ("angular", "angularjs"),
-    "vue.js": ("vue", "vue.js", "vuejs"),
-    "redux": ("redux", "redux toolkit", "redux.js"),
-    "zustand": ("zustand",),
-    "tanstack query": ("tanstack query", "react query"),
-    "tailwind css": ("tailwind", "tailwind css", "tailwindcss"),
-    "bootstrap": ("bootstrap", "bootstrap 5"),
-    "node.js": ("node.js", "nodejs", "node"),
-    "express.js": ("express.js", "expressjs", "express"),
-    "nestjs": ("nestjs", "nest.js"),
-    "fastapi": ("fastapi", "fast-api"),
-    "pydantic": ("pydantic",),
-    "sqlalchemy": ("sqlalchemy",),
-    "graphql": ("graphql", "gql"),
-    "grpc": ("grpc", "protobuf", "protocol buffers"),
-    "rest api": ("rest", "rest api", "rest apis", "restful", "restful api", "restful apis", "restful web services"),
-    "websockets": ("websocket", "websockets", "web sockets"),
-    "sse": ("sse", "server-sent events", "server sent events"),
-    "mfe": ("mfe", "mfes", "micro-frontend", "micro-frontends", "microfrontend", "microfrontends", "module federation", "webpack module federation"),
-    "postgresql": ("postgresql", "postgres", "psql"),
-    "mysql": ("mysql",),
-    "mssql": ("mssql", "sql server", "microsoft sql server"),
-    "mongodb": ("mongodb", "mongo"),
-    "cassandra": ("cassandra", "apache cassandra"),
-    "sqlite": ("sqlite", "sqlite3"),
-    "sql": ("sql", "postgresql", "mysql", "mssql", "sqlite"),
-    "redis": ("redis",),
-    "redis streams": ("redis streams",),
-    "qdrant": ("qdrant",),
-    "faiss": ("faiss",),
-    "pgvector": ("pgvector",),
-    "pinecone": ("pinecone",),
-    "docker": ("docker", "containerization", "containerized"),
-    "kubernetes": ("kubernetes", "k8s"),
-    "ci/cd": ("ci/cd", "cicd", "continuous integration", "continuous delivery", "continuous deployment"),
-    "jenkins": ("jenkins",),
-    "github actions": ("github actions",),
-    "aws": ("aws", "amazon web services"),
-    "gcp": ("gcp", "google cloud", "google cloud platform"),
-    "snowflake": ("snowflake", "snowflake cortex"),
-    "microservices": ("microservices", "microservice", "microservices architecture"),
-    "distributed systems": ("distributed systems", "distributed"),
-    "event-driven": ("event-driven", "event driven", "pub/sub"),
-    "dlq": ("dlq", "dead-letter queue", "dead-letter queues", "dead letter queue", "dead letter queues"),
-    "rbac": ("rbac", "role-based access control", "role based access control"),
-    "oauth": ("oauth", "oauth 2.0", "oauth2", "google oauth 2.0"),
-    "jwt": ("jwt", "json web token"),
-    "oop": ("oop", "oops", "object-oriented programming", "object oriented programming"),
-    "solid": ("solid", "solid principles"),
-    "dsa": ("dsa", "data structures", "algorithms"),
-    "system design": ("system design", "hld", "lld"),
-    "hikaricp": ("hikaricp",),
-    "concurrency": ("concurrency", "multithreading"),
-    "llm": ("llm", "llms", "large language model", "large language models"),
-    "genai": ("genai", "gen ai", "generative ai", "applied ai"),
-    "agentic ai": ("agentic ai", "ai agents", "ai agent", "autonomous agents", "multi-agent", "agentic workflows"),
-    "langchain": ("langchain",),
-    "langgraph": ("langgraph",),
-    "rag": ("rag", "retrieval-augmented generation", "retrieval augmented generation", "hybrid rag", "agentic rag", "multimodal rag", "graphrag"),
-    "mcp": ("mcp", "model context protocol"),
-    "google adk": ("google adk",),
-    "claude agent sdk": ("claude agent sdk",),
-    "llm-as-a-judge": ("llm-as-a-judge", "ai-as-a-judge", "llm as a judge", "ai as a judge"),
-    "langsmith": ("langsmith",),
-    "langfuse": ("langfuse",),
-    "ragas": ("ragas",),
-    "deepeval": ("deepeval",),
-    "nl2sql": ("nl2sql", "text-to-sql", "natural language to sql"),
-    "ocr": ("ocr", "tesseract", "rapidocr"),
-    "vlm": ("vlm", "vlms", "vision-language model", "vision-language models"),
-    "idp": ("idp", "intelligent document processing"),
-    "voice ai": ("voice ai", "stt", "tts", "speech-to-text", "text-to-speech", "faster-whisper"),
-    "pytorch": ("pytorch",),
-    "hugging face": ("hugging face", "transformers"),
-    "openai": ("openai", "gpt-4o", "gpt"),
-    "claude": ("claude", "anthropic", "claude 3.5"),
-    "gemini": ("gemini", "google genai"),
-    "puppeteer": ("puppeteer", "browser automation", "web scraping"),
-    "stripe": ("stripe", "stripe api"),
-    "firebase": ("firebase",),
-    "jest": ("jest", "react testing library"),
-    "dpdp": ("dpdp", "dpdp act", "consent management"),
-    "bm25": ("bm25", "tf-idf", "semantic cache", "semantic caching"),
-}
+# Strict lexical synonyms ONLY (hash-cached & live-reloaded from profile/core/skills.json).
+from profile_store import load_profile_bundle as _load_profile_bundle
 
-# Build reverse alias -> canonical lookup for fast matching.
-_ALIAS_TO_CANONICAL: Dict[str, str] = {}
-for _canon, _aliases in _STRICT_SYNONYMS.items():
-    _ALIAS_TO_CANONICAL[_canon] = _canon
-    for _alias in _aliases:
-        _ALIAS_TO_CANONICAL[_alias] = _canon
+_SYN_CACHE: Dict[str, Any] = {"hash": None, "synonyms": {}, "alias_map": {}}
+
+
+def _get_synonym_maps() -> Tuple[Dict[str, Tuple[str, ...]], Dict[str, str]]:
+    bundle = _load_profile_bundle()
+    if _SYN_CACHE["hash"] != bundle.profile_hash:
+        syns = {k: tuple(v) for k, v in bundle.skills.strict_synonyms.items()}
+        alias_map: Dict[str, str] = {}
+        for canon in syns:
+            alias_map[canon] = canon
+        for canon, aliases in syns.items():
+            for alias in aliases:
+                alias_map.setdefault(alias, canon)
+        _SYN_CACHE["hash"] = bundle.profile_hash
+        _SYN_CACHE["synonyms"] = syns
+        _SYN_CACHE["alias_map"] = alias_map
+    return _SYN_CACHE["synonyms"], _SYN_CACHE["alias_map"]
 
 _FOLLOW_UP_RE = re.compile(
     r"^\s*(?:can you |could you |please )?(?:make it|shorter|longer|more detail|elaborate|expand|simplify|rephrase|rewrite|tell me more|what else|anything else|why\?|how\?|same|another one|one more)\b",
@@ -150,9 +63,21 @@ _SKILLS_Q_RE = re.compile(
 )
 
 _EXPERIENCE_Q_RE = re.compile(
-    r"\b(?:experience|work\s+history|current\s+role|current\s+company|infosys|saral|previous\s+role|internship|responsibilit\w*|day[\s-]to[\s-]day|impact|achievements?\s+at|accomplish\w*|background|career|what\s+do\s+you\s+do|tell\s+me\s+about\s+your\s+work)\b",
+    r"\b(?:experience|work\s+history|current\s+role|current\s+company|previous\s+role|internship|responsibilit\w*|day[\s-]to[\s-]day|impact|achievements?\s+at|accomplish\w*|background|career|what\s+do\s+you\s+do|tell\s+me\s+about\s+your\s+work)\b",
     re.IGNORECASE,
 )
+
+
+def _mentions_known_employer(question: str) -> bool:
+    q_low = (question or "").lower()
+    for role in _load_profile_bundle().experience.roles:
+        comp = role.company.lower().strip()
+        if comp and comp in q_low:
+            return True
+        first_tok = comp.split()[0] if comp else ""
+        if len(first_tok) >= 4 and re.search(rf"\b{re.escape(first_tok)}\b", q_low):
+            return True
+    return False
 
 _FACTUAL_Q_RE = re.compile(
     r"\b(?:ctc|salary|compensation|expected\s+(?:ctc|salary|pay)|current\s+(?:ctc|salary)|notice\s+period|joining|start\s+date|available|availability|location|relocat\w*|remote|hybrid|on[\s-]?site|email|phone|mobile|contact|number|linkedin|github\s+(?:url|link)|portfolio\s+(?:url|link)|leetcode|cgpa|gpa|degree|college|university|education|graduation|graduated|years?\s+of\s+experience|total\s+experience)\b",
@@ -207,9 +132,9 @@ def classify_question_type(question: str) -> str:
         return "projects"
     if _FIT_Q_RE.search(q):
         return "fit"
-    if _SKILLS_Q_RE.search(q) and not _EXPERIENCE_Q_RE.search(q):
+    if _SKILLS_Q_RE.search(q) and not (_EXPERIENCE_Q_RE.search(q) or _mentions_known_employer(q)):
         return "skills"
-    if _EXPERIENCE_Q_RE.search(q):
+    if _EXPERIENCE_Q_RE.search(q) or _mentions_known_employer(q):
         return "experience"
     if _SKILLS_Q_RE.search(q):
         return "skills"
@@ -232,14 +157,15 @@ def _tokenize(text: str) -> Set[str]:
 
 
 def _canonicalize_term(term: str) -> str:
+    _, alias_map = _get_synonym_maps()
     t = re.sub(r"\s+", " ", (term or "").lower().strip())
     if not t:
         return ""
-    if t in _ALIAS_TO_CANONICAL:
-        return _ALIAS_TO_CANONICAL[t]
+    if t in alias_map:
+        return alias_map[t]
     no_parens = re.sub(r"\([^)]*\)", "", t).strip()
-    if no_parens in _ALIAS_TO_CANONICAL:
-        return _ALIAS_TO_CANONICAL[no_parens]
+    if no_parens in alias_map:
+        return alias_map[no_parens]
     return t
 
 
@@ -247,8 +173,9 @@ def _term_in_text(haystack_low: str, term: str) -> bool:
     """Boundary-safe check supporting strict synonyms (never matches 'java' inside 'javascript')."""
     if not haystack_low or not term:
         return False
+    strict_syns, _ = _get_synonym_maps()
     canon = _canonicalize_term(term)
-    aliases = _STRICT_SYNONYMS.get(canon)
+    aliases = strict_syns.get(canon)
     if aliases:
         return any(_contains_token(haystack_low, alias) for alias in aliases)
     t_low = term.lower().strip()
@@ -261,9 +188,10 @@ def _extract_canonical_terms_from_text(text: str) -> Set[str]:
     """Detect all known canonical technologies/concepts mentioned in free text."""
     if not text:
         return set()
+    strict_syns, _ = _get_synonym_maps()
     low = text.lower()
     found: Set[str] = set()
-    for canon, aliases in _STRICT_SYNONYMS.items():
+    for canon, aliases in strict_syns.items():
         if any(_contains_token(low, alias) for alias in aliases):
             found.add(canon)
     return found
@@ -394,6 +322,7 @@ def _build_weighted_query(
     jd_pref_terms: Set[str] = set()
     jd_tokens: Set[str] = set()
 
+    strict_syns, _ = _get_synonym_maps()
     if processed_jd:
         for s in processed_jd.get("requiredSkills") or []:
             s_str = str(s).strip()
@@ -401,7 +330,7 @@ def _build_weighted_query(
                 continue
             jd_req_terms.add(s_str.lower())
             canon = _canonicalize_term(s_str)
-            if canon in _STRICT_SYNONYMS:
+            if canon in strict_syns:
                 jd_req_canon.add(canon)
             jd_req_canon |= _extract_canonical_terms_from_text(s_str)
             jd_tokens |= _tokenize(s_str)
@@ -412,7 +341,7 @@ def _build_weighted_query(
                 continue
             jd_pref_terms.add(s_str.lower())
             canon = _canonicalize_term(s_str)
-            if canon in _STRICT_SYNONYMS:
+            if canon in strict_syns:
                 jd_pref_canon.add(canon)
             jd_pref_canon |= _extract_canonical_terms_from_text(s_str)
             jd_tokens |= _tokenize(s_str)
@@ -486,30 +415,30 @@ def _score_entry(
     full_low = f"{title_low}\n{tech_low}\n{body_low}"
 
     score = 0.0
-    matched_labels: List[str] = []
-    seen_labels: Set[str] = set()
+    matched_priority: Dict[str, int] = {}
 
-    def _add_label(lbl: str) -> None:
+    def _add_label(lbl: str, priority: int) -> None:
         key = lbl.lower()
-        if key not in seen_labels:
-            seen_labels.add(key)
-            matched_labels.append(lbl)
+        prev = matched_priority.get(key)
+        if prev is None or priority < prev:
+            matched_priority[key] = priority
 
     # 1. Explicit question canonical terms (highest priority!)
     for canon in query["q_canon"]:
         if _term_in_text(title_low, canon):
             score += 22.0
-            _add_label(canon)
+            _add_label(canon, 0)
         elif _term_in_text(tech_low, canon):
             score += 18.0
-            _add_label(canon)
+            _add_label(canon, 1)
         elif _term_in_text(body_low, canon):
             score += 10.0
-            _add_label(canon)
+            _add_label(canon, 2)
 
-    # 2. Explicit question free-text tokens (handles project names like "mira", "consent", "db wiki", "saral")
+    _, alias_map = _get_synonym_maps()
+    # 2. Explicit question free-text tokens (handles project and employer names)
     for tok in query["q_tokens"]:
-        if tok in _ALIAS_TO_CANONICAL:
+        if tok in alias_map:
             continue
         if _contains_token(title_low, tok):
             score += 20.0
@@ -522,13 +451,13 @@ def _score_entry(
     for canon in query["jd_req_canon"]:
         if _term_in_text(title_low, canon):
             score += 12.0
-            _add_label(canon)
+            _add_label(canon, 1)
         elif _term_in_text(tech_low, canon):
             score += 10.0
-            _add_label(canon)
+            _add_label(canon, 2)
         elif _term_in_text(body_low, canon):
             score += 5.5
-            _add_label(canon)
+            _add_label(canon, 3)
 
     # 4. JD role/domain canonical skills (e.g., role="Java Backend Engineer")
     for canon in query["jd_role_canon"]:
@@ -536,24 +465,24 @@ def _score_entry(
             continue
         if _term_in_text(title_low, canon) or _term_in_text(tech_low, canon):
             score += 9.0
-            _add_label(canon)
+            _add_label(canon, 2)
         elif _term_in_text(body_low, canon):
             score += 4.5
-            _add_label(canon)
+            _add_label(canon, 3)
 
     # 5. JD preferred canonical skills (supporting boost)
     for canon in query["jd_pref_canon"]:
         if _term_in_text(title_low, canon) or _term_in_text(tech_low, canon):
             score += 4.0
-            _add_label(canon)
+            _add_label(canon, 4)
         elif _term_in_text(body_low, canon):
             score += 1.5
-            _add_label(canon)
+            _add_label(canon, 5)
 
     # 6. Supporting JD free-text tokens (capped so verbose JDs don't swamp exact skill hits)
     tok_bonus = 0.0
     for tok in query["jd_tokens"]:
-        if tok in _ALIAS_TO_CANONICAL:
+        if tok in alias_map:
             continue
         if _contains_token(title_low, tok):
             tok_bonus += 2.0
@@ -587,6 +516,7 @@ def _score_entry(
             )
             score += min(mern_hits * 2.5, 12.0)
 
+    matched_labels = [k for k, _p in sorted(matched_priority.items(), key=lambda kv: (kv[1], kv[0]))]
     return score, matched_labels[:8]
 
 
@@ -699,36 +629,40 @@ def _build_experience_section(
     query: Dict[str, Any],
     total_budget: int,
 ) -> str:
-    """Include Infosys header + top JD-relevant subsystems + Saral Group in relevance order."""
+    """Include primary employer header + top JD-relevant subsystems + secondary roles in relevance order."""
     exp_subs = _split_subsections(exp_text, "### ")
     if not exp_subs:
         return _compact_block(exp_text, total_budget)
 
-    infosys_tuple: Optional[Tuple[str, str]] = None
+    bundle = _load_profile_bundle()
+    primary_role = next((r for r in bundle.experience.roles if not r.is_internship), bundle.experience.roles[0])
+    primary_company_low = primary_role.company.lower().strip()
+
+    primary_tuple: Optional[Tuple[str, str]] = None
     other_tuples: List[Tuple[str, str]] = []
     for title, body in exp_subs:
-        if "infosys" in title.lower():
-            infosys_tuple = (title, body)
+        if primary_company_low and primary_company_low in title.lower():
+            primary_tuple = (title, body)
         else:
             other_tuples.append((title, body))
 
     parts: List[str] = []
     remaining = total_budget
 
-    # Reserve compact space for Saral Group (internship) so full work history stays visible.
+    # Reserve compact space for secondary/internship roles so full work history stays visible.
     other_budget = min(550, int(total_budget * 0.20)) if other_tuples else 0
-    infosys_budget = total_budget - other_budget
+    primary_budget = total_budget - other_budget
 
-    if infosys_tuple:
-        inf_title, inf_body = infosys_tuple
-        sub_parts = _split_subsections(inf_body, "#### ")
+    if primary_tuple:
+        p_title, p_body = primary_tuple
+        sub_parts = _split_subsections(p_body, "#### ")
         intro_lines: List[str] = []
-        for ln in inf_body.splitlines():
+        for ln in p_body.splitlines():
             if ln.strip().startswith("#### "):
                 break
             intro_lines.append(ln)
         intro = _compact_block("\n".join(intro_lines).strip(), 320)
-        sub_budget = max(300, infosys_budget - len(inf_title) - len(intro) - 20)
+        sub_budget = max(300, primary_budget - len(p_title) - len(intro) - 20)
         rendered_subs = _render_ranked_items(
             sub_parts,
             query,
@@ -737,7 +671,7 @@ def _build_experience_section(
             is_project=False,
             annotate_matches=True,
         )
-        block = f"### {inf_title}\n{intro}"
+        block = f"### {p_title}\n{intro}"
         if rendered_subs:
             block += f"\n\n{rendered_subs}"
         parts.append(block)
@@ -772,22 +706,22 @@ def build_qa_profile_context(
     budgets = _SECTION_BUDGETS.get(q_type, _SECTION_BUDGETS["general"])
     query = _build_weighted_query(question, jd_text, processed_jd, recent_history)
 
-    parts: List[str] = ["# Candidate Profile: Dhiraj Karangale"]
+    from profile_store import build_qa_sharing_slice, load_profile_bundle
 
-    if "contact information" in sections:
-        parts.append("## Contact\n" + _compact_block(sections["contact information"], budgets["contact"]))
+    bundle = load_profile_bundle()
+    sharing = build_qa_sharing_slice(bundle)
+    parts: List[str] = [f"# Candidate Profile: {bundle.identity.display_name}"]
+
+    # Enforce A5 sharing_policy strictly: only approved personal fields enter Q&A context
+    approved_bits = [f"- {k.replace('_', ' ').title()}: {v}" for k, v in sharing["allowed_fields"].items()]
+    if approved_bits:
+        parts.append("## Approved Details\n" + "\n".join(approved_bits))
 
     if "professional summary" in sections:
         parts.append("## Summary\n" + _compact_block(sections["professional summary"], budgets["summary"]))
 
     if "education" in sections:
         parts.append("## Education\n" + _compact_block(sections["education"], budgets["education"]))
-
-    if "employment preferences" in sections:
-        prefs = _compact_block(sections["employment preferences"], budgets["preferences"])
-        prefs = prefs.replace("₹16,00,000 – ₹18,00,000 INR LPA (16 – 18 LPA)", "16 to 18 LPA")
-        prefs = prefs.replace("INR LPA", "LPA")
-        parts.append("## Preferences\n" + prefs)
 
     if "achievements & recognition" in sections:
         parts.append("## Achievements\n" + _compact_block(sections["achievements & recognition"], budgets["achievements"]))
@@ -813,7 +747,7 @@ def build_qa_profile_context(
             if skills_rendered:
                 parts.append("## Relevant Skills\n" + skills_rendered)
 
-    # Experience section (Infosys subsystems ranked best-first + Saral Group)
+    # Experience section (primary employer subsystems ranked best-first + secondary roles)
     if "professional experience" in sections:
         exp_rendered = _build_experience_section(
             sections["professional experience"],

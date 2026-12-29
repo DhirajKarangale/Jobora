@@ -1,23 +1,62 @@
-"""Verified evidence-block selector and zero-token outreach pitch generator."""
+"""Verified evidence-block selector and zero-token outreach pitch generator backed by `profile_store`."""
 
 from __future__ import annotations
 
-import json
-import os
-import re
-from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
+from profile_store import load_profile_bundle
 from shared.resume_analysis import _term_present_in
 
-_CONFIG_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "config"))
-EVIDENCE_LIBRARY_PATH = os.path.join(_CONFIG_DIR, "evidence_library.json")
 
+def load_evidence_library(path: Optional[str] = None) -> Dict[str, Any]:
+    """Assemble the evidence library dynamically from `profile/core/{experience,projects,achievements}.json`."""
+    bundle = load_profile_bundle()
 
-@lru_cache(maxsize=1)
-def load_evidence_library(path: str = EVIDENCE_LIBRARY_PATH) -> Dict[str, Any]:
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    infosys_blocks: List[Dict[str, Any]] = []
+    saral_blocks: List[Dict[str, Any]] = []
+    for role in bundle.experience.roles:
+        for sys_item in role.systems:
+            for eb in sys_item.evidence_blocks:
+                metrics_display = [
+                    bundle.achievements.metrics[mk].display
+                    for mk in eb.metric_refs
+                    if mk in bundle.achievements.metrics
+                ]
+                entry = {
+                    "id": eb.id,
+                    "system": eb.system,
+                    "lenses": list(eb.lenses),
+                    "skills": list(eb.skills),
+                    "metrics": metrics_display,
+                    "text": eb.text,
+                }
+                if role.is_internship:
+                    saral_blocks.append(entry)
+                else:
+                    infosys_blocks.append(entry)
+
+    proof_links: List[Dict[str, Any]] = []
+    for proj in sorted(bundle.projects.projects, key=lambda p: p.priority):
+        if proj.proof_pitch and proj.urls:
+            url = proj.urls.get(proj.primary_url_key) or next(iter(proj.urls.values()))
+            proof_links.append({
+                "id": proj.id,
+                "name": proj.proof_name or proj.title,
+                "url": url,
+                "tags": list(proj.proof_tags),
+                "pitch": proj.proof_pitch,
+            })
+
+    return {
+        "version": bundle.manifest.get("schema_version", "1.0.0"),
+        "template_style": bundle.resume_layout_rules.template_style,
+        "canonical_phone": bundle.identity.phone.display_hyphenated,
+        "recommended_section_order": list(bundle.resume_layout_rules.recommended_section_order),
+        "signature_highlights": list(bundle.achievements.signature_highlights),
+        "infosys_blocks": infosys_blocks,
+        "saral_blocks": saral_blocks,
+        "proof_links": proof_links,
+    }
 
 
 def _infer_active_lenses(job_info: Dict[str, Any]) -> Tuple[set[str], str, float]:
@@ -68,7 +107,8 @@ def select_evidence_blocks(
     max_infosys: int = 8,
     library: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Deterministically rank verified Infosys/Saral evidence blocks and proof links for a target JD."""
+    """Deterministically rank verified evidence blocks and proof links for a target JD."""
+    bundle = load_profile_bundle()
     lib = library or load_evidence_library()
     lenses, blob, req_min_f = _infer_active_lenses(job_info)
 
@@ -91,7 +131,6 @@ def select_evidence_blocks(
             if _term_present_in(blob, bs, blob):
                 score += 1.0
 
-        # Strongly favor quantified metric-bearing proof blocks
         metric_count = len(blk.get("metrics") or [])
         score += metric_count * 1.2
         return (round(score, 2), metric_count, str(blk.get("id") or ""))
@@ -103,7 +142,6 @@ def select_evidence_blocks(
     )
     selected_infosys = ranked_infosys[:max(6, min(10, max_infosys))]
 
-    # Ensure at least 3 quantified metric blocks are retained whenever available
     selected_ids = {b["id"] for b in selected_infosys}
     cur_metrics = sum(len(b.get("metrics") or []) for b in selected_infosys)
     if cur_metrics < 3:
@@ -115,11 +153,11 @@ def select_evidence_blocks(
                 if cur_metrics >= 3:
                     break
 
-    # Include Saral Group internship visibly whenever YOE >= 2y or frontend/full-stack/Node/OAuth signals apply
+    intern_pol = bundle.resume_layout_rules.internship_inclusion_policy
     include_saral = (
-        req_min_f >= 2.0
+        req_min_f >= intern_pol.min_jd_years
         or bool(lenses & {"frontend_ui", "fullstack"})
-        or any(k in blob for k in ("oauth", "websocket", "node.js", "nodejs", "jwt", "session"))
+        or any(k in blob for k in intern_pol.keywords)
     )
 
     proof_scored: List[Tuple[int, Dict[str, Any]]] = []
@@ -131,11 +169,8 @@ def select_evidence_blocks(
 
     return {
         "template_style": lib.get("template_style", "focused_curated_v2"),
-        "canonical_phone": lib.get("canonical_phone", "+91-7620320595"),
-        "recommended_section_order": list(
-            lib.get("recommended_section_order")
-            or ["SKILLS", "WORK EXPERIENCE", "PROJECTS", "ACHIEVEMENTS", "EDUCATION"]
-        ),
+        "canonical_phone": lib.get("canonical_phone", bundle.identity.phone.display_hyphenated),
+        "recommended_section_order": list(lib.get("recommended_section_order")),
         "selected_infosys_blocks": selected_infosys,
         "include_saral": include_saral,
         "saral_blocks": list(lib.get("saral_blocks") or []) if include_saral else [],
@@ -149,37 +184,31 @@ def build_outreach_pitch(
     *,
     evidence_selection: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Zero-token deterministic 2-3 sentence recruiter/hiring-manager outreach note."""
+    """Zero-token deterministic 2-3 sentence outreach note built strictly from verified profile blocks."""
+    bundle = load_profile_bundle()
     role = str(job_info.get("role") or "Software Engineer").strip()
     company = str(job_info.get("company") or "your team").strip()
     sel = evidence_selection or select_evidence_blocks(job_info)
-    lenses = set(sel.get("active_lenses") or [])
+    top_blocks = sel.get("selected_infosys_blocks") or []
+    # Include top 2 distinct systems (up to 2 selected blocks) so core impact proof is always represented.
+    seen_sys = set()
+    chosen_hooks: List[str] = []
+    for blk in top_blocks:
+        sys_name = str(blk.get("system") or "")
+        if sys_name not in seen_sys:
+            seen_sys.add(sys_name)
+            chosen_hooks.append(blk["text"].replace("**", ""))
+        if len(chosen_hooks) >= 2:
+            break
+    hook = " ".join(chosen_hooks) if chosen_hooks else bundle.identity.summary.short_neutral
+    creds = [h for h in bundle.achievements.signature_highlights[:2]]
+    cred_line = (" Highlights: " + "; ".join(creds) + ".") if creds else ""
     top_proofs = sel.get("top_proof_links") or []
     lead_proof = top_proofs[0] if top_proofs else None
-
-    if lenses & {"ai_agentic", "rag_evals"}:
-        hook = (
-            "At Infosys, I architected DB Wiki (LangGraph NL2SQL over 2,500+ tables, cutting latency 40% and token cost 50%) "
-            "and Universal Document Extraction (Google Buildathon Winner, 80% faster IDP)."
-        )
-        cred = "I am also Claude Certified (Architect & Developer) and was selected 1 of 100 globally for Anthropic Push to Prod 2026."
-    elif "frontend_ui" in lenses:
-        hook = (
-            "At Infosys, I own React 18/TypeScript Micro-Frontends (Module Federation) and built pdf-ppt-export-react "
-            "(1.1K+ npm downloads, adopted across 7+ enterprise projects by 3 teams)."
-        )
-        cred = "Previously, I built real-time React + Node.js OAuth/WebSocket features at Saral Group and hold 1.5M+ Play Store downloads."
-    else:
-        hook = (
-            "At Infosys, I build Java 17/21 Spring Boot & gRPC microservices and distributed Redis Streams workers "
-            "(boosting peak API throughput 25% via PostgreSQL B-Tree & HikariCP tuning)."
-        )
-        cred = "I am a LeetCode Knight (2,012 rating, top 2.45%) and HackWithInfy Finalist focused on reliable, scalable backend systems."
-
     link_line = (
         f" Relevant proof: {lead_proof['name']} ({lead_proof['url']}) — {lead_proof['pitch']}."
         if lead_proof
         else ""
     )
     company_phrase = f"at {company}" if company.lower() not in ("company", "your team", "") else "with your team"
-    return f"Hi — I am applying for the {role} role {company_phrase}. {hook} {cred}{link_line}"
+    return f"Hi — I am applying for the {role} role {company_phrase}. {hook}{cred_line}{link_line}"

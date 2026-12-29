@@ -23,6 +23,12 @@ def get_structuring_prompt(
         header_parts.append(f"COMPANY: {company}")
     header_section = ("\n".join(header_parts) + "\n\n") if header_parts else ""
 
+    from profile_store import load_profile_bundle as _load_pb
+    _jr_dom = _load_pb().job_rules
+    _domains_csv = ", ".join(
+        f'"{d}"'
+        for d in dict.fromkeys([*_jr_dom.compatible_domains, *_jr_dom.incompatible_domains, "Cloud Engineering", "Security Engineering"])
+    )
     jd_body = _trim_jd_smart(text, max_chars=14000)
 
     return f"""Analyze the job posting below and extract a structured JSON object.
@@ -58,7 +64,7 @@ JSON SCHEMA:
 11. "employment_type" (String): "Full-time", "Part-time", "Contract", "Freelance", "Intern", "Full-time (Implied)", or "Not provided".
 12. "responsibilities" (Array of Strings): 5-8 key responsibilities describing day-to-day engineering work. [] if absent.
 13. "domain" (String): Most accurate primary discipline from:
-    "Full-Stack Development", "Frontend Development", "Backend Development", "AI / LLM Engineering", "AI / ML Engineering", "Agentic AI Engineering", "Forward Deployed Engineering", "Machine Learning Engineering", "General Software Engineering", "Web Development", "Java Backend Engineering", "AI Platform Engineering", "Distributed Systems", "Mobile Development (iOS)", "Mobile Development (Android)", "Data Engineering", "DevOps / Infrastructure", "Cloud Engineering", "QA / Testing", "Security Engineering", "Game Development", "Embedded Systems", "Enterprise ERP/CRM", "IT Service Management", "Robotic Process Automation", "Systems Programming".
+    {_domains_csv}.
     Note: Backend/API roles supporting mobile apps belong to "Backend Development", NOT Mobile Development. Do NOT classify a role as AI/LLM solely for mentioning AI coding tools (Cursor/Copilot) or an "AI-native" company tagline.
 14. "extra" (Array of Strings): Operational notes only if stated (e.g., "Remote", "On-call rotation", "Night shift"), else [].
 
@@ -102,6 +108,34 @@ def get_eligibility_prompt(
     if evidence_summary and len(profile_text) + len(evidence_summary) < 18000:
         evidence_block = f"\nCANDIDATE EVIDENCE:\n{evidence_summary}\n"
 
+    from profile_store import load_profile_bundle as _load_pb
+    _pb = _load_pb()
+    _pref_cities_str = "/".join(c.title() for c in _pb.preferences.locations.preferred_cities)
+    _rej_seniority = "/".join(_pb.job_rules.seniority_hard_reject[:10])
+    _tier_lines: list[str] = []
+    for _tid, _spec in sorted(_pb.tracks.tracks.items(), key=lambda kv: kv[1].priority):
+        _ep = _spec.experience_policy
+        _lp = _spec.location_policy
+        _loc_rule = (
+            "Location FULLY FLEXIBLE (non-India = STRETCH)"
+            if _lp.allow_non_india_location
+            else (
+                f"India + non-restricted remote only (reject non-India)"
+                if not _lp.other_india_city_is_stretch
+                else f"Remote or {_pref_cities_str} (other India = STRETCH; reject non-India)"
+            )
+        )
+        _min_pct = int(round(_ep.core_skill_match_min_ratio * 100))
+        _tier_lines.append(
+            f'- "{_tid}": HIGH 0-{_ep.stretch_exp_threshold}y min; '
+            f'STRETCH {_ep.stretch_exp_threshold}-{_ep.experience_hard_ceiling_years - 0.1:.1f}y min; '
+            f'NO >={_ep.experience_hard_ceiling_years}y min or {_rej_seniority}. '
+            f'{_loc_rule}. Skills >={_min_pct}% required core.'
+        )
+    _tier_lines.append('- "OTHER": ALWAYS role_category="OTHER", eligible="NO", match_tier="NO".')
+    _tiers_block = "\n".join(_tier_lines)
+    _rej_emp = "/".join(e.title() for e in _pb.preferences.rejected_employment_types) or "Intern/Part-time/Contract/Freelance"
+
     # Keep static instructions + candidate profile FIRST for provider prompt-prefix caching.
     return f"""You are a calibrated technical recruiter. Classify the job into EXACTLY ONE category by ACTUAL responsibilities & required_core_skills (NOT buzzwords) and judge eligibility:
 1. "AI" (Priority 1 — FLEXIBLE): AI/ML/Agentic/LLM/RAG/GenAI/Applied AI/FDE (even paired with React/Node/Python/Java).
@@ -118,11 +152,8 @@ ANTI-FALSE-POSITIVE & TRACK RULES:
 - Pure Python/Django/Flask (no AI), Go/Rust/Scala/Elixir/C++, PHP/Laravel, C#/.NET, Ruby/Rails, Mobile-only (Swift/iOS/Kotlin/Android/Flutter/RN), Data Eng (Spark/Databricks/Airflow/dbt without AI/ML), DevOps/SRE, QA/SDET, Embedded/AUTOSAR, Game/3D/Avatar/XR (Unity/Unreal/Three.js/WebGL), WebRTC/LiveKit/GStreamer, Robotics/ROS, Web3/Solidity, ERP/CRM/Low-code (Salesforce/SAP/ServiceNow/Shopify/UiPath/Power BI/Copilot Studio) -> "OTHER" (REJECT).
 - OR-alternatives (e.g., "Java / C++ / Python", "React / Angular / Vue") match if candidate holds any listed option.
 
-TIERED ELIGIBILITY (ALL TRACKS: STRICT Full-Time ONLY — reject Intern/Trainee/Apprentice/Co-op/Freelance/Part-time/Contract/C2H/C2C):
-- "AI": HIGH 0-3.5y min; STRETCH 3.5-4.9y min; NO >=5y min (or 4-8+ senior), Principal/Director/VP/Head/Manager. Location FULLY FLEXIBLE (non-India = STRETCH). Skills >=40% required core; allow 1 adjacent ML/Data/Infra tool as STRETCH.
-- "MERN": HIGH 0-3.5y min; STRETCH 3.5-4.9y min; NO >=5y min (or 4-8+ senior), Staff/Principal/Director/VP/Head/Manager/Tech Lead/SDE-3. India + non-restricted remote only (reject US/UK/EU-only). Skills >=45% required core; allow 1 adjacent web tool as STRETCH.
-- "Java": HIGH 0-3y min; STRETCH 3-4.9y min (max <7); NO >=5y min (or 4-7+ senior), Staff/Principal/Director/VP/Head/Manager/Architect/Lead/SDE-3. Remote or Bangalore/Pune/Hyderabad (other India = STRETCH; reject non-India). Skills >=50% required core.
-- "OTHER": ALWAYS role_category="OTHER", eligible="NO", match_tier="NO".
+TIERED ELIGIBILITY (ALL TRACKS: STRICT Full-Time ONLY — reject {_rej_emp}):
+{_tiers_block}
 
 OUTPUT ONLY valid JSON (no markdown fences):
 {{"role_category":"AI|MERN|Java|OTHER","role_domain":"","role_domain_match":true,"core_skills_required":[],"candidate_has_core_skills":[],"candidate_missing_core_skills":[],"core_skill_match_ratio":0.0,"seniority_level":"junior|mid|senior|staff|principal|lead|manager|intern","seniority_compatible":true,"match_tier":"HIGH|STRETCH|NO","reasoning":"2 concise sentences on track, responsibilities, stack, exp/location tier, and verdict.","eligible":"YES|NO"}}

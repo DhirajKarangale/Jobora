@@ -21,99 +21,27 @@ _STOP_WORDS = frozenset({
     "ability", "knowledge", "hands", "understanding", "tools", "systems", "applications",
 })
 
-MAX_PROFILE_CHARS = 5500
-MAX_JD_CHARS = 5500
+from profile_store import load_profile_bundle as _load_profile_bundle
 
-# Track-level technology families used to prevent unrelated stacks from leaking into emails.
-_TECH_FAMILIES: dict[str, Tuple[str, ...]] = {
-    "AI": (
-        "langgraph", "langchain", "rag", "mcp", "llm", "llms", "genai", "gen ai",
-        "agentic", "multi-agent", "ai agent", "ai agents", "autonomous agent",
-        "nl2sql", "text-to-sql", "ocr", "vlm", "qdrant", "faiss", "pgvector",
-        "pinecone", "pytorch", "hugging face", "faster-whisper", "voice ai",
-        "snowflake cortex", "vertex ai", "bedrock", "langsmith", "langfuse",
-        "ragas", "deepeval", "prompt engineering", "evals", "embeddings",
-    ),
-    "JAVA": (
-        "java", "spring boot", "spring security", "spring data", "spring mvc",
-        "hibernate", "jpa", "junit", "mockito", "hikaricp", "j2ee", "maven", "gradle",
-    ),
-    "MERN": (
-        "mern", "express", "express.js", "nestjs", "nest.js", "next.js", "nextjs",
-        "graphql", "mongodb", "module federation", "micro-frontend", "zustand",
-        "tailwind", "jest", "react testing library", "stripe",
-    ),
-    "FRONTEND": (
-        "react", "react.js", "reactjs", "next.js", "nextjs", "frontend", "front-end",
-        "ui", "css", "html", "redux", "zustand", "tailwind", "vite", "webpack",
-    ),
-    "PYTHON_BACKEND": ("python", "fastapi", "django", "flask"),
-    "NODE_BACKEND": ("node.js", "nodejs", "express", "express.js", "nestjs", "nest.js"),
-}
+_CFG_CACHE: dict = {"hash": None}
 
-# Human-readable technology names to warn the LLM NOT to mention when absent from the JD.
-_UNRELATED_LABELS: dict[str, str] = {
-    "JAVA": "Java, Spring Boot, Spring Security, JPA, Hibernate, JUnit",
-    "MERN": "MERN, Express.js, NestJS, Next.js, MongoDB, GraphQL",
-    "AI": "LangGraph, LangChain, RAG, MCP, LLMs, AI agents",
-    "FRONTEND": "React, Next.js, Tailwind CSS, Micro-Frontends",
-    "PYTHON_BACKEND": "Python, FastAPI",
-    "NODE_BACKEND": "Node.js, Express.js, NestJS",
-}
 
-# Preferred Infosys subsystems per track (matched against lowercased #### heading)
-_TRACK_SUBSYSTEM_KEYWORDS: dict[str, Tuple[str, ...]] = {
-    "AI": ("transcript-to-pdd", "universal document extraction", "db wiki"),
-    "MERN": ("enterprise dashboard export", "transcript-to-pdd"),
-    "Java": ("additional enterprise contributions",),
-}
-
-# Preferred projects per track (matched against lowercased ### heading)
-_TRACK_PROJECT_KEYWORDS: dict[str, Tuple[str, ...]] = {
-    "AI": ("mira", "customer 360", "satyamark", "pipelinex"),
-    "MERN": ("fuse", "jobora", "pdf & ppt export", "puzzlechallenge", "balilore"),
-    "Java": ("consent management",),
-}
-
-# Buzzword replacements so the LLM does not mirror resume jargon verbatim.
-_PLAIN_ENGLISH_REPLACEMENTS: Tuple[Tuple[str, str], ...] = (
-    ("production-grade ", ""),
-    ("enterprise-grade ", ""),
-    ("cutting-edge ", ""),
-    ("elite ", ""),
-    ("end-to-end ", ""),
-    ("Architected and developed", "Built"),
-    ("Architected", "Built"),
-    ("Engineered", "Built"),
-    ("Leveraged", "Used"),
-    ("Utilized", "Used"),
-    ("Spearheaded", "Led"),
-    ("multi-agent LLM orchestration pipelines", "multi-agent workflows"),
-    ("AI-powered document intelligence platforms", "document extraction tools"),
-    ("natural-language-to-SQL analytics engines", "text-to-SQL tools"),
-    ("publication-ready Process Design Documents (PDDs)", "structured design docs (PDDs)"),
-    ("LLM-powered applications", "AI apps"),
-)
-
-# Keywords to select only genuinely relevant achievement bullets from the profile per track.
-_TRACK_ACHIEVEMENT_KWS: dict[str, Tuple[str, ...]] = {
-    "AI": (
-        "claude certified",
-        "google buildathon winner",
-        "push to prod 2026",
-        "openai hackathon",
-    ),
-    "MERN": (
-        "pdf & ppt export",
-        "satyamark",
-        "leetcode knight",
-        "hackwithinfy",
-    ),
-    "Java": (
-        "leetcode knight",
-        "hackwithinfy",
-    ),
-}
+def _cfg() -> dict:
+    b = _load_profile_bundle()
+    if _CFG_CACHE.get("hash") != b.profile_hash:
+        _CFG_CACHE.clear()
+        _CFG_CACHE["hash"] = b.profile_hash
+        _CFG_CACHE["max_profile_chars"] = b.communication_rules.email.max_profile_chars
+        _CFG_CACHE["max_jd_chars"] = b.communication_rules.email.max_jd_chars
+        _CFG_CACHE["tech_families"] = {k: tuple(v.keywords) for k, v in b.skills.tech_families.items()}
+        _CFG_CACHE["unrelated_labels"] = {k: v.unrelated_label for k, v in b.skills.tech_families.items()}
+        _CFG_CACHE["track_subsystems"] = {tid: tuple(spec.preferred_subsystems) for tid, spec in b.tracks.tracks.items()}
+        _CFG_CACHE["track_projects"] = {tid: tuple(spec.preferred_projects) for tid, spec in b.tracks.tracks.items()}
+        _CFG_CACHE["plain_replacements"] = tuple(
+            (item.from_text, item.to) for item in b.communication_rules.plain_english_replacements
+        )
+        _CFG_CACHE["track_achievements"] = {tid: tuple(spec.preferred_achievements) for tid, spec in b.tracks.tracks.items()}
+    return _CFG_CACHE
 
 
 def _contains_kw(text_low: str, kw: str) -> bool:
@@ -135,7 +63,7 @@ def _tokenize(text: str) -> set[str]:
 
 def _plain_text(text: str) -> str:
     out = text
-    for bad, good in _PLAIN_ENGLISH_REPLACEMENTS:
+    for bad, good in _cfg()["plain_replacements"]:
         out = out.replace(bad, good)
     return out
 
@@ -183,7 +111,7 @@ def _compact_block(text: str, max_chars: int) -> str:
 
 
 def _family_present(text_low: str, family: str) -> bool:
-    return any(_contains_kw(text_low, kw) for kw in _TECH_FAMILIES.get(family, ()))
+    return any(_contains_kw(text_low, kw) for kw in _cfg()["tech_families"].get(family, ()))
 
 
 def _detect_excluded_families(jd_low: str, track: Optional[str]) -> set[str]:
@@ -243,9 +171,10 @@ def get_disallowed_tech_terms(jd_text: str, track: Optional[str] = None) -> List
     excluded = _detect_excluded_families(jd_low, track)
     labels: List[str] = []
     seen: set[str] = set()
+    unrelated = _cfg()["unrelated_labels"]
     for fam in ("JAVA", "AI", "MERN", "NODE_BACKEND", "PYTHON_BACKEND", "FRONTEND"):
         if fam in excluded:
-            lbl = _UNRELATED_LABELS.get(fam, "")
+            lbl = unrelated.get(fam, "")
             if lbl and lbl not in seen:
                 seen.add(lbl)
                 labels.append(lbl)
@@ -257,9 +186,10 @@ def _filter_lines_by_excluded(text: str, excluded: set[str]) -> str:
     if not excluded or not text:
         return text
 
+    tech_families = _cfg()["tech_families"]
     excluded_kws: List[str] = []
     for fam in excluded:
-        excluded_kws.extend(_TECH_FAMILIES.get(fam, ()))
+        excluded_kws.extend(tech_families.get(fam, ()))
 
     kept: List[str] = []
     for line in text.splitlines():
@@ -313,15 +243,19 @@ def _select_relevant_items(
         filtered_body = _filter_lines_by_excluded(_plain_text(body), excluded)
         if not filtered_body.strip():
             continue
-        # Skip blocks whose title is explicitly from an excluded track (e.g., Consent Management on AI track).
+        # Skip blocks whose title is explicitly owned by an excluded track (derived from tracks.json).
         title_low = title.lower()
-        if "JAVA" in excluded and any(k in title_low for k in ("consent management", "dpdp", "java", "spring")):
+        cfg = _cfg()
+        skip_excluded = False
+        for tid, tid_fam in (("Java", "JAVA"), ("AI", "AI"), ("MERN", "MERN")):
+            if tid_fam in excluded:
+                kws = (*cfg["track_projects"].get(tid, ()), *cfg["track_subsystems"].get(tid, ()))
+                if any(k and k.lower() in title_low for k in kws):
+                    skip_excluded = True
+                    break
+        if skip_excluded:
             continue
-        if "AI" in excluded and any(k in title_low for k in ("mira", "customer 360", "transcript-to-pdd", "db wiki", "document extraction")):
-            continue
-        if "MERN" in excluded and any(k in title_low for k in ("fuse", "pocketmoney", "balilore", "puzzlechallenge")):
-            continue
-        if "FRONTEND" in excluded and any(k in title_low for k in ("dashboard export", "pdf & ppt export")):
+        if "FRONTEND" in excluded and "export" in title_low and ("pdf" in title_low or "dashboard" in title_low):
             continue
 
         score = _score_block(title, filtered_body, query_tokens, preferred_title_kws)
@@ -343,10 +277,11 @@ def _select_relevant_items(
 
 
 def trim_jd_for_prompt(jd_text: str) -> str:
+    max_jd = _cfg()["max_jd_chars"]
     cleaned = re.sub(r"\n{3,}", "\n\n", (jd_text or "").strip())
-    if len(cleaned) <= MAX_JD_CHARS:
+    if len(cleaned) <= max_jd:
         return cleaned
-    return cleaned[:MAX_JD_CHARS].rsplit("\n", 1)[0].strip()
+    return cleaned[:max_jd].rsplit("\n", 1)[0].strip()
 
 
 def _select_matching_skill_lines(
@@ -397,7 +332,7 @@ def _select_relevant_achievements(
     if not achievements_section.strip():
         return ""
 
-    preferred = _TRACK_ACHIEVEMENT_KWS.get(track or "", ())
+    preferred = _cfg()["track_achievements"].get(track or "", ())
     candidates: List[Tuple[float, int, str]] = []
     idx = 0
 
@@ -458,9 +393,12 @@ def build_email_profile_context(
     track: Optional[str] = None,
 ) -> str:
     """Build a strictly JD-relevant candidate profile snippet (no unrelated stacks)."""
+    from profile_store import compute_experience_summary, load_profile_bundle
+
+    bundle = load_profile_bundle()
     profile_md = load_candidate_profile_text()
     if not profile_md.strip():
-        return "Candidate: Dhiraj Karangale (profile file unavailable)."
+        return f"Candidate: {bundle.identity.display_name} (profile unavailable)."
 
     sections = _split_sections(profile_md)
     combined_query = f"{role} {jd_text} {extra_details}".strip()
@@ -468,10 +406,12 @@ def build_email_profile_context(
     query_tokens = _tokenize(combined_query)
     excluded = _detect_excluded_families(jd_low, track)
 
+    cur_role = next((r for r in bundle.experience.roles if r.is_current), bundle.experience.roles[0])
+    exp_sum = compute_experience_summary(bundle)
     # Always use a crisp, track-neutral 2-line base fact (never dump the all-tracks summary paragraph!).
     parts: List[str] = [
-        "# Candidate: Dhiraj Karangale",
-        "Current Role: Specialist Programmer (Software Development Engineer) at Infosys (Aug 2024 – Present, 2+ years full-time).",
+        f"# Candidate: {bundle.identity.display_name}",
+        f"Current Role: {cur_role.base_title} at {cur_role.company} ({cur_role.start_date} – Present, {exp_sum['full_time_years_int']}+ years full-time).",
     ]
 
     if "core technical skills" in sections:
@@ -486,10 +426,12 @@ def build_email_profile_context(
 
     if "professional experience" in sections:
         exp_subs = _split_subsections(sections["professional experience"], "### ")
-        preferred_sys = _TRACK_SUBSYSTEM_KEYWORDS.get(track or "", ())
+        preferred_sys = _cfg()["track_subsystems"].get(track or "", ())
+        primary_role = next((r for r in bundle.experience.roles if not r.is_internship), bundle.experience.roles[0])
+        primary_company_low = primary_role.company.lower().strip()
         exp_blocks: List[str] = []
         for title, body in exp_subs:
-            if "infosys" in title.lower():
+            if primary_company_low and primary_company_low in title.lower():
                 sub_parts = _split_subsections(body, "#### ")
                 selected_sys = _select_relevant_items(
                     sub_parts,
@@ -502,17 +444,17 @@ def build_email_profile_context(
                 if selected_sys:
                     exp_blocks.append(f"### {title}\n" + "\n\n".join(selected_sys))
             elif track != "AI" or _family_present(jd_low, "FRONTEND") or _family_present(jd_low, "MERN"):
-                # Include Saral Group internship only when relevant (not for pure AI roles).
-                filtered_saral = _filter_lines_by_excluded(_plain_text(body), excluded)
-                if query_tokens and _score_block(title, filtered_saral, query_tokens) > 2:
-                    exp_blocks.append(f"### {title}\n" + _compact_block(filtered_saral, 350))
+                # Include secondary/internship role only when relevant (not for pure AI roles).
+                filtered_sec = _filter_lines_by_excluded(_plain_text(body), excluded)
+                if query_tokens and _score_block(title, filtered_sec, query_tokens) > 2:
+                    exp_blocks.append(f"### {title}\n" + _compact_block(filtered_sec, 350))
         if exp_blocks:
             parts.append("## Relevant Experience\n" + "\n\n".join(exp_blocks))
 
     proj_text = sections.get("notable projects") or sections.get("projects") or ""
     if proj_text:
         proj_subs = _split_subsections(proj_text, "### ")
-        preferred_projs = _TRACK_PROJECT_KEYWORDS.get(track or "", ())
+        preferred_projs = _cfg()["track_projects"].get(track or "", ())
         picked_projs = _select_relevant_items(
             proj_subs,
             query_tokens,
@@ -537,7 +479,8 @@ def build_email_profile_context(
                 + ach_block
             )
 
+    max_prof = _cfg()["max_profile_chars"]
     combined = "\n\n".join(parts)
-    if len(combined) > MAX_PROFILE_CHARS:
-        return combined[:MAX_PROFILE_CHARS].rsplit("\n", 1)[0].strip()
+    if len(combined) > max_prof:
+        return combined[:max_prof].rsplit("\n", 1)[0].strip()
     return combined

@@ -5,30 +5,25 @@ from typing import Iterable, List, Optional, Set, Tuple, Union
 
 from pypdf import PdfReader
 
-from utils.profile_parser import PROFILE_DIR
+from profile_store import get_rules_dir, load_profile_bundle
 
-RESUME_RULES_PATH = os.path.join(PROFILE_DIR, "Resume_Creation_Rules.md")
+RESUME_RULES_PATH = str(get_rules_dir() / "resume_creation_rules.md")
 
-REQUIRED_SECTION_ORDER: Tuple[str, ...] = (
-    "SKILLS",
-    "WORK EXPERIENCE",
-    "EDUCATION",
-    "ACHIEVEMENTS",
-    "PROJECTS",
-)
+def get_required_section_order() -> Tuple[str, ...]:
+    return tuple(load_profile_bundle().resume_layout_rules.required_section_order)
 
-FORBIDDEN_VISIBLE_CHARS: Set[str] = set('<>[]{}"`|^*?!=~$#\\_')
 
-FORBIDDEN_MACROS: Tuple[str, ...] = (
-    r"\textless",
-    r"\textgreater",
-    r"\textbar",
-    r"\textquotedbl",
-    r"\textbackslash",
-    r"\textasciitilde",
-    r"\textasciicircum",
-    r"\textunderscore",
-)
+def get_forbidden_visible_chars() -> Set[str]:
+    return set(load_profile_bundle().resume_layout_rules.safety.forbidden_visible_chars)
+
+
+def get_forbidden_macros() -> Tuple[str, ...]:
+    return tuple(load_profile_bundle().resume_layout_rules.safety.forbidden_macros)
+
+
+REQUIRED_SECTION_ORDER: Tuple[str, ...] = get_required_section_order()
+FORBIDDEN_VISIBLE_CHARS: Set[str] = get_forbidden_visible_chars()
+FORBIDDEN_MACROS: Tuple[str, ...] = get_forbidden_macros()
 
 _RAW_LATEX_LEAK_RE = re.compile(
     r"\\(?:textbf|emph|underLine|underline|href|section|subsection|begin|end|item|noindent|"
@@ -43,7 +38,7 @@ _RULES_CACHE: dict = {"mtime": None, "content": ""}
 
 
 def load_resume_creation_rules(rules_path: Optional[str] = None) -> str:
-    """Dynamically load the COMPLETE Resume_Creation_Rules.md text verbatim (mtime-cached)."""
+    """Dynamically load `profile/rules/resume_creation_rules.md` verbatim (mtime-cached)."""
     target = os.path.abspath(rules_path or RESUME_RULES_PATH)
     if not os.path.isfile(target):
         raise FileNotFoundError(f"Resume creation rules file not found at: {target}")
@@ -228,14 +223,15 @@ def validate_visible_text(
     allow_bullet_glyph: bool = False,
     allow_pipe: bool = False,
 ) -> List[str]:
-    """Check visible resume text against Resume_Creation_Rules.md character constraints."""
+    """Check visible resume text against `profile/rules/resume_creation_rules.md` character constraints."""
     issues: List[str] = []
     if not text:
         return issues
 
     scrubbed = _EMAIL_RE.sub(" ", text) if allow_email_at else text
 
-    forbidden_set = FORBIDDEN_VISIBLE_CHARS - {"|"} if allow_pipe else FORBIDDEN_VISIBLE_CHARS
+    forb_chars = get_forbidden_visible_chars()
+    forbidden_set = forb_chars - {"|"} if allow_pipe else forb_chars
     bad_chars = sorted({ch for ch in scrubbed if ch in forbidden_set})
     if bad_chars:
         issues.append(f"{context}: contains forbidden character(s) {bad_chars}.")
@@ -285,14 +281,15 @@ def _extract_list_items(block: str) -> List[str]:
 
 
 def _validate_summary_text(sum_vis: str, label: str) -> List[str]:
-    """Validate mandatory 'Summary: ' prefix, trailing period, reasonable length, and character rules."""
+    """Validate mandatory 'Summary: ' prefix, trailing period, A8 max length, and character rules."""
+    max_len = load_profile_bundle().resume_layout_rules.bounds.summary_max_chars
     issues: List[str] = []
     if not sum_vis.startswith("Summary: "):
         issues.append(f"{label} must start with 'Summary: '.")
     if not sum_vis.endswith("."):
         issues.append(f"{label} must end with a period.")
-    if len(sum_vis) > 200:
-        issues.append(f"{label} exceeds 200 visible chars ({len(sum_vis)}).")
+    if len(sum_vis) > max_len:
+        issues.append(f"{label} exceeds {max_len} visible chars ({len(sum_vis)}).")
     issues.extend(validate_visible_text(sum_vis, label))
     return issues
 
@@ -338,8 +335,9 @@ def _has_required_list_spacing(preamble: str, *, allow_layout_override: bool = F
 
 def _pdftitle_matches_headline(pt_vis: str, headline_vis: str) -> bool:
     norm = lambda s: re.sub(r"\s+", " ", s).strip().lower()
+    display_name = norm(load_profile_bundle().identity.display_name)
     pt_norm = norm(pt_vis)
-    if not pt_norm.startswith("dhiraj karangale - ") or not pt_norm.endswith(" resume"):
+    if not pt_norm.startswith(f"{display_name} - ") or not pt_norm.endswith(" resume"):
         return False
     parts = [p.strip() for p in re.split(r"\s*\|\s*", headline_vis) if p.strip()]
     first_role = norm(parts[0]) if parts else norm(headline_vis)
@@ -351,7 +349,7 @@ def validate_latex_against_rules(
     reference_latex: str = "",
     allowed_urls: Optional[Iterable[str]] = None,
 ) -> Tuple[bool, List[str]]:
-    """Validate LaTeX resume strictly against Resume_Creation_Rules.md."""
+    """Validate LaTeX resume strictly against `profile/rules/resume_creation_rules.md`."""
     issues: List[str] = []
     src = (latex_source or "").replace("\r\n", "\n").replace("\r", "\n")
     if not src.strip():
@@ -378,7 +376,7 @@ def validate_latex_against_rules(
     if r"\hspace*{" in code:
         issues.append("Forbidden stray \\hspace*{...} detected.")
 
-    for macro in FORBIDDEN_MACROS:
+    for macro in get_forbidden_macros():
         if re.search(re.escape(macro) + r"(?![A-Za-z])", code):
             issues.append(f"Forbidden LaTeX macro '{macro}' detected.")
 
@@ -407,10 +405,11 @@ def validate_latex_against_rules(
         issues.append("Preamble missing required list spacing.")
 
     # Section presence (allow LLM reordering across all 5 core sections)
+    req_sections = get_required_section_order()
     sec_order, bounds = _extract_section_bounds(body)
-    if set(sec_order) != set(REQUIRED_SECTION_ORDER) or len(sec_order) != len(REQUIRED_SECTION_ORDER):
+    if set(sec_order) != set(req_sections) or len(sec_order) != len(req_sections):
         issues.append(
-            f"Missing or duplicate sections: expected {list(REQUIRED_SECTION_ORDER)}, got {sec_order}."
+            f"Missing or duplicate sections: expected {list(req_sections)}, got {sec_order}."
         )
         return False, issues
 
@@ -427,9 +426,10 @@ def validate_latex_against_rules(
     if not hl_match:
         issues.append("Missing role headline line (\\fontsize...\\selectfont).")
     else:
+        bounds_cfg = load_profile_bundle().resume_layout_rules.bounds
         headline_vis = latex_fragment_to_visible_text(hl_match.group(1))
-        if len(headline_vis) > 85:
-            issues.append(f"Role headline exceeds 85 chars ({len(headline_vis)}): '{headline_vis}'.")
+        if len(headline_vis) > bounds_cfg.headline_max_chars:
+            issues.append(f"Role headline exceeds {bounds_cfg.headline_max_chars} chars ({len(headline_vis)}): '{headline_vis}'.")
         issues.extend(validate_visible_text(headline_vis, "Headline", allow_pipe=True))
 
         pt_match = re.search(r"pdftitle=\{([^}]+)\}", preamble)
@@ -437,8 +437,8 @@ def validate_latex_against_rules(
             issues.append("Preamble missing pdftitle={...}.")
         else:
             pt_vis = latex_fragment_to_visible_text(pt_match.group(1))
-            if len(pt_vis) > 95:
-                issues.append(f"pdftitle exceeds 95 chars ({len(pt_vis)}): '{pt_vis}'.")
+            if len(pt_vis) > bounds_cfg.pdftitle_max_chars:
+                issues.append(f"pdftitle exceeds {bounds_cfg.pdftitle_max_chars} chars ({len(pt_vis)}): '{pt_vis}'.")
             if not _pdftitle_matches_headline(pt_vis, headline_vis):
                 issues.append(
                     f"pdftitle '{pt_vis}' does not sync with headline '{headline_vis}'."
@@ -478,13 +478,14 @@ def validate_latex_against_rules(
             if u not in allowed_set:
                 issues.append(f"Unverified/invented URL in \\href: '{u}'.")
 
-    # SKILLS checks (3-6 rows, no strict minimum clamping)
+    # SKILLS checks (bounds loaded live from resume_layout_rules.json)
+    bounds_cfg = load_profile_bundle().resume_layout_rules.bounds
     skills_blk = body[bounds["SKILLS"][0] : bounds["SKILLS"][1]]
     if r"\begin{skillslist}" not in skills_blk or r"\end{skillslist}" not in skills_blk:
         issues.append("SKILLS section must use skillslist environment.")
     skill_items = _extract_list_items(skills_blk)
-    if not (3 <= len(skill_items) <= 6):
-        issues.append(f"SKILLS must have 3-6 rows, got {len(skill_items)}.")
+    if not (bounds_cfg.skill_rows_min <= len(skill_items) <= bounds_cfg.skill_rows_max):
+        issues.append(f"SKILLS must have {bounds_cfg.skill_rows_min}-{bounds_cfg.skill_rows_max} rows, got {len(skill_items)}.")
     for idx, it in enumerate(skill_items, 1):
         if not re.match(r"\\textbf\{[^}]+:\}", it):
             issues.append(f"SKILLS row {idx} must start with \\textbf{{Category:}}.")
@@ -495,7 +496,7 @@ def validate_latex_against_rules(
             issues.append(f"SKILLS row {idx} length out of range ({len(vis)} chars, bounds 25..450).")
         issues.extend(validate_visible_text(vis, f"SKILLS row {idx}"))
 
-    # WORK EXPERIENCE checks (1-2 blocks: Infosys + optional Saral Group)
+    # WORK EXPERIENCE checks (primary full-time role + optional internship)
     exp_blk = body[bounds["WORK EXPERIENCE"][0] : bounds["WORK EXPERIENCE"][1]]
     exp_subs = list(re.finditer(r"^\\subsection\{.*$", exp_blk, flags=re.MULTILINE))
     if not (1 <= len(exp_subs) <= 2):
@@ -530,24 +531,25 @@ def validate_latex_against_rules(
         issues.append("EDUCATION must stay as a single \\normalfont\\small line with \\hfill dates.")
     issues.extend(validate_visible_text(latex_fragment_to_visible_text(edu_blk), "EDUCATION"))
 
-    # ACHIEVEMENTS checks (3-6 bullets)
+    # ACHIEVEMENTS checks (bounds loaded live from resume_layout_rules.json)
     ach_blk = body[bounds["ACHIEVEMENTS"][0] : bounds["ACHIEVEMENTS"][1]]
     ach_bullets = _extract_list_items(ach_blk)
-    if not (3 <= len(ach_bullets) <= 6):
-        issues.append(f"ACHIEVEMENTS must have 3-6 bullets, got {len(ach_bullets)}.")
+    if not (bounds_cfg.achievements_min <= len(ach_bullets) <= bounds_cfg.achievements_max):
+        issues.append(f"ACHIEVEMENTS must have {bounds_cfg.achievements_min}-{bounds_cfg.achievements_max} bullets, got {len(ach_bullets)}.")
     for idx, it in enumerate(ach_bullets, 1):
         vis = latex_fragment_to_visible_text(it)
         if not vis.endswith("."):
             issues.append(f"ACHIEVEMENTS bullet {idx} must end with a period.")
-        if len(vis) > 165:
-            issues.append(f"ACHIEVEMENTS bullet {idx} exceeds 165 visible chars ({len(vis)}).")
+        ach_max = load_profile_bundle().resume_layout_rules.bounds.achievement_max_chars
+        if len(vis) > ach_max:
+            issues.append(f"ACHIEVEMENTS bullet {idx} exceeds {ach_max} visible chars ({len(vis)}).")
         issues.extend(validate_visible_text(vis, f"ACHIEVEMENTS bullet {idx}"))
 
-    # PROJECTS checks (2-4 projects, 2-6 bullets each)
+    # PROJECTS checks (bounds loaded live from resume_layout_rules.json)
     proj_blk = body[bounds["PROJECTS"][0] : bounds["PROJECTS"][1]]
     proj_subs = list(re.finditer(r"^\\subsection\{.*$", proj_blk, flags=re.MULTILINE))
-    if not (2 <= len(proj_subs) <= 4):
-        issues.append(f"PROJECTS must have 2-4 distinct projects, got {len(proj_subs)}.")
+    if not (bounds_cfg.projects_min <= len(proj_subs) <= bounds_cfg.projects_max):
+        issues.append(f"PROJECTS must have {bounds_cfg.projects_min}-{bounds_cfg.projects_max} distinct projects, got {len(proj_subs)}.")
     seen_titles: Set[str] = set()
     for p_idx, sm in enumerate(proj_subs):
         header_line = sm.group(0).strip()
@@ -569,8 +571,9 @@ def validate_latex_against_rules(
                 issues.append(f"Duplicate project title '{p_title_vis}'.")
             seen_titles.add(p_title_vis.lower())
             vis_header = f"{p_title_vis} ({p_year}) - {p_stack_vis}"
-            if len(p_stack_vis) > 115:
-                issues.append(f"Project '{p_title_vis}' tech stack exceeds 115 chars ({len(p_stack_vis)}).")
+            stack_max = load_profile_bundle().resume_layout_rules.bounds.tech_stack_max_chars
+            if len(p_stack_vis) > stack_max:
+                issues.append(f"Project '{p_title_vis}' tech stack exceeds {stack_max} chars ({len(p_stack_vis)}).")
             issues.extend(validate_visible_text(vis_header, f"Project {p_idx + 1} header"))
 
         psum_m = re.search(r"\\noindent\{\\small\s*(.*?)\}\\par\\vspace\{(?:1pt|\\ProjSummaryGap)\}", p_body)
@@ -581,8 +584,8 @@ def validate_latex_against_rules(
             issues.extend(_validate_summary_text(psum_vis, f"Project {p_idx + 1} summary"))
 
         p_bullets = _extract_list_items(p_body)
-        if not (2 <= len(p_bullets) <= 6):
-            issues.append(f"Project {p_idx + 1} must have 2-6 bullets, got {len(p_bullets)}.")
+        if not (bounds_cfg.project_bullets_min <= len(p_bullets) <= bounds_cfg.project_bullets_max):
+            issues.append(f"Project {p_idx + 1} must have {bounds_cfg.project_bullets_min}-{bounds_cfg.project_bullets_max} bullets, got {len(p_bullets)}.")
         for b_idx, it in enumerate(p_bullets, 1):
             vis = latex_fragment_to_visible_text(it)
             if not vis.endswith("."):
@@ -611,7 +614,7 @@ def validate_pdf_against_rules(
     pdf_source: Union[str, Path, bytes],
     reference_latex: str = "",
 ) -> Tuple[bool, List[str], int, str]:
-    """Verify the generated PDF is strictly 1 page and its extracted text obeys Resume_Creation_Rules.md."""
+    """Verify the generated PDF is strictly 1 page and its extracted text obeys `profile/rules/resume_creation_rules.md`."""
     issues: List[str] = []
     page_count, text = extract_pdf_text(pdf_source)
 
@@ -625,7 +628,8 @@ def validate_pdf_against_rules(
 
     # Section order check in actual extracted PDF text (verify all 5 required sections appear)
     positions: List[Tuple[str, int]] = []
-    for sec in REQUIRED_SECTION_ORDER:
+    req_sections = get_required_section_order()
+    for sec in req_sections:
         m = re.search(rf"(?m)^\s*{re.escape(sec)}\s*$", stripped)
         if not m:
             m = re.search(rf"\b{re.escape(sec)}\b", stripped)
@@ -642,7 +646,7 @@ def validate_pdf_against_rules(
         issues.append(
             f"Extracted PDF text has only {summary_count} mandatory 'Summary:' prefixes (expected >= 3: WORK EXPERIENCE + PROJECTS)."
         )
-    elif len(positions) == len(REQUIRED_SECTION_ORDER):
+    elif len(positions) == len(req_sections):
         ordered_pos = sorted(positions, key=lambda x: x[1])
         section_slices = {}
         for idx_s, (sname, sstart) in enumerate(ordered_pos):

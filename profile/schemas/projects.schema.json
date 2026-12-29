@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ProjectsProfile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meta", "projects"],
+  "properties": {
+    "meta": { "$ref": "#/$defs/meta" },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "subtitle",
+          "date_label",
+          "year",
+          "urls",
+          "primary_url_key",
+          "inline_links",
+          "summary",
+          "default_tech_stack",
+          "highlights",
+          "tech_labels",
+          "skill_ids",
+          "metric_refs",
+          "track_tags",
+          "proof_pitch",
+          "proof_tags",
+          "proof_name",
+          "priority",
+          "status",
+          "last_verified",
+          "source"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "date_label": { "type": "string" },
+          "year": { "type": "string", "pattern": "^\\d{4}$" },
+          "urls": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^https://" } },
+          "primary_url_key": { "type": "string" },
+          "inline_links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["label", "url"],
+              "properties": {
+                "label": { "type": "string" },
+                "url": { "type": "string", "pattern": "^https://" }
+              }
+            }
+          },
+          "summary": { "type": "string" },
+          "default_tech_stack": { "type": "string" },
+          "highlights": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "text", "skill_ids", "metric_refs"],
+              "properties": {
+                "id": { "type": "string" },
+                "text": { "type": "string" },
+                "skill_ids": { "type": "array", "items": { "type": "string" } },
+                "metric_refs": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          },
+          "tech_labels": { "type": "array", "items": { "type": "string" } },
+          "skill_ids": { "type": "array", "items": { "type": "string" } },
+          "metric_refs": { "type": "array", "items": { "type": "string" } },
+          "track_tags": { "type": "array", "items": { "type": "string" } },
+          "proof_pitch": { "type": ["string", "null"] },
+          "proof_tags": { "type": "array", "items": { "type": "string" } },
+          "proof_name": { "type": ["string", "null"] },
+          "priority": { "type": "integer", "minimum": 1 },
+          "status": { "type": "string", "enum": ["verified", "unverified", "draft", "deprecated"] },
+          "last_verified": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "source": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "last_verified", "source"],
+      "properties": {
+        "id": { "type": "string" },
+        "status": { "type": "string", "enum": ["verified", "unverified", "draft", "deprecated"] },
+        "last_verified": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "source": { "type": "string" }
+      }
+    }
+  }
+}

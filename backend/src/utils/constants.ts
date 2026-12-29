@@ -1,38 +1,38 @@
-export const WAIT_TIME = 2000;
-export const WAIT_TIME_AUTO_APPLY = 1000;
-export const JOB_PORTAL_PAGINATATION = 3;
-export const MAX_CONCURRENT_PORTALS = 5;
-export const INSTAHYRE_APPLY_LIMIT = 50;
+import {
+  getBlacklistedCompanyAliases,
+  getPortalSearchUrls,
+  isBlacklistedCompanyFromProfile,
+  loadProfileBundle,
+} from "../profile/loader.ts";
 
-export const LINKEDIN_URL_JOB = "https://www.linkedin.com/jobs/view/";
-export const LINKEDIN_URL_JOB_SEARCH = "https://www.linkedin.com/jobs/search-results/?currentJobId=4482896082&keywords=software%20engineer&origin=JOB_SEARCH_PAGE_JOB_FILTER&referralSearchId=43%2FYadmX%2BvDBa%2FqPxB4VuQ%3D%3D&f_TPR=r86400&f_SAL=f_SA_id_226001%3A272015";
-// export const LINKEDIN_URL_JOB_SEARCH = "https://www.linkedin.com/jobs/search-results/?currentJobId=4474248810&keywords=software%20engineer&origin=JOB_SEARCH_PAGE_JOB_FILTER&referralSearchId=P9wi13uwVf24uQsmGd0Y%2BA%3D%3D&f_TPR=r604800&f_AL=true";
-export const LINKEDIN_URL_JOB_SEARCH_EASY_APPLY = "https://www.linkedin.com/jobs/search-results/?currentJobId=4474248810&keywords=software%20engineer&origin=JOB_SEARCH_PAGE_JOB_FILTER&referralSearchId=P9wi13uwVf24uQsmGd0Y%2BA%3D%3D&f_TPR=r604800&f_AL=true";
+const _wfPortal = loadProfileBundle().workflow_policies.portal_automation;
+const _urls = getPortalSearchUrls();
 
-export const INSTAHYRE_URL_JOB_SEARCH = "https://www.instahyre.com/candidate/opportunities/?matching=true";
+export const WAIT_TIME = _wfPortal.wait_time_ms;
+export const WAIT_TIME_AUTO_APPLY = _wfPortal.wait_time_auto_apply_ms;
+export const JOB_PORTAL_PAGINATATION = _wfPortal.job_portal_pagination;
+export const MAX_CONCURRENT_PORTALS = _wfPortal.max_concurrent_portals;
+export const INSTAHYRE_APPLY_LIMIT = _wfPortal.instahyre_apply_limit;
 
-export const WELLFOUND_URL_JOB = "https://wellfound.com/jobs?job_listing_slug=";
-export const WELLFOUND_URL_JOB_SEARCH = "https://wellfound.com/jobs";
+export const LINKEDIN_URL_JOB = _urls.linkedinJobPrefix;
+export const LINKEDIN_URL_JOB_SEARCH = _urls.linkedinSearchUrl;
+export const LINKEDIN_URL_JOB_SEARCH_EASY_APPLY = _urls.linkedinEasyApplySearchUrl;
 
-export const NAUKRI_URL_JOB = "https://www.naukri.com/job-listings-";
-export const NAUKRI_URL_JOB_SEARCH = "https://www.naukri.com/software-engineer-software-developer-full-stack-developer-software-development-software-engineering-backend-developer-backend-engineer-frontend-developer-frontend-engineer-web-developer-javascript-developer-typescript-developer-react-developer-node-dot-js-developer-jobs?k=software%20engineer%2C%20software%20developer%2C%20full%20stack%20developer%2C%20software%20development%2C%20software%20engineering%2C%20backend%20developer%2C%20backend%20engineer%2C%20frontend%20developer%2C%20frontend%20engineer%2C%20web%20developer%2C%20javascript%20developer%2C%20typescript%20developer%2C%20react%20developer%2C%20node.js%20developer&nignbevent_src=jobsearchDeskGNB&experience=2&ctcFilter=100to500&ctcFilter=75to100&ctcFilter=50to75&ctcFilter=25to50&ctcFilter=15to25&ugTypeGid=12&ugTypeGid=9502&glbl_qcrc=1028&jobAge=7";
+export const INSTAHYRE_URL_JOB_SEARCH = _urls.instahyreSearchUrl;
 
-export const CURSHORT_URL_JOB = "https://cutshort.io/profile/all-jobs?matchesfor=65749e03eb780500f05b3e86&minsal=1500000&salaryCurrency=INR&minexp=0&maxexp=2&roletype=full_time";
-export const CURSHORT_URL_JOB_SEARCH = "https://cutshort.io/job/"
+export const WELLFOUND_URL_JOB = _urls.wellfoundJobPrefix;
+export const WELLFOUND_URL_JOB_SEARCH = _urls.wellfoundSearchUrl;
 
-export const blacklistedCompanies = ["infosys", "infy", "infi", "tcs", "tata consultancy services", "flexiple", "headout"];
+export const NAUKRI_URL_JOB = _urls.naukriJobPrefix;
+export const NAUKRI_URL_JOB_SEARCH = _urls.naukriSearchUrl;
+
+export const CURSHORT_URL_JOB = _urls.cutshortSearchUrl;
+export const CURSHORT_URL_JOB_SEARCH = _urls.cutshortJobPrefix;
+
+export const blacklistedCompanies = getBlacklistedCompanyAliases();
 
 export function isBlacklistedCompany(companyName: string | null | undefined): boolean {
-  if (!companyName) return false;
-
-  const normalized = String(companyName).toLowerCase().replace(/[-_]/g, ' ').trim();
-
-  return blacklistedCompanies.some(blacklisted => {
-    const cleanBlacklisted = blacklisted.toLowerCase().trim();
-    if (!cleanBlacklisted) return false;
-    const escaped = cleanBlacklisted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, 'i').test(normalized);
-  });
+  return isBlacklistedCompanyFromProfile(companyName);
 }
 
 export const JOB_STATUSES = [

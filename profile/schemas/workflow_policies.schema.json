@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WorkflowPoliciesProfile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meta", "resume_creation", "reuse_thresholds", "portal_automation", "staleness_thresholds"],
+  "properties": {
+    "meta": { "$ref": "#/$defs/meta" },
+    "resume_creation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enable_resume_creation",
+        "require_direct_apply_link",
+        "reuse_existing_resumes",
+        "process_ineligible_resumes",
+        "ignored_resume_apply_domains",
+        "auto_accept_match_score"
+      ],
+      "properties": {
+        "enable_resume_creation": { "type": "boolean" },
+        "require_direct_apply_link": { "type": "boolean" },
+        "reuse_existing_resumes": { "type": "boolean" },
+        "process_ineligible_resumes": { "type": "boolean" },
+        "ignored_resume_apply_domains": { "type": "array", "items": { "type": "string" } },
+        "auto_accept_match_score": { "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "reuse_thresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["direct_reuse_threshold", "llm_shortlist_threshold", "llm_suitable_min_score"],
+      "properties": {
+        "direct_reuse_threshold": { "type": "number", "minimum": 0, "maximum": 100 },
+        "llm_shortlist_threshold": { "type": "number", "minimum": 0, "maximum": 100 },
+        "llm_suitable_min_score": { "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "portal_automation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "instahyre_apply_limit",
+        "linkedin_auto_apply_enabled",
+        "naukri_skip_external_apply",
+        "job_portal_pagination",
+        "max_concurrent_portals",
+        "wait_time_ms",
+        "wait_time_auto_apply_ms"
+      ],
+      "properties": {
+        "instahyre_apply_limit": { "type": "integer", "minimum": 0 },
+        "linkedin_auto_apply_enabled": { "type": "boolean" },
+        "naukri_skip_external_apply": { "type": "boolean" },
+        "job_portal_pagination": { "type": "integer", "minimum": 1 },
+        "max_concurrent_portals": { "type": "integer", "minimum": 1 },
+        "wait_time_ms": { "type": "integer", "minimum": 0 },
+        "wait_time_auto_apply_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "staleness_thresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_verified_age_days", "warn_lwd_days_before"],
+      "properties": {
+        "max_verified_age_days": { "type": "integer", "minimum": 1 },
+        "warn_lwd_days_before": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "last_verified", "source"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "status": { "type": "string", "enum": ["verified", "unverified", "draft", "deprecated"] },
+        "last_verified": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "source": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

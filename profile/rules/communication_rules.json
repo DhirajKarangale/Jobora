@@ -1,0 +1,227 @@
+{
+  "meta": {
+    "id": "communication_rules",
+    "status": "verified",
+    "last_verified": "2026-12-29",
+    "source": "email_generator/{generator,profile_context}.py + question_answering/answerer.py + Phase 0 A5/A7"
+  },
+  "email": {
+    "signature_template": "Best regards,\n{display_name}\n{phone_spaced}\n{signature_links}",
+    "signature_link_order": [
+      "portfolio",
+      "linkedin",
+      "github"
+    ],
+    "banned_phrases": [
+      "production-grade",
+      "enterprise-grade",
+      "architected",
+      "engineered",
+      "heterogeneous",
+      "leveraged",
+      "utilized",
+      "spearheaded",
+      "synergy",
+      "dynamic environment",
+      "cutting-edge",
+      "robust",
+      "seamlessly",
+      "delve",
+      "testament",
+      "deep expertise",
+      "unique blend",
+      "proven track record",
+      "thrilled",
+      "passionate",
+      "furthermore",
+      "additionally",
+      "in conclusion",
+      "I hope this email finds you well",
+      "I am writing to express my keen interest",
+      "I'm excited about your focus",
+      "I'd welcome the chance to discuss how my experience aligns",
+      "multi-agent orchestration pipelines",
+      "AI-driven document intelligence platforms",
+      "LLM-powered applications",
+      "natural-language-to-SQL analytics engines",
+      "elite",
+      "award-winning",
+      "world-class",
+      "rockstar",
+      "top-tier",
+      "impressive",
+      "proud to share",
+      "standout"
+    ],
+    "max_profile_chars": 5500,
+    "max_jd_chars": 5500,
+    "word_range": [
+      65,
+      100
+    ],
+    "max_bold_phrases": 4,
+    "max_achievements": 1,
+    "subject_word_range": [
+      5,
+      10
+    ]
+  },
+  "qa": {
+    "banned_phrases": [
+      "architected",
+      "engineered",
+      "heterogeneous",
+      "production-grade",
+      "enterprise-grade",
+      "enterprise AI solutions",
+      "scalable microservices",
+      "I bring",
+      "leveraged",
+      "utilized",
+      "spearheaded",
+      "synergy",
+      "dynamic environment",
+      "cutting-edge",
+      "robust",
+      "seamlessly",
+      "delve",
+      "testament",
+      "deep expertise",
+      "unique blend",
+      "proven track record",
+      "strong fit because",
+      "hands-on professional experience",
+      "allowing me to",
+      "end-to-end solutions",
+      "smart prompt pipelines",
+      "I am thrilled",
+      "I am excited",
+      "I am passionate",
+      "furthermore",
+      "additionally",
+      "in conclusion",
+      "Hope this helps",
+      "Feel free to",
+      "INR LPA"
+    ],
+    "expected_ctc_format": "{lpa_min} to {lpa_max} LPA",
+    "missing_field_fallback": "I can share that during the next step.",
+    "restricted_field_fallback": "I can share that during the next step.",
+    "max_history_turns": 6
+  },
+  "sharing_policy": {
+    "expose_to_qa": [
+      "expected_ctc",
+      "current_city"
+    ],
+    "expose_to_email": [
+      "display_name",
+      "phone_spaced",
+      "links.portfolio",
+      "links.linkedin",
+      "links.github",
+      "current_location.city"
+    ],
+    "expose_to_resume": [
+      "display_name",
+      "email",
+      "phone_hyphenated",
+      "links.portfolio",
+      "links.linkedin",
+      "links.github",
+      "current_location.display"
+    ],
+    "expose_to_frontend": [
+      "display_name",
+      "preferred_first_name",
+      "initials",
+      "links",
+      "current_location.display",
+      "resume_download_filename",
+      "tracks"
+    ],
+    "expose_to_auto_apply": [
+      "identity",
+      "private",
+      "education",
+      "experience",
+      "projects",
+      "skills",
+      "preferences"
+    ],
+    "never_expose_to_llm": [
+      "date_of_birth",
+      "address",
+      "postal_code",
+      "legal_name",
+      "eeo_demographics",
+      "cutshort_matches_for_id"
+    ]
+  },
+  "plain_english_replacements": [
+    {
+      "from": "production-grade ",
+      "to": ""
+    },
+    {
+      "from": "enterprise-grade ",
+      "to": ""
+    },
+    {
+      "from": "cutting-edge ",
+      "to": ""
+    },
+    {
+      "from": "elite ",
+      "to": ""
+    },
+    {
+      "from": "end-to-end ",
+      "to": ""
+    },
+    {
+      "from": "Architected and developed",
+      "to": "Built"
+    },
+    {
+      "from": "Architected",
+      "to": "Built"
+    },
+    {
+      "from": "Engineered",
+      "to": "Built"
+    },
+    {
+      "from": "Leveraged",
+      "to": "Used"
+    },
+    {
+      "from": "Utilized",
+      "to": "Used"
+    },
+    {
+      "from": "Spearheaded",
+      "to": "Led"
+    },
+    {
+      "from": "multi-agent LLM orchestration pipelines",
+      "to": "multi-agent workflows"
+    },
+    {
+      "from": "AI-powered document intelligence platforms",
+      "to": "document extraction tools"
+    },
+    {
+      "from": "natural-language-to-SQL analytics engines",
+      "to": "text-to-SQL tools"
+    },
+    {
+      "from": "publication-ready Process Design Documents (PDDs)",
+      "to": "structured design docs (PDDs)"
+    },
+    {
+      "from": "LLM-powered applications",
+      "to": "AI apps"
+    }
+  ]
+}

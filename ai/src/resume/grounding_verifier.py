@@ -118,12 +118,29 @@ _EXTRA_AUDIT_TECH_TOKENS: Set[str] = {
     "iam",
 }
 
-# Signature verified metrics from Dhiraj_Karangale_Profile.md to prevent stripping real proof
-_SIGNATURE_ANCHOR_METRICS: Tuple[str, ...] = (
-    "2,500+", "2500+",
-    "40%", "50%", "80%", "95%", "25%", "35%", "92%",
-    "1.1k", "850ms", "5 min",
-)
+from profile_store import load_profile_bundle, verify_text_grounding
+
+# Signature verified metrics loaded dynamically from profile/core/achievements.json
+def _get_signature_anchor_metrics() -> Tuple[str, ...]:
+    bundle = load_profile_bundle()
+    tokens: List[str] = []
+    # Exclude academic grade (CGPA) so stripping work/project impact proof still triggers low-density warnings.
+    for key, entry in bundle.achievements.metrics.items():
+        if key == "cgpa":
+            continue
+        for tok in entry.anchor_tokens:
+            tl = tok.strip().lower()
+            if tl and tl not in tokens:
+                tokens.append(tl)
+    return tuple(tokens)
+
+
+def count_signature_anchor_metrics_live(text: str) -> int:
+    low = (text or "").lower()
+    return sum(1 for tok in _get_signature_anchor_metrics() if tok in low)
+
+
+_SIGNATURE_ANCHOR_METRICS: Tuple[str, ...] = _get_signature_anchor_metrics()
 
 # Short/ambiguous tokens excluded from naive lowercase scan (handled with case-sensitive checks or skipped)
 _AMBIGUOUS_LOWER_TOKENS: Set[str] = {
@@ -352,32 +369,36 @@ def verify_tailored_resume_grounding(
                 f"Fabricated genuine-gap skill(s) absent from profile: {', '.join(leaked_gaps[:6])}."
             )
 
+    # Also run shared profile_store grounding check (stale metrics, PII leaks, unverified URLs).
+    bundle = load_profile_bundle()
+    shared_check = verify_text_grounding(cand_text, bundle, channel="resume")
+    if shared_check["pii_leaks"]:
+        hard_issues.append(f"Private PII leaked into resume: {shared_check['pii_leaks']}")
+    if shared_check["stale_metrics"]:
+        hard_issues.append(f"Stale superseded metrics in resume: {shared_check['stale_metrics']}")
+
     # P0: Protect quantified credibility anchors so tailoring never strips all real proof for vague JD echoes.
-    anchor_count = count_signature_anchor_metrics(cand_text)
+    anchor_count = count_signature_anchor_metrics_live(cand_text)
     if anchor_count < 2:
         warnings.append(
             f"Low quantified proof density: only {anchor_count} signature verified metric(s) retained (target >= 3)."
         )
 
-    # Verify primary employer, exact dates, and real degree were not dropped or fabricated.
-    if "infosys" not in cand_low and "infosys" in profile_text.lower():
-        hard_issues.append("Verified primary employer 'Infosys' missing from tailored resume.")
-    if "infosys" in cand_low:
-        if not re.search(r"\b(?:aug(?:ust)?\.?\s+2024)\s*[-–—to]+\s*(?:present|current|now)\b", cand_low):
-            if "2024" not in cand_low:
-                hard_issues.append("Verified employment year '2024' missing from tailored resume.")
-            else:
-                warnings.append("Infosys date format differs from canonical 'Aug 2024 - Present'.")
-    if "saral group" in cand_low:
-        if not re.search(r"\b(?:jan(?:uary)?\.?\s+2024)\s*[-–—to]+\s*(?:jun(?:e)?\.?\s+2024)\b", cand_low):
-            if "2024" not in cand_low:
-                hard_issues.append("Saral Group internship missing verified 2024 dates.")
-            else:
-                warnings.append("Saral Group date format differs from canonical 'Jan 2024 - Jun 2024'.")
-    if not any(tok in cand_low for tok in ("sinhgad", "sppu", "savitribai phule")):
-        hard_issues.append("Verified university/college (Sinhgad College of Engineering / SPPU) missing.")
-    if "8.18" not in cand_low and re.search(r"\b(?:cgpa|gpa)\s*[:\-]?\s*\d", cand_low):
-        hard_issues.append("Modified/unverified CGPA detected (expected 8.18).")
+    # Verify real employers, years, university, and grade dynamically from profile/core/.
+    for role in bundle.experience.roles:
+        comp_low = role.company.lower()
+        start_yr = role.start_date[:4]
+        if not role.is_internship and comp_low not in cand_low:
+            hard_issues.append(f"Verified primary employer '{role.company}' missing from tailored resume.")
+        elif comp_low in cand_low and start_yr not in cand_low:
+            hard_issues.append(f"Verified employment year '{start_yr}' missing for '{role.company}'.")
+    edu0 = bundle.education.entries[0]
+    edu_tokens = [a.lower() for a in edu0.university_aliases] + [edu0.institution.lower(), edu0.university.lower()]
+    if not any(tok in cand_low for tok in edu_tokens if tok):
+        hard_issues.append(f"Verified university/college ({edu0.institution} / {edu0.university}) missing.")
+    grade_val = f"{edu0.grade.value:.2f}".rstrip("0").rstrip(".")
+    if grade_val not in cand_low and re.search(r"\b(?:cgpa|gpa)\s*[:\-]?\s*\d", cand_low):
+        hard_issues.append(f"Modified/unverified CGPA detected (expected {edu0.grade.display}).")
 
     # Optional decoupled fast-tier LLM entailment check ONLY on newly rewritten bullets.
     enable_llm_check = os.getenv("ENABLE_LLM_GROUNDING_CHECK", "false").strip().lower() in (

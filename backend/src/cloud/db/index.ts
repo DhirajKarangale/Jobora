@@ -257,18 +257,19 @@ export interface DataJobFrontend {
 
 export async function getAllEligibleJobs(): Promise<DataJobFrontend[]> {
   await ensureSelectionProbabilityColumn();
+  const { getTracksOrdered } = await import("../../profile/loader.ts");
+  const tracks = getTracksOrdered();
+  const escapeSql = (s: string) => s.replace(/'/g, "''");
+  const whenClauses = tracks.map((t) => `WHEN '${escapeSql(t.id)}' THEN ${t.priority}`).join("\n        ");
+  const defaultPriority = tracks.length + 1;
   const query = `
     SELECT id, source, company, description, apply_link, status, added_date, applied_date, portal_link, role, is_auto_apply, fit_resume, resume_path, matched_role, resume_match_score, selection_probability, shortlisting_chances
     FROM jobs
     WHERE status = 'open_to_apply'
     ORDER BY
       CASE fit_resume
-        WHEN 'AI' THEN 1
-        WHEN 'MERN' THEN 2
-        WHEN 'FullStack' THEN 2
-        WHEN 'Java' THEN 3
-        WHEN 'Backend' THEN 3
-        ELSE 4
+        ${whenClauses}
+        ELSE ${defaultPriority}
       END ASC,
       id DESC
   `;

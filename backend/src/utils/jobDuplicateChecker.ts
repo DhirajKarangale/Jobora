@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { pool } from "../cloud/db/pool.ts";
 import { redis, connectRedis } from "../cloud/redis/config.ts";
+import { loadProfileBundle } from "../profile/loader.ts";
 
 export interface JobDuplicateCheckInput {
   jobId?: string | null;
@@ -225,10 +226,15 @@ const GENERIC_ID_TOKENS = new Set([
   "home",
   "index",
   "india",
-  "pune",
-  "bangalore",
-  "bengaluru",
-  "hyderabad",
+  ...(() => {
+    try {
+      const cities = loadProfileBundle().preferences.locations.preferred_cities.map((c) => c.toLowerCase());
+      if (cities.includes("bangalore") && !cities.includes("bengaluru")) cities.push("bengaluru");
+      return cities;
+    } catch {
+      return [];
+    }
+  })(),
   "remote",
 ]);
 

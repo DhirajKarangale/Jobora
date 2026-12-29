@@ -1,0 +1,39 @@
+{
+  "meta": {
+    "id": "workflow_policies",
+    "status": "verified",
+    "last_verified": "2026-12-29",
+    "source": "coordinator.py + old_resume_checker.py + resume_filters.py + constants.ts + Phase 0 A8"
+  },
+  "resume_creation": {
+    "enable_resume_creation": true,
+    "require_direct_apply_link": false,
+    "reuse_existing_resumes": false,
+    "process_ineligible_resumes": false,
+    "ignored_resume_apply_domains": [
+      "linkedin.com",
+      "lnkd.in",
+      "naukri.com",
+      "naukri.in"
+    ],
+    "auto_accept_match_score": 95.0
+  },
+  "reuse_thresholds": {
+    "direct_reuse_threshold": 95.0,
+    "llm_shortlist_threshold": 90.0,
+    "llm_suitable_min_score": 88.0
+  },
+  "portal_automation": {
+    "instahyre_apply_limit": 50,
+    "linkedin_auto_apply_enabled": false,
+    "naukri_skip_external_apply": true,
+    "job_portal_pagination": 3,
+    "max_concurrent_portals": 5,
+    "wait_time_ms": 2000,
+    "wait_time_auto_apply_ms": 1000
+  },
+  "staleness_thresholds": {
+    "max_verified_age_days": 90,
+    "warn_lwd_days_before": 14
+  }
+}

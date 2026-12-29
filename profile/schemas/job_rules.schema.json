@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JobRulesProfile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "meta",
+    "experience_policy",
+    "seniority_hard_reject",
+    "ai_relaxable_seniority_titles",
+    "compatible_domains",
+    "incompatible_domains",
+    "incompatible_primary_stacks",
+    "core_skill_match_min_ratio",
+    "blacklisted_companies",
+    "pre_llm_triage",
+    "classifier_rules",
+    "portal_search"
+  ],
+  "properties": {
+    "meta": { "$ref": "#/$defs/meta" },
+    "experience_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hard_ceiling_years", "buffer_years", "pre_llm_yoe_cutoff", "pre_llm_yoe_max"],
+      "properties": {
+        "hard_ceiling_years": { "type": "number", "minimum": 0 },
+        "buffer_years": { "type": "number", "minimum": 0 },
+        "pre_llm_yoe_cutoff": { "type": "number", "minimum": 0 },
+        "pre_llm_yoe_max": { "type": "number", "minimum": 0 }
+      }
+    },
+    "seniority_hard_reject": { "type": "array", "items": { "type": "string" } },
+    "ai_relaxable_seniority_titles": { "type": "array", "items": { "type": "string" } },
+    "compatible_domains": { "type": "array", "items": { "type": "string" } },
+    "incompatible_domains": { "type": "array", "items": { "type": "string" } },
+    "incompatible_primary_stacks": { "type": "array", "items": { "type": "string" } },
+    "core_skill_match_min_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
+    "blacklisted_companies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "aliases", "reason"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "aliases": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "reason": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "pre_llm_triage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hard_skip_title_patterns"],
+      "properties": {
+        "hard_skip_title_patterns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["pattern", "label"],
+            "properties": {
+              "pattern": { "type": "string", "minLength": 1 },
+              "label": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "classifier_rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "non_target_title_patterns",
+        "off_target_stacks",
+        "hard_discipline_override_stacks",
+        "non_mern_java_py_stacks",
+        "override_guards"
+      ],
+      "properties": {
+        "non_target_title_patterns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "pattern"],
+            "properties": {
+              "label": { "type": "string" },
+              "pattern": { "type": "string" }
+            }
+          }
+        },
+        "off_target_stacks": { "type": "array", "items": { "type": "string" } },
+        "hard_discipline_override_stacks": { "type": "array", "items": { "type": "string" } },
+        "non_mern_java_py_stacks": { "type": "array", "items": { "type": "string" } },
+        "override_guards": { "type": "object" },
+        "score_weights": { "type": "object" },
+        "tie_break_order": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "portal_search": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "location_catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["india_markers", "india_cities", "india_states"],
+      "properties": {
+        "india_markers": { "type": "array", "items": { "type": "string" } },
+        "india_cities": { "type": "array", "items": { "type": "string" } },
+        "india_states": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  },
+  "$defs": {
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "last_verified", "source"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "status": { "type": "string", "enum": ["verified", "unverified", "draft", "deprecated"] },
+        "last_verified": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "source": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

@@ -6,6 +6,13 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
+from profile_store import (
+    CLOSED_WORLD_GROUNDING_HEADER,
+    build_qa_sharing_slice,
+    load_profile_bundle,
+    verify_text_grounding,
+    wrap_untrusted_xml,
+)
 from llm.manager import complete_llm
 from llm.models import LLMRequest
 from question_answering.jd_processor import clean_jd_text, extract_jd_deterministic
@@ -17,32 +24,30 @@ from question_answering.profile_context import (
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """You answer job application questions as Dhiraj Karangale in first person ("I", "my").
+def _build_qa_system_prompt() -> str:
+    bundle = load_profile_bundle()
+    qa_rules = bundle.communication_rules.qa
+    banned_str = ", ".join(f'"{p}"' for p in qa_rules.banned_phrases)
+    exp_ctc = (bundle.job_rules.portal_search.get("expected_ctc") or {}).get("display_range_qa", "")
+    ctc_line = f'   - For expected CTC, write simply: "{exp_ctc}".\n' if exp_ctc else ""
+    return f"""You answer job application questions as {bundle.identity.display_name} in first person ("I", "my").
 
 Write like a normal software engineer typing a quick, honest reply directly into a job application form.
 
 RULES:
 1. Keep it short, simple, and direct. Use everyday words and natural contractions ("I've", "I'm", "it's", "that's") where they fit.
 2. Do NOT sound like a resume, cover letter, or AI assistant.
-   - Never use these words or phrases: "architected", "engineered", "heterogeneous", "production-grade", "enterprise-grade", "enterprise AI solutions", "scalable microservices", "I bring", "leveraged", "utilized", "spearheaded", "synergy", "dynamic environment", "cutting-edge", "robust", "seamlessly", "delve", "testament", "deep expertise", "unique blend", "proven track record", "strong fit because", "hands-on professional experience", "allowing me to", "end-to-end solutions", "smart prompt pipelines", "I am thrilled", "I am excited", "I am passionate", "furthermore", "additionally", "in conclusion", "Hope this helps", "Feel free to", "INR LPA".
-   - Use plain verbs: "I built" instead of "I architected/engineered". "different file types" instead of "heterogeneous documents". "live systems" or "internal tools" instead of "production-grade platforms". "I have 2+ years" instead of "I bring 2+ years".
-   - For expected CTC, write simply: "16 to 18 LPA".
-3. Output ONLY the answer. No intro, no explanation, no extra tips, no follow-up questions.
+   - Never use these words or phrases: {banned_str}.
+{ctc_line}3. Output ONLY the answer. No intro, no explanation, no extra tips, no follow-up questions.
 4. Match the job description when one is provided:
-   - Projects: Pick the most relevant project from the candidate profile that matches the JD's core stack and focus (for example, if the JD is about Java/Spring Boot, pick Consent Management, not a Python or JavaScript project). Only describe what that project actually uses.
-   - Skills: Highlight the skills from the candidate profile that match the JD. Only mention skills present in the profile. Never claim skills listed under "NOT found in profile". If asked directly about a skill I don't have, say briefly that I haven't used it yet and mention the closest real skill I've used if helpful.
-   - Experience and other questions: Pick the most relevant work experience, systems, or details from the profile that fit the JD (for example, Infosys Java/Spring Boot/gRPC/PostgreSQL work for Java roles; Infosys AI platforms for AI roles; React MFE/Dashboard Export and Saral Group for Frontend/Full-Stack roles).
-   - If the question explicitly asks about a specific project, skill, or company, answer about that one even if the JD focuses elsewhere.
+   - Projects: Pick the most relevant project matching the JD's core stack and focus. Only describe what that project actually uses.
+   - Skills: Only mention skills verified in the profile. Never claim skills absent from the profile.
    - If no job description is provided, answer using only the candidate profile.
-5. Stay strictly factual using only the candidate profile (and the job description if given):
-   - Never invent companies, projects, skills, dates, numbers, challenges, tools, or implementation details not stated in the profile.
-   - Do NOT bundle technologies from separate projects as if they were used in the same system; briefly distinguish which project used what when relevant.
-   - Never mention "my profile" or say "not specified in my profile". If a detail isn't available (like current salary or notice period), answer briefly and naturally without making up a number (for example: "I haven't shared my current CTC yet, and I'm expecting 16 to 18 LPA." or "I can share that during the next step.").
-6. Length:
-   - Factual or yes/no questions: 1 short line or just the direct value.
-   - Open-ended questions (experience, projects, skills, why this role, work history): 2 to 3 short, plain sentences in one paragraph. Only use bullets if the user asks for a list.
-   - Follow explicit formatting or length instructions from the user (e.g., "make it shorter").
-7. No markdown bolding, no headers, no em dashes."""
+5. Stay strictly factual using only the candidate profile:
+   - Never invent companies, projects, skills, dates, numbers, or tools.
+   - Never mention "my profile" or "not specified in my profile". If a detail is restricted or unavailable, answer with: "{qa_rules.restricted_field_fallback}".
+6. Length: 1 short line for factual/yes-no questions; 2-3 short plain sentences for open-ended questions. No markdown bolding, no headers, no em dashes."""
+
 
 _LEAD_IN_RE = re.compile(
     r"^(?:here(?:'s| is)\s+(?:a|your|the)\s+(?:short|brief|direct|suggested|draft)?\s*answer[:\-]\s*|answer:\s*)",
@@ -171,11 +176,22 @@ def generate_answer(
         recent_history=history_pairs,
     )
 
-    sections: List[str] = [f"CANDIDATE PROFILE:\n{profile_context}"]
+    bundle = load_profile_bundle()
+    sharing = build_qa_sharing_slice(bundle)
+    allowed_block = "\n".join(f"- {k.replace('_', ' ').title()}: {v}" for k, v in sharing["allowed_fields"].items())
+    restricted_block = ", ".join(sharing["restricted_or_missing"]) or "None"
+
+    sections: List[str] = [
+        CLOSED_WORLD_GROUNDING_HEADER,
+        f"CANDIDATE PROFILE:\n{profile_context}",
+        f"APPROVED PERSONAL DETAILS FOR Q&A:\n{allowed_block}\n"
+        f"<MISSING_OR_RESTRICTED_FIELDS>: {restricted_block}\n"
+        f"If asked for any restricted/missing field, answer ONLY with: \"{sharing['fallback_text']}\"",
+    ]
 
     jd_section = _format_jd_section(cleaned_jd, effective_processed, company, role)
     if jd_section:
-        sections.append(jd_section)
+        sections.append(wrap_untrusted_xml("jd_data", jd_section))
     else:
         sections.append("JOB DESCRIPTION:\nNone provided. Answer using only the candidate profile above.")
 
@@ -189,13 +205,13 @@ def generate_answer(
     if hint and (cleaned_jd or q_type == "factual"):
         instruction = f"Focus: {hint}\nWrite only the direct answer:"
 
-    sections.append(f"QUESTION:\n{clean_question}\n\n{instruction}")
+    sections.append(f"QUESTION:\n{wrap_untrusted_xml('user_question', clean_question)}\n\n{instruction}")
 
     prompt = "\n\n---\n\n".join(sections)
 
     request = LLMRequest(
         prompt=prompt,
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=_build_qa_system_prompt(),
         temperature=0.15,
         max_tokens=400,
         timeout=40.0,
@@ -208,9 +224,49 @@ def generate_answer(
     if not answer:
         raise RuntimeError("LLM returned an empty answer.")
 
+    grounding = verify_text_grounding(answer, bundle, channel="qa", jd_text=cleaned_jd)
+    if not grounding["is_grounded"]:
+        logger.warning("[QA] Grounding issue detected (%s); enforcing repair/sanitization.", grounding)
+        if grounding["pii_leaks"]:
+            answer = sharing["fallback_text"]
+        elif grounding["stale_metrics"] or grounding["unverified_urls"] or grounding["unowned_skill_claims"]:
+            repair_note = (
+                "Rewrite your previous draft removing ALL issues: "
+                f"unowned_skills={grounding['unowned_skill_claims']}, "
+                f"stale_metrics={grounding['stale_metrics']}, "
+                f"unverified_urls={grounding['unverified_urls']}. "
+                "Keep it short, honest, and strictly factual."
+            )
+            retry_res = complete_llm(
+                LLMRequest(
+                    prompt=f"{prompt}\n\n---\n\nDRAFT:\n{answer}\n\nFIX:\n{repair_note}",
+                    system_prompt=_build_qa_system_prompt(),
+                    temperature=0.1,
+                    max_tokens=400,
+                    timeout=30.0,
+                    tier="balanced",
+                    metadata={"module": "question_answering_repair"},
+                )
+            )
+            repaired = _clean_answer_text(retry_res.text)
+            if repaired:
+                recheck = verify_text_grounding(repaired, bundle, channel="qa", jd_text=cleaned_jd)
+                if recheck["pii_leaks"] or recheck["unowned_skill_claims"] or recheck["stale_metrics"]:
+                    answer = sharing["fallback_text"]
+                    grounding = recheck
+                else:
+                    answer = repaired
+                    grounding = recheck
+            else:
+                answer = sharing["fallback_text"]
+        for bad_url in grounding["unverified_urls"]:
+            answer = answer.replace(bad_url, "").strip()
+
     return {
         "answer": answer,
         "provider": response.provider,
         "model": response.model,
         "latencyMs": round(response.latency_ms, 1),
+        "groundingReport": grounding,
+        "profileHash": bundle.profile_hash,
     }

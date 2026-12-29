@@ -15,6 +15,14 @@ _ENV_PATH = os.path.join(_AI_ROOT, ".env")
 load_dotenv(_ENV_PATH, override=False)
 
 
+def _wf_default(flag: str, fallback: bool) -> bool:
+    try:
+        from profile_store import load_profile_bundle
+        return bool(getattr(load_profile_bundle().workflow_policies.resume_creation, flag))
+    except Exception:
+        return fallback
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=_ENV_PATH,
@@ -47,11 +55,11 @@ class Settings(BaseSettings):
     external_resume_auth_token: str = Field(default="", alias="EXTERNAL_RESUME_AUTH_TOKEN")
     node_callback_url: str = Field(default="", alias="NODE_CALLBACK_URL")
 
-    # Feature flags
-    enable_resume_creation: bool = Field(default=True, alias="ENABLE_RESUME_CREATION")
-    require_direct_apply_link: bool = Field(default=False, alias="REQUIRE_DIRECT_APPLY_LINK")
-    reuse_existing_resumes: bool = Field(default=False, alias="REUSE_EXISTING_RESUMES")
-    process_ineligible_resumes: bool = Field(default=False, alias="PROCESS_INELIGIBLE_RESUMES")
+    # Feature flags (env overrides win; defaults come from profile/rules/workflow_policies.json)
+    enable_resume_creation: bool = Field(default_factory=lambda: _wf_default("enable_resume_creation", True), alias="ENABLE_RESUME_CREATION")
+    require_direct_apply_link: bool = Field(default_factory=lambda: _wf_default("require_direct_apply_link", False), alias="REQUIRE_DIRECT_APPLY_LINK")
+    reuse_existing_resumes: bool = Field(default_factory=lambda: _wf_default("reuse_existing_resumes", False), alias="REUSE_EXISTING_RESUMES")
+    process_ineligible_resumes: bool = Field(default_factory=lambda: _wf_default("process_ineligible_resumes", False), alias="PROCESS_INELIGIBLE_RESUMES")
     enable_llm_usage_db_log: bool = Field(default=True, alias="ENABLE_LLM_USAGE_DB_LOG")
     enable_embeddings: bool = Field(default=True, alias="ENABLE_EMBEDDINGS")
     embedding_model_name: str = Field(default="Qwen/Qwen3-Embedding-0.6B", alias="EMBEDDING_MODEL_NAME")

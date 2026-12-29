@@ -13,6 +13,7 @@ import urllib.request
 from agents.coordinator.coordinator import AgentCoordinator, get_default_coordinator
 from agents.core.messages import ResumeCreationRequest
 from llm import AllTokensExhaustedException
+from profile_store import load_profile_bundle
 from shared.job_parsing import VALID_RESUMES
 from shared.resume_models import MAX_OPTIMIZATION_ATTEMPTS, ResumeCreationResult
 
@@ -565,7 +566,8 @@ class ExternalResumeWorkflowRunner:
                         role_category=assessment.role_category if assessment.role_category in VALID_RESUMES else None,
                         context=ctx,
                     )
-                    selected_profile = fb.fit_resume or "MERN"
+                    fb_track = load_profile_bundle().tracks.fallback_track
+                    selected_profile = fb.fit_resume or fb_track
                     secondary_profile = fb.secondary_resume
                     selection_reasoning = (selection_reasoning or fb.reasoning or "").strip()
             else:
@@ -576,7 +578,7 @@ class ExternalResumeWorkflowRunner:
                     role_category=assessment.role_category if assessment.role_category in VALID_RESUMES else None,
                     context=ctx,
                 )
-                selected_profile = fb.fit_resume or "MERN"
+                selected_profile = fb.fit_resume or load_profile_bundle().tracks.fallback_track
                 secondary_profile = fb.secondary_resume
                 selection_reasoning = fb.reasoning or "Closest fallback resume track identified."
 
@@ -643,7 +645,7 @@ class ExternalResumeWorkflowRunner:
                 ctx=ctx,
                 stage_ref=stage_ref,
                 job_input=job_input,
-                profile_name=selected_profile or "MERN",
+                profile_name=selected_profile or load_profile_bundle().tracks.fallback_track,
                 structured_data=structured_data,
                 cleaned_description=assessment.cleaned_description or "",
                 phase_active_start_mono=worker_start_mono,
@@ -703,7 +705,7 @@ class ExternalResumeWorkflowRunner:
         profile_name = (
             override_profile
             if override_profile in VALID_RESUMES
-            else (row.get("selected_profile") if row.get("selected_profile") in VALID_RESUMES else "MERN")
+            else (row.get("selected_profile") if row.get("selected_profile") in VALID_RESUMES else load_profile_bundle().tracks.fallback_track)
         )
 
         stage_ref: Dict[str, Any] = {"stage": "resumed_after_approval"}

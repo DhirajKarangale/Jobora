@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { JobGrid } from "@/pages/eligible-jobs";
 import { Footer } from "@/components/Footer";
+import { ProfileHealthBanner } from "@/components/ProfileHealthBanner";
 import { Analytics } from "@/pages/analytics";
 import { Sidebar } from "@/components/Sidebar";
 import { JobFinder } from "@/pages/job-finder";
@@ -32,6 +33,7 @@ function App() {
             <main className="flex-1 overflow-y-auto">
               <div className="min-h-full flex flex-col">
                 <div className="flex-1">
+                  <ProfileHealthBanner />
                   <Routes>
                     <Route path="/" element={<JobFinder />} />
                     <Route path="/eligible" element={<JobGrid />} />

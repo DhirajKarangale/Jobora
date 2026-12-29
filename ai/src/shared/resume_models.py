@@ -2,7 +2,6 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from shared.scoring_config import (
-    AUTO_ACCEPT_MATCH_SCORE,
     MAX_OPTIMIZATION_ATTEMPTS,
     MAX_PROBABILITY,
     MIN_PROBABILITY,
@@ -10,6 +9,7 @@ from shared.scoring_config import (
     PROBABILITY_MODEL_VERSION,
     SCORING_VERSION,
     TARGET_MATCH_SCORE,
+    get_auto_accept_match_score,
 )
 
 SHORTLISTING_LEVELS = ("LOW", "MEDIUM", "HIGH", "VERY_HIGH")
@@ -106,7 +106,7 @@ class ResumeMatchEvaluation:
 
     def meets_target(self) -> bool:
         score = round(float(self.matching_score or 0.0), 1)
-        if score >= AUTO_ACCEPT_MATCH_SCORE:
+        if score >= get_auto_accept_match_score():
             return True
         return score >= TARGET_MATCH_SCORE and self.shortlisting_chances == "VERY_HIGH"
 

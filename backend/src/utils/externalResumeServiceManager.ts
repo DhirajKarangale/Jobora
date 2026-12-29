@@ -333,11 +333,23 @@ export interface QAAnswerPayload {
   history?: { question: string; answer: string }[];
 }
 
+export interface GroundingReportResult {
+  [key: string]: unknown;
+  is_grounded: boolean;
+  pii_leaks: string[];
+  unverified_urls: string[];
+  stale_metrics: string[];
+  unowned_skill_claims: string[];
+  banned_phrases: string[];
+}
+
 export interface QAAnswerResult {
   answer: string;
   provider?: string;
   model?: string;
   latencyMs?: number;
+  groundingReport?: GroundingReportResult;
+  profileHash?: string;
 }
 
 export async function dispatchQuestionAnswer(
@@ -401,6 +413,8 @@ export interface EmailGenerationResult {
   provider?: string;
   model?: string;
   latencyMs?: number;
+  groundingReport?: GroundingReportResult;
+  profileHash?: string;
 }
 
 export async function dispatchGenerateEmail(

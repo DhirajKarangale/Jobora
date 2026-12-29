@@ -11,47 +11,40 @@ import {
   resolveSectionErrors,
 } from "./sectionResolver.ts";
 
+import { getEducationEntry } from "../../../profile/loader.ts";
+
 /**
  * Fills missing/invalid fields on an open Education inline editor and clicks Save.
  */
 async function fillAndSaveEducationForm(page: Page): Promise<boolean> {
   try {
-    await fillSectionSelectByLabel(page, "\\bschool\\b|\\buniversity\\b|\\bcollege\\b|\\binstitution\\b", [
-      "Savitribai Phule Pune University",
-      "Pune University",
-    ]);
-    await fillSectionTextField(page, "\\bschool\\b|\\buniversity\\b|\\bcollege\\b|\\binstitution\\b", "Savitribai Phule Pune University", {
+    const edu = getEducationEntry();
+    const [startYear, startMonthRaw] = edu.start_date.split("-");
+    const [endYear, endMonthRaw] = edu.end_date.split("-");
+    const startMonth = String(Number(startMonthRaw));
+    const endMonth = String(Number(endMonthRaw));
+    const degreeBase = edu.degree_full.split(" in ")[0] || edu.degree_full;
+
+    await fillSectionSelectByLabel(page, "\\bschool\\b|\\buniversity\\b|\\bcollege\\b|\\binstitution\\b", edu.university_aliases);
+    await fillSectionTextField(page, "\\bschool\\b|\\buniversity\\b|\\bcollege\\b|\\binstitution\\b", edu.university, {
       isTypeahead: true,
     });
 
-    await fillSectionSelectByLabel(page, "\\bdegree\\b", [
-      "Bachelor's Degree",
-      "Bachelor of Engineering",
-      "Bachelor of Technology",
-      "B.E.",
-      "B.Tech",
-      "Bachelor",
-      "Undergraduate",
-    ]);
-    await fillSectionTextField(page, "\\bdegree\\b", "Bachelor of Engineering");
+    await fillSectionSelectByLabel(page, "\\bdegree\\b", [...edu.degree_options, degreeBase, edu.degree_short]);
+    await fillSectionTextField(page, "\\bdegree\\b", degreeBase);
 
-    await fillSectionSelectByLabel(page, "field\\s+of\\s+study|\\bmajor\\b|\\bdiscipline\\b|\\bspecialization\\b", [
-      "Computer Science",
-      "Computer Engineering",
-      "Information Technology",
-      "Engineering",
-    ]);
-    await fillSectionTextField(page, "field\\s+of\\s+study|\\bmajor\\b|\\bdiscipline\\b|\\bspecialization\\b", "Computer Science");
+    await fillSectionSelectByLabel(page, "field\\s+of\\s+study|\\bmajor\\b|\\bdiscipline\\b|\\bspecialization\\b", edu.field_options);
+    await fillSectionTextField(page, "field\\s+of\\s+study|\\bmajor\\b|\\bdiscipline\\b|\\bspecialization\\b", edu.field_of_study);
 
-    await fillSectionDateControls(page, "8", "2020", "6", "2024", false);
+    await fillSectionDateControls(page, startMonth, startYear, endMonth, endYear, false);
     await delay(300);
 
     const saved = await clickSectionSave(page);
     if (saved) return true;
 
     // Fallback: overwrite any invalid School/Degree fields once if first Save kept errors
-    await fillSectionSelectByLabel(page, "\\bschool\\b|\\buniversity\\b|\\bcollege\\b", ["Savitribai Phule Pune University"], true);
-    await fillSectionSelectByLabel(page, "\\bdegree\\b", ["Bachelor's Degree", "Bachelor of Engineering", "Bachelor"], true);
+    await fillSectionSelectByLabel(page, "\\bschool\\b|\\buniversity\\b|\\bcollege\\b", [edu.university], true);
+    await fillSectionSelectByLabel(page, "\\bdegree\\b", [...edu.degree_options, degreeBase], true);
     return await clickSectionSave(page);
   } catch (err) {
     console.error("[LinkedIn AutoApply] Error filling Education form:", err);

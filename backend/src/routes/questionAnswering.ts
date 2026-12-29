@@ -267,6 +267,8 @@ export async function askQuestionHandler(req: Request, res: Response): Promise<v
       answer: aiResult.answer,
       provider: aiResult.provider ?? null,
       model: aiResult.model ?? null,
+      profileHash: aiResult.profileHash ?? null,
+      groundingReport: aiResult.groundingReport ?? null,
     });
 
     if (!saved) {

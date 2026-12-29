@@ -1,0 +1,121 @@
+{
+  "meta": {
+    "id": "private",
+    "status": "draft",
+    "last_verified": "2026-01-01",
+    "source": "example template"
+  },
+  "legal_name": null,
+  "date_of_birth": null,
+  "address": {
+    "line1": null,
+    "city": null,
+    "state": null,
+    "postal_code": null,
+    "country": null
+  },
+  "compensation_current": {
+    "currency": "INR",
+    "annual_ctc_inr": null,
+    "fixed_inr": null,
+    "variable_inr": null,
+    "monthly_in_hand_inr": null
+  },
+  "availability": {
+    "currently_employed": null,
+    "serving_notice": null,
+    "notice_period_days": null,
+    "is_immediate_joiner": null,
+    "last_working_day": null
+  },
+  "eeo_demographics": {
+    "gender": {
+      "value": null,
+      "default_action": "prefer_not_to_say",
+      "preferred_options": [
+        "Prefer not to answer"
+      ]
+    },
+    "pronouns": {
+      "value": null,
+      "default_action": "prefer_not_to_say",
+      "preferred_options": [
+        "Prefer not to answer"
+      ]
+    },
+    "race_ethnicity": {
+      "value": null,
+      "default_action": "prefer_not_to_say",
+      "preferred_options": [
+        "Prefer not to answer"
+      ]
+    },
+    "sexual_orientation": {
+      "value": null,
+      "default_action": "prefer_not_to_say",
+      "preferred_options": [
+        "Prefer not to answer"
+      ]
+    },
+    "veteran_status": {
+      "value": null,
+      "default_action": "prefer_not_to_say",
+      "preferred_options": [
+        "Prefer not to answer"
+      ]
+    },
+    "disability_status": {
+      "value": null,
+      "default_action": "prefer_not_to_say",
+      "preferred_options": [
+        "Prefer not to answer"
+      ]
+    },
+    "hispanic_latino": {
+      "value": null,
+      "default_action": "prefer_not_to_say",
+      "preferred_options": [
+        "Prefer not to answer"
+      ]
+    }
+  },
+  "declarations": {
+    "work_authorized_countries": [],
+    "requires_visa_sponsorship": null,
+    "has_non_compete": null,
+    "has_criminal_history": null,
+    "has_security_clearance": null,
+    "has_outside_business": null,
+    "currently_interviewing": null,
+    "is_military_veteran_service": null,
+    "is_government_affiliated": null,
+    "in_embargoed_country": null,
+    "willing_to_travel": null,
+    "open_to_background_check": null,
+    "age_over_18": null,
+    "contact_references_allowed": null,
+    "accept_terms_and_privacy": null,
+    "has_active_referral": null,
+    "former_employee_generic": null,
+    "vendor_applied_generic": null,
+    "previously_applied_generic": null
+  },
+  "portal_accounts": {
+    "cutshort_matches_for_id": null,
+    "default_application_source": "LinkedIn"
+  },
+  "sharing_policy": {
+    "expose_to_qa": {
+      "expected_ctc": true,
+      "current_city": true,
+      "current_ctc": false,
+      "notice_period": false,
+      "last_working_day": false,
+      "address": false,
+      "date_of_birth": false,
+      "eeo_demographics": false
+    },
+    "expose_to_email": false,
+    "expose_to_frontend": false
+  }
+}

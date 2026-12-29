@@ -10,23 +10,33 @@ import {
   resolveSectionErrors,
 } from "./sectionResolver.ts";
 
+import { getPrimaryRole, loadProfileBundle } from "../../../profile/loader.ts";
+
 /**
  * Fills missing/invalid fields on an open Work Experience inline editor and clicks Save.
  */
 async function fillAndSaveExperienceForm(page: Page): Promise<boolean> {
   try {
-    await fillSectionTextField(page, "\\byour\\s+title\\b|\\bjob\\s+title\\b|\\btitle\\b", "Specialist Programmer");
-    await fillSectionTextField(page, "\\bcompany\\b|\\bemployer\\b", "Infosys", { isTypeahead: true });
-    await fillSectionDateControls(page, "8", "2024", "8", "2026", true);
-    await fillSectionTextField(page, "\\bcity\\b|\\blocation\\b", "Pune, Maharashtra, India", { isTypeahead: true });
+    const bundle = loadProfileBundle();
+    const role = getPrimaryRole(bundle);
+    const [startYear, startMonthRaw] = role.start_date.split("-");
+    const startMonth = String(Number(startMonthRaw));
+    const now = new Date();
+    const endMonth = role.is_current ? String(now.getMonth() + 1) : String(Number((role.end_date ?? role.start_date).split("-")[1]));
+    const endYear = role.is_current ? String(now.getFullYear()) : (role.end_date ?? role.start_date).split("-")[0];
+
+    await fillSectionTextField(page, "\\byour\\s+title\\b|\\bjob\\s+title\\b|\\btitle\\b", role.base_title);
+    await fillSectionTextField(page, "\\bcompany\\b|\\bemployer\\b", role.company, { isTypeahead: true });
+    await fillSectionDateControls(page, startMonth, startYear, endMonth, endYear, role.is_current);
+    await fillSectionTextField(page, "\\bcity\\b|\\blocation\\b", role.resume_location, { isTypeahead: true });
     await delay(300);
 
     const saved = await clickSectionSave(page);
     if (saved) return true;
 
     // Retry once overwriting errored date/city fields if validation still blocked Save
-    await fillSectionTextField(page, "\\bcity\\b|\\blocation\\b", "India", { isTypeahead: true, forceOverwrite: true });
-    await fillSectionDateControls(page, "8", "2024", "8", "2026", true);
+    await fillSectionTextField(page, "\\bcity\\b|\\blocation\\b", bundle.identity.current_location.country, { isTypeahead: true, forceOverwrite: true });
+    await fillSectionDateControls(page, startMonth, startYear, endMonth, endYear, role.is_current);
     return await clickSectionSave(page);
   } catch (err) {
     console.error("[LinkedIn AutoApply] Error filling Work Experience form:", err);

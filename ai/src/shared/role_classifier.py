@@ -14,243 +14,84 @@ from shared.job_parsing import (
 # Signal Lexicons (boundary-safe; noise-stripped before matching)
 # ---------------------------------------------------------------------------
 
-_AI_TITLE_STRONG_RE = re.compile(
-    r"\b(?:"
-    r"ai\s+(?:engineer|developer|software\s+(?:engineer|developer)|full[\s-]?stack\s+(?:engineer|developer)|"
-    r"backend\s+(?:engineer|developer)|product\s+(?:engineer|developer)|platform\s+(?:engineer|developer)|"
-    r"solutions?\s+(?:engineer|architect|developer)|integration\s+(?:engineer|developer)|"
-    r"automation\s+(?:engineer|developer)|workflow\s+(?:engineer|developer)|"
-    r"orchestration\s+(?:engineer|developer)|systems?\s+(?:engineer|developer)|"
-    r"copilot\s+(?:engineer|developer)|agent\s+(?:engineer|developer)|"
-    r"application\s+(?:engineer|developer)|applied\s+(?:engineer|scientist)|"
-    r"prototyping\s+engineer|experience\s+engineer|transformation\s+engineer|scientist|architect|builder)"
-    r"|(?:software|full[\s-]?stack|backend|product|platform|applied|founding|staff|senior|lead|junior|associate)"
-    r"\s+(?:engineer|developer|scientist)\s*[-–—:,/(|]\s*(?:ai|gen\s*ai|generative\s+ai|llm|agentic(?:\s+ai)?|ml|ai/ml|rag|nlp|applied\s+ai|forward\s+deployed)"
-    r"|(?:software|full[\s-]?stack|backend|product|platform|applied|founding|staff|senior|lead|junior|associate)"
-    r"\s+(?:ai|gen\s*ai|generative\s+ai|llm|agentic(?:\s+ai)?|ml|ai/ml|rag|nlp)\s+(?:engineer|developer|architect|scientist|builder)"
-    r"|agentic(?:\s+ai)?\s+(?:engineer|developer|architect|builder|specialist)"
-    r"|applied\s+ai\s*(?:engineer|developer|scientist|architect|lead)?"
-    r"|generative\s+ai\s*(?:engineer|developer|architect|specialist)?"
-    r"|gen\s*ai\s*(?:engineer|developer|architect|specialist)"
-    r"|llm\s*(?:engineer|developer|application\s+engineer|solutions?\s+engineer|platform\s+engineer|architect)"
-    r"|rag\s*(?:engineer|developer|architect)"
-    r"|machine\s+learning\s+(?:engineer|developer|scientist|architect|specialist)"
-    r"|ml\s+(?:engineer|developer|scientist|architect|specialist)"
-    r"|mlops\s+engineer"
-    r"|nlp\s+(?:engineer|scientist|developer)"
-    r"|deep\s+learning\s+(?:engineer|scientist)"
-    r"|computer\s+vision\s+(?:engineer|scientist)"
-    r"|multimodal\s+(?:ai\s+)?(?:engineer|scientist)"
-    r"|voice\s+ai\s+(?:engineer|developer)"
-    r"|forward[\s-]?deploy(?:ed|ment)\s+(?:ai\s+)?(?:software\s+)?(?:engineer|developer|lead|architect)"
-    r"|\bfde\b"
-    r"|knowledge\s+(?:graph\s+)?engineer"
-    r"|context\s+engineer"
-    r"|ai/ml\s+(?:engineer|developer|scientist|architect)"
-    r"|ai\s*/\s*ml\s+(?:engineer|developer|scientist|architect)"
-    r")\b",
-    re.IGNORECASE,
-)
+from profile_store import load_profile_bundle as _load_profile_bundle
 
-# Titles where "AI" merely names a team/product (e.g. "Java Engineer - AI Team")
-_AI_TEAM_ONLY_TITLE_RE = re.compile(
-    r"\b(?:ai\s+team|for\s+ai(?:\s+team|\s+platform)?|ai\s+org|ai\s+division)\b",
-    re.IGNORECASE,
-)
+_RC_CACHE: Dict[str, Any] = {"hash": None}
 
-# Deep AI/ML/Agentic engineering skills (unambiguous signal for AI track)
-_DEEP_AI_KW: Tuple[str, ...] = (
-    "langchain", "langgraph", "llamaindex", "crewai", "autogen", "semantic kernel",
-    "model context protocol", "mcp server", "mcp servers", "mcp tools", "mcp",
-    "google adk", "claude agent sdk", "openai agents sdk", "a2a", "a2a protocol",
-    "agentic ai", "agentic", "agentic workflows", "multi-agent", "ai agent", "ai agents",
-    "autonomous agent", "autonomous agents", "react agent", "react agents",
-    "agent orchestration", "agent memory", "agent harness",
-    "hybrid rag", "agentic rag", "graphrag", "rag pipeline", "rag pipelines",
-    "retrieval-augmented generation", "retrieval augmented generation",
-    "qdrant", "faiss", "pgvector", "pinecone", "chromadb", "weaviate", "milvus",
-    "bm25", "cross-encoder", "reranking", "vector database", "vector db",
-    "langsmith", "langfuse", "ragas", "deepeval", "llm evaluation", "llm evals",
-    "llm-as-a-judge", "ai-as-a-judge", "evals", "ai guardrails", "guardrails",
-    "llm gateway", "prompt injection", "hallucination detection",
-    "fine-tuning", "fine tuning", "lora", "qlora", "peft", "rlhf", "dpo",
-    "model distillation", "quantization", "vllm", "tgi", "ollama", "triton",
-    "pytorch", "tensorflow", "keras", "scikit-learn", "xgboost", "lightgbm",
-    "hugging face", "transformers", "sentence-transformers", "bert", "diffusion",
-    "computer vision", "opencv", "yolo", "object detection",
-    "vlm", "vlms", "vision-language model", "vision-language models",
-    "ocr", "layout-aware ocr", "tesseract", "rapidocr", "idp",
-    "intelligent document processing", "document ai",
-    "faster-whisper", "whisper", "voice ai", "speech-to-text", "text-to-speech",
-    "text-to-sql", "nl2sql", "snowflake cortex", "vertex ai", "aws bedrock", "bedrock",
-    "azure openai", "sagemaker", "mlflow", "kubeflow", "weights & biases", "wandb",
-    "machine learning", "deep learning", "neural networks", "nlp",
-    "natural language processing", "mlops", "llmops", "forward deployed",
-)
 
-# Light AI terms (count as AI when paired with AI title or real AI responsibilities,
-# NOT when isolated next to a full MERN/Java stack!)
-_LIGHT_AI_KW: Tuple[str, ...] = (
-    "llm", "llms", "large language model", "large language models",
-    "genai", "gen ai", "generative ai", "rag", "openai", "openai api",
-    "anthropic", "claude", "gemini", "llama", "mistral", "groq", "cohere",
-    "prompt engineering", "context engineering", "semantic search",
-    "semantic caching", "prompt caching", "structured outputs",
-    "function calling", "tool calling", "embeddings", "embedding",
-    "vector search", "ml", "ai/ml", "artificial intelligence",
-)
+def _sync_classifier_profile() -> None:
+    """Refresh all track/classifier regexes and lexicons whenever `profile/` changes."""
+    bundle = _load_profile_bundle()
+    if _RC_CACHE.get("hash") == bundle.profile_hash:
+        return
+    global _RC_BUNDLE, _JR, _AI_SIG, _MERN_SIG, _JAVA_SIG
+    global _AI_TITLE_STRONG_RE, _AI_TEAM_ONLY_TITLE_RE, _DEEP_AI_KW, _LIGHT_AI_KW, _AI_RESP_RE
+    global _MERN_TITLE_RE, _MERN_CORE_KW, _MERN_SUPPORT_KW, _MERN_RESP_RE
+    global _JAVA_TITLE_RE, _JAVA_CORE_KW, _JAVA_RESP_RE
+    global _NON_TARGET_TITLE_PATTERNS, _OFF_TARGET_STACKS, _HARD_DISCIPLINE_OVERRIDE_STACKS, _NON_MERN_JAVA_PY_STACKS
+    global _PREFERRED_INDIA_CITIES_RE, _OTHER_INDIA_LOC_RE
+    _RC_BUNDLE = bundle
+    _JR = bundle.job_rules
+    _AI_SIG = bundle.tracks.tracks["AI"].signals
+    _MERN_SIG = bundle.tracks.tracks["MERN"].signals
+    _JAVA_SIG = bundle.tracks.tracks["Java"].signals
+    _AI_TITLE_STRONG_RE = re.compile(_AI_SIG["title_regex"], re.IGNORECASE)
+    _AI_TEAM_ONLY_TITLE_RE = re.compile(_AI_SIG["team_only_title_regex"], re.IGNORECASE)
+    _DEEP_AI_KW = tuple(_AI_SIG["deep_keywords"])
+    _LIGHT_AI_KW = tuple(_AI_SIG["light_keywords"])
+    _AI_RESP_RE = re.compile(_AI_SIG["resp_regex"], re.IGNORECASE)
+    _MERN_TITLE_RE = re.compile(_MERN_SIG["title_regex"], re.IGNORECASE)
+    _MERN_CORE_KW = tuple(_MERN_SIG["core_keywords"])
+    _MERN_SUPPORT_KW = tuple(_MERN_SIG["support_keywords"])
+    _MERN_RESP_RE = re.compile(_MERN_SIG["resp_regex"], re.IGNORECASE)
+    _JAVA_TITLE_RE = re.compile(_JAVA_SIG["title_regex"], re.IGNORECASE)
+    _JAVA_CORE_KW = tuple(_JAVA_SIG["core_keywords"])
+    _JAVA_RESP_RE = re.compile(_JAVA_SIG["resp_regex"], re.IGNORECASE)
+    _NON_TARGET_TITLE_PATTERNS = tuple(
+        (p.label, p.pattern) for p in _JR.classifier_rules.non_target_title_patterns
+    )
+    _OFF_TARGET_STACKS = tuple(_JR.classifier_rules.off_target_stacks)
+    _HARD_DISCIPLINE_OVERRIDE_STACKS = tuple(_JR.classifier_rules.hard_discipline_override_stacks)
+    _NON_MERN_JAVA_PY_STACKS = tuple(_JR.classifier_rules.non_mern_java_py_stacks)
+    pref_terms = [c.lower() for c in bundle.preferences.locations.preferred_cities if c.strip()]
+    if "bangalore" in pref_terms and "bengaluru" not in pref_terms:
+        pref_terms.append("bengaluru")
+    _PREFERRED_INDIA_CITIES_RE = re.compile(
+        r"\b(?:" + "|".join(re.escape(t) for t in pref_terms) + r")\b",
+        re.IGNORECASE,
+    ) if pref_terms else re.compile(r"$^")
+    lc = _JR.location_catalog
+    all_india = [x.lower() for x in ((lc.india_markers + lc.india_cities + lc.india_states) if lc else []) if x.strip()]
+    _OTHER_INDIA_LOC_RE = re.compile(
+        r"\b(?:" + "|".join(re.escape(t) for t in all_india) + r")\b",
+        re.IGNORECASE,
+    ) if all_india else re.compile(r"$^")
+    _RC_CACHE["hash"] = bundle.profile_hash
 
-# Responsibility phrases showing real AI/ML/Agentic day-to-day work
-_AI_RESP_RE = re.compile(
-    r"\b(?:"
-    r"(?:build|design|develop|architect|deploy|orchestrate|implement|scale|optimize|evaluate|fine[- ]?tune|train|productionize)"
-    r"[^.;\n]{0,45}"
-    r"(?:multi[- ]?agent|agentic|ai\s+agents?|llm|llms|large\s+language\s+model|rag(?:\s+pipeline)?|"
-    r"retrieval[- ]augmented|genai|generative\s+ai|machine\s+learning|ml\s+models?|deep\s+learning|"
-    r"neural\s+networks?|nlp|computer\s+vision|voice\s+ai|eval(?:s|uation)?\s+(?:harness|pipeline|framework)|"
-    r"prompt\s+(?:engineering|optimization)|context\s+engineering|guardrails|embeddings?|vector\s+(?:db|database|search)|"
-    r"langgraph|langchain|mcp|document\s+ai|ocr|vlm|text[- ]to[- ]sql|nl2sql|foundation\s+model)"
-    r"|(?:llm|rag|agent(?:ic)?|ml|model)\s+(?:evaluation|orchestration|serving|inference|fine[- ]?tuning|deployment|monitoring|observability|grounding)"
-    r")\b",
-    re.IGNORECASE,
-)
 
-# MERN / JS / TS web development signals
-_MERN_TITLE_RE = re.compile(
-    r"\b(?:"
-    r"mern(?:\s+stack)?(?:\s+(?:developer|engineer|full[\s-]?stack))?"
-    r"|full[\s-]?stack\s+(?:developer|engineer|web\s+developer|javascript|typescript|node|react|next\.?js|mean|mern)"
-    r"|front[\s-]?end\s+(?:developer|engineer|software\s+engineer|architect|lead)"
-    r"|ui\s+(?:developer|engineer)"
-    r"|web\s+(?:developer|engineer|application\s+(?:developer|engineer))"
-    r"|react(?:\.js|js)?\s+(?:developer|engineer)"
-    r"|next(?:\.js|js)\s+(?:developer|engineer)"
-    r"|node(?:\.js|js)?\s+(?:developer|engineer|backend)"
-    r"|express(?:\.js|js)?\s+(?:developer|engineer)"
-    r"|nest(?:\.js|js)?\s+(?:developer|engineer)"
-    r"|javascript\s+(?:developer|engineer)"
-    r"|typescript\s+(?:developer|engineer)"
-    r"|angular\s+(?:developer|engineer)"
-    r"|vue(?:\.js|js)?\s+(?:developer|engineer)"
-    r"|product\s+engineer"
-    r"|saas\s+(?:product\s+)?engineer"
-    r")\b",
-    re.IGNORECASE,
-)
-
-_MERN_CORE_KW: Tuple[str, ...] = (
-    "mern", "mern stack", "react", "react.js", "reactjs", "react 18", "react 19",
-    "next.js", "nextjs", "node.js", "nodejs", "express", "express.js", "expressjs",
-    "nestjs", "nest.js", "typescript", "javascript", "es6", "es6+",
-    "redux", "redux toolkit", "zustand", "tanstack query", "react query",
-    "react router", "module federation", "micro-frontend", "micro-frontends",
-    "tailwind", "tailwind css", "vite", "webpack", "graphql",
-    "jest", "react testing library", "frontend", "front-end",
-    "angular", "vue", "vue.js", "svelte", "nuxt", "remix", "trpc", "prisma", "drizzle",
-)
-
-_MERN_SUPPORT_KW: Tuple[str, ...] = (
-    "mongodb", "mongoose", "html", "html5", "css", "css3", "sass", "scss",
-    "sql", "postgresql", "postgres", "mysql", "mssql", "sqlite", "cassandra",
-    "redis", "websockets", "sse", "stripe", "rest api", "rest apis", "bff",
-)
-
-_MERN_RESP_RE = re.compile(
-    r"\b(?:"
-    r"(?:build|design|develop|implement|maintain|optimize|ship|create)"
-    r"[^.;\n]{0,45}"
-    r"(?:react|next\.?js|front[\s-]?end|user\s+interfaces?|ui\s+components?|web\s+app(?:lication)?s?|"
-    r"single[\s-]?page\s+app|spa|node\.?js|express(?:\.js)?|nestjs|graphql|mern|full[\s-]?stack\s+(?:web|feature|app)|"
-    r"micro[\s-]?frontends?|responsive\s+(?:ui|web|design)|typescript|javascript)"
-    r")\b",
-    re.IGNORECASE,
-)
-
-# Java / Spring Boot signals
-_JAVA_TITLE_RE = re.compile(
-    r"\b(?:"
-    r"java\s+(?:developer|engineer|backend|back[\s-]?end|software\s+(?:engineer|developer)|"
-    r"full[\s-]?stack|microservices|spring|web|application|platform)"
-    r"|spring(?:\s+boot)?\s+(?:developer|engineer|backend|microservices)"
-    r"|j2ee\s+(?:developer|engineer)"
-    r"|(?:backend|back[\s-]?end|full[\s-]?stack|software)\s+(?:engineer|developer)\s*[-–—:,/(|]\s*(?:java|spring(?:\s+boot)?)"
-    r"|(?:backend|back[\s-]?end)\s+java\s+(?:engineer|developer)"
-    r")\b",
-    re.IGNORECASE,
-)
-
-_JAVA_CORE_KW: Tuple[str, ...] = (
-    "java", "core java", "java 8", "java 11", "java 17", "java 21", "j2ee", "jakarta ee",
-    "spring boot", "springboot", "spring framework", "spring security", "spring data",
-    "spring data jpa", "spring mvc", "spring cloud", "spring batch", "spring webflux",
-    "hibernate", "jpa", "junit", "junit 5", "junit5", "mockito", "maven", "gradle",
-    "hikaricp", "servlet", "jdbc", "quarkus", "micronaut",
-)
-
-_JAVA_RESP_RE = re.compile(
-    r"\b(?:"
-    r"(?:build|design|develop|implement|maintain|scale|optimize)"
-    r"[^.;\n]{0,45}"
-    r"(?:java\b|spring\s*boot|spring\s+(?:security|data|mvc|cloud|batch)|hibernate|jpa|j2ee|jvm|java\s+microservices?)"
-    r")\b",
-    re.IGNORECASE,
-)
-
-# Incompatible non-AI/non-MERN/non-Java title patterns (hard OTHER block unless genuine AI role)
-_NON_TARGET_TITLE_PATTERNS: Tuple[Tuple[str, str], ...] = (
-    ("php/laravel", r"\b(?:php|laravel|symfony|codeigniter|wordpress|drupal|magento)\b"),
-    ("dotnet/c#", r"\b(?:dot\s*net|\.net|asp\.net|blazor|wpf|winforms)\b|(?<![a-z0-9])c#(?![a-z0-9])"),
-    ("ruby", r"\bruby(?:\s+on\s+rails)?\b|\brails\b"),
-    ("enterprise-low-code", r"\b(?:salesforce|apex|servicenow|shopify|sharepoint|sap|abap|peoplesoft|workday|mulesoft|pega|filemaker|preevision|dynamics\s*365|power\s+platform|power\s+apps|power\s+bi|tableau|copilot\s+studio)\b"),
-    ("rpa", r"\b(?:rpa|uipath|automation\s+anywhere|blue\s+prism)\b"),
-    ("mobile-only", r"\b(?:flutter|dart|react\s+native|ios|swift|swiftui|objective-c|android|kotlin|xamarin|maui)\b"),
-    ("embedded", r"\b(?:embedded|firmware|autosar|vhdl|verilog|fpga|pcb|iot\s+firmware)\b"),
-    ("game/3d/avatar", r"\b(?:unity(?:3d)?|unreal(?:\s+engine)?|godot|blender|three\.?js|webgl|webgpu|avatar|3d\s+(?:engineer|developer|artist|avatar|graphics|rendering|animation)|(?:game|graphics|xr|ar/vr|vr|ar)\s+(?:developer|engineer|programmer))\b"),
-    ("robotics/web3", r"\b(?:robotics\s+(?:engineer|developer)|ros2?|gazebo|blockchain\s+(?:developer|engineer)|solidity|web3)\b"),
-    ("qa/testing", r"\b(?:qa\s+engineer|sdet|test\s+engineer|quality\s+assurance|manual\s+tester|automation\s+tester)\b"),
-    ("non-eng-biz", r"\b(?:business\s+analyst|data\s+analyst|financial\s+analyst|product\s+owner|scrum\s+master|project\s+coordinator|technical\s+writer|content\s+writer|marketing|recruiter|talent\s+acquisition|hr\s+|sales\s+engineer|account\s+executive|customer\s+support|technical\s+support|helpdesk|network\s+engineer|system\s+administrator|sysadmin|database\s+administrator|\bdba\b)\b"),
-    ("data-eng", r"\bdata\s+engineer(?:s|ing)?\b|\betl\s+developer\b|\bbi\s+developer\b"),
-    ("devops/sre", r"\b(?:devops|site\s+reliability|\bsre\b|platform\s+sre|cloud\s+administrator|infrastructure\s+engineer)\b"),
-    ("pure-c++/go/rust/scala/elixir", r"(?<![a-z0-9])(?:c\+\+|cpp)(?![a-z0-9])|\bgolang\b|\bgo\s+(?:developer|engineer|backend)\b|\brust\s+(?:developer|engineer)\b|\bscala\s+(?:developer|engineer)\b|\belixir\s+(?:developer|engineer)\b"),
-    ("pure-python-non-ai", r"\b(?:django|flask|odoo)\s+(?:developer|engineer)\b"),
-)
-
-# Off-target mandatory backend stacks (if NOT paired with real AI engineering)
-_OFF_TARGET_STACKS: Tuple[str, ...] = (
-    "php", "laravel", "symfony", "codeigniter", "wordpress", "drupal", "magento",
-    "c#", ".net", ".net core", "asp.net", "asp.net core", "entity framework", "blazor",
-    "ruby", "ruby on rails", "rails", "elixir", "phoenix",
-    "salesforce", "apex", "servicenow", "sap", "abap", "shopify", "liquid",
-    "sharepoint", "spfx", "uipath", "rpa", "power platform", "copilot studio",
-    "swift", "objective-c", "swiftui", "ios", "kotlin", "android", "android sdk",
-    "flutter", "dart", "react native", "xamarin", "maui",
-    "autosar", "preevision", "vhdl", "verilog", "embedded c", "filemaker",
-    "power bi", "tableau", "informatica", "talend", "ssis", "ssrs", "denodo",
-    "unity", "unity3d", "unreal", "unreal engine", "godot", "blender", "maya",
-    "three.js", "threejs", "webgl", "webgpu", "opengl", "vulkan", "directx",
-    "shader", "shaders", "hlsl", "glsl", "viseme", "visemes", "blendshape",
-    "blendshapes", "lip sync", "3d avatar", "real-time avatar", "talking avatar",
-    "avatar development", "3d rendering", "3d animation", "3d modeling", "rigging",
-    "motion capture", "mocap", "arkit", "arcore", "ar/vr", "mixed reality",
-    "metaverse", "spatial computing", "webrtc", "livekit", "agora", "mediasoup",
-    "janus", "gstreamer", "ros", "ros2", "gazebo", "lidar", "slam", "robotics",
-    "solidity", "smart contracts", "web3", "blockchain", "elixir", "phoenix",
-    "erlang", "cobol", "mainframe", "htmx", "teradata", "hadoop", "sap ecc",
-    "microsoft dynamics", "dynamics 365", "kingdee", "gainsight", "adobe analytics",
-)
-
-# Specialized disciplines/engines that make a role non-target EVEN IF paired with AI/LLM/STT/TTS keywords
-_HARD_DISCIPLINE_OVERRIDE_STACKS: Tuple[str, ...] = (
-    "unity", "unity3d", "unreal", "unreal engine", "godot", "blender", "maya",
-    "three.js", "threejs", "webgl", "webgpu", "opengl", "vulkan", "directx",
-    "shader", "shaders", "hlsl", "glsl", "viseme", "visemes", "blendshape",
-    "blendshapes", "lip sync", "3d avatar", "real-time avatar", "talking avatar",
-    "avatar development", "3d rendering", "3d animation", "3d modeling", "rigging",
-    "motion capture", "mocap", "arkit", "arcore", "ar/vr", "mixed reality",
-    "metaverse", "spatial computing", "webrtc", "livekit", "agora", "mediasoup",
-    "janus", "gstreamer", "ros", "ros2", "gazebo", "lidar", "slam",
-    "solidity", "smart contracts", "web3", "blockchain",
-)
+_RC_BUNDLE: Any = None
+_JR: Any = None
+_AI_SIG: Dict[str, Any] = {}
+_MERN_SIG: Dict[str, Any] = {}
+_JAVA_SIG: Dict[str, Any] = {}
+_AI_TITLE_STRONG_RE = re.compile(r"$^")
+_AI_TEAM_ONLY_TITLE_RE = re.compile(r"$^")
+_DEEP_AI_KW: Tuple[str, ...] = ()
+_LIGHT_AI_KW: Tuple[str, ...] = ()
+_AI_RESP_RE = re.compile(r"$^")
+_MERN_TITLE_RE = re.compile(r"$^")
+_MERN_CORE_KW: Tuple[str, ...] = ()
+_MERN_SUPPORT_KW: Tuple[str, ...] = ()
+_MERN_RESP_RE = re.compile(r"$^")
+_JAVA_TITLE_RE = re.compile(r"$^")
+_JAVA_CORE_KW: Tuple[str, ...] = ()
+_JAVA_RESP_RE = re.compile(r"$^")
+_NON_TARGET_TITLE_PATTERNS: Tuple[Tuple[str, str], ...] = ()
+_OFF_TARGET_STACKS: Tuple[str, ...] = ()
+_HARD_DISCIPLINE_OVERRIDE_STACKS: Tuple[str, ...] = ()
+_NON_MERN_JAVA_PY_STACKS: Tuple[str, ...] = ()
+_PREFERRED_INDIA_CITIES_RE = re.compile(r"$^")
+_OTHER_INDIA_LOC_RE = re.compile(r"$^")
 
 # Noise cleanup helpers so isolated English/domain words never trigger false positives
 _NON_AI_AGENT_RE = re.compile(
@@ -272,9 +113,7 @@ _NON_AI_FDE_CONTEXT_RE = re.compile(
     r"\b(?:mechanical|electrical|civil|hardware|network|field\s+service|hvac|manufacturing|fiber|telecom\s+tower)\b",
     re.IGNORECASE,
 )
-_NON_MERN_JAVA_PY_STACKS: Tuple[str, ...] = (
-    "python", "django", "flask", "fastapi", "celery", "go", "golang", "rust", "scala", "c++", "c/c++",
-)
+_sync_classifier_profile()
 
 
 def _clean_text_for_classification(text: str) -> str:
@@ -354,19 +193,7 @@ def _extract_location_signals(
     return loc, " | ".join(extra_loc_parts)
 
 
-_PREFERRED_INDIA_CITIES_RE = re.compile(
-    r"\b(?:bangalore|bengaluru|pune|hyderabad)\b",
-    re.IGNORECASE,
-)
-_OTHER_INDIA_LOC_RE = re.compile(
-    r"\b(?:india|pan[\s-]?india|anywhere\s+in\s+india|across\s+india|"
-    r"mumbai|navi\s+mumbai|thane|chennai|delhi|new\s+delhi|ncr|gurugram|gurgaon|"
-    r"noida|greater\s+noida|ghaziabad|faridabad|kolkata|calcutta|ahmedabad|gandhinagar|"
-    r"kochi|cochin|thiruvananthapuram|trivandrum|coimbatore|jaipur|indore|chandigarh|"
-    r"mohali|panchkula|nagpur|bhubaneswar|visakhapatnam|vizag|mysuru|mysore|"
-    r"mangaluru|mangalore|vadodara|baroda|surat|lucknow|patna|bhopal|madurai|nashik|aurangabad)\b",
-    re.IGNORECASE,
-)
+# Location regexes are rebuilt live inside `_sync_classifier_profile()`.
 _REMOTE_RE = re.compile(r"\b(?:remote|work\s+from\s+home|wfh|telecommute|distributed\s+team)\b", re.IGNORECASE)
 _WORLDWIDE_REMOTE_RE = re.compile(
     r"\b(?:worldwide|global(?:ly)?|anywhere(?:\s+in\s+the\s+world)?|international|apac|asia[\s-]?pacific|remote\s*[-–—:(]\s*global)\b",
@@ -410,11 +237,9 @@ def evaluate_location_fit(
     raw_text: str = "",
     rules_config: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Evaluate location compatibility using tiered flexibility:
-    - AI: maximum flexibility (never rejects solely for location; flags non-India as STRETCH).
-    - MERN: moderate flexibility (allows all India cities + unrestricted/APAC/worldwide remote; rejects explicit non-India).
-    - Java: strict (prefers BLR/PNQ/HYD & India/worldwide remote; flags other India cities as STRETCH; rejects non-India).
+    """Evaluate location compatibility using tiered flexibility backed live by `profile/`.
     """
+    _sync_classifier_profile()
     cfg = rules_config or {}
     tier_cfg = (cfg.get("role_tiers") or {}).get(category, {})
     allow_non_india = bool(tier_cfg.get("allow_non_india_location", category == "AI"))
@@ -434,8 +259,46 @@ def evaluate_location_fit(
             "reason": "Location not specified; verify remote/India eligibility.",
         }
 
-    is_preferred_city = bool(_PREFERRED_INDIA_CITIES_RE.search(combined))
-    is_other_india = bool(_OTHER_INDIA_LOC_RE.search(combined))
+    from profile_store import load_profile_bundle as _load_pb
+
+    _pb = _load_pb()
+    _pref_cities = [c.title() for c in _pb.preferences.locations.preferred_cities]
+    _pref_cities_label = "/".join(_pref_cities)
+    _pref_terms = [c.lower() for c in _pb.preferences.locations.preferred_cities if c.strip()]
+    if "bangalore" in _pref_terms and "bengaluru" not in _pref_terms:
+        _pref_terms.append("bengaluru")
+    _pref_cities_re = re.compile(
+        r"\b(?:" + "|".join(re.escape(t) for t in _pref_terms) + r")\b",
+        re.IGNORECASE,
+    ) if _pref_terms else _PREFERRED_INDIA_CITIES_RE
+    _blocked_geo = [
+        x.lower() for x in (*_pb.preferences.locations.explicit_no_cities, *_pb.preferences.locations.explicit_no_states)
+    ]
+    if any(b and re.search(rf"\b{re.escape(b)}\b", combined.lower()) for b in _blocked_geo) and not _REMOTE_RE.search(combined):
+        return {
+            "status": "REJECT",
+            "is_remote": False,
+            "is_india": True,
+            "is_preferred_city": False,
+            "is_restricted_non_india": False,
+            "location": loc or combined,
+            "reason": f"Location '{loc or combined}' is explicitly excluded in preferences.locations.",
+        }
+
+    _locCat = _pb.job_rules.location_catalog
+    if _locCat and (_locCat.india_markers or _locCat.india_cities or _locCat.india_states):
+        _all_india_toks = [
+            x.lower() for x in (*_locCat.india_markers, *_locCat.india_cities, *_locCat.india_states) if x.strip()
+        ]
+        _other_india_re = re.compile(
+            r"\b(?:" + "|".join(re.escape(t) for t in _all_india_toks) + r")\b",
+            re.IGNORECASE,
+        )
+    else:
+        _other_india_re = _OTHER_INDIA_LOC_RE
+
+    is_preferred_city = bool(_pref_cities_re.search(combined))
+    is_other_india = bool(_other_india_re.search(combined))
     is_india = is_preferred_city or is_other_india
     is_remote = bool(_REMOTE_RE.search(combined))
     is_worldwide = bool(_WORLDWIDE_REMOTE_RE.search(combined))
@@ -474,7 +337,7 @@ def evaluate_location_fit(
                 "is_preferred_city": False,
                 "is_restricted_non_india": False,
                 "location": loc or combined,
-                "reason": f"Location '{loc or combined}' is in India but outside primary cities (Bangalore/Pune/Hyderabad).",
+                "reason": f"Location '{loc or combined}' is in India but outside primary cities ({_pref_cities_label}).",
             }
         return {
             "status": "FLEXIBLE_ALLOW",
@@ -529,6 +392,7 @@ def classify_job_role(
     Analyzes actual job title, domain, required_core_skills, and responsibilities —
     NOT isolated keywords, AI coding tools (Cursor/Copilot), or preferred/bonus mentions.
     """
+    _sync_classifier_profile()
     portal_role = _clean_portal_role(job_role)
     structured_role = str(structured_data.get("role") or "").strip()
     if structured_role.lower() == "not provided":

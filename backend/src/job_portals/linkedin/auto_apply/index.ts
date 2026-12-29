@@ -9,8 +9,9 @@ import { isWorkExperienceStep, hasWorkExperienceErrors, handleWorkExperienceErro
 import { isEducationStep, hasEducationErrors, handleEducationErrors } from "./education.ts";
 import { handleSafetyReminderModal } from "./safety.ts";
 import { trackAndClosePopups } from "../../../utils/popupManager.ts";
+import { getResumeDownloadFilename } from "../../../profile/loader.ts";
 
-export async function handleEasyApply(page: Page, jobId: string, targetResumeName: string = "DhirajKarangale.pdf"): Promise<boolean> {
+export async function handleEasyApply(page: Page, jobId: string, targetResumeName: string = getResumeDownloadFilename()): Promise<boolean> {
   // Ensure esbuild/tsx __name helper is always defined in the page context
   try {
     await page.evaluateOnNewDocument(() => {

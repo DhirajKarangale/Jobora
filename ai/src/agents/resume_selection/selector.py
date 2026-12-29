@@ -6,47 +6,40 @@ from shared.job_parsing import (
     _contains_token,
     _strip_ai_noise,
 )
+from profile_store import load_profile_bundle as _load_pb
 from shared.role_classifier import classify_job_role
 
-# Keyword families aligned faithfully to the 3 content-verified resumes:
-# - AI (Resume_DhirajKarangale_AI.txt): AI/Agentic/LLM/RAG/Evals/ML/FDE + Python/FastAPI + light React/Node/SQL
-# - MERN (Resume_DhirajKarangale_MERN.txt): React/Next.js/TS/Node.js/Express.js/NestJS/GraphQL/MongoDB/SQL + light AI
-# - Java (Resume_DhirajKarangale_Java.txt): Java 17/21/Spring Boot/Security/JPA/Hibernate/JUnit/Distributed + light React/AI
-_DEEP_AI_KW = (
-    "langchain", "langgraph", "mcp", "model context protocol", "google adk",
-    "claude agent sdk", "a2a", "agentic", "multi-agent", "react agent", "react agents",
-    "hybrid rag", "qdrant", "faiss", "pgvector", "pinecone", "bm25", "tf-idf",
-    "cross-encoder", "reranking", "langsmith", "langfuse", "ragas", "deepeval",
-    "llm evaluation", "llm evals", "llm-as-a-judge", "ai-as-a-judge", "evals",
-    "ocr", "vlm", "tesseract", "rapidocr", "faster-whisper", "voice ai", "stt", "tts",
-    "pytorch", "tensorflow", "hugging face", "snowflake cortex", "vertex ai", "bedrock",
-    "text-to-sql", "nl2sql", "agent memory", "llm gateway", "forward deployed", "fde",
-    "machine learning", "deep learning", "nlp", "computer vision", "mlops",
-)
-_LIGHT_AI_KW = (
-    "llm", "llms", "genai", "generative ai", "rag", "openai", "claude", "gemini",
-    "prompt engineering", "context engineering", "semantic caching", "prompt caching",
-    "structured outputs", "embeddings", "vector database", "vector db", "ai", "ml",
-    "fastapi", "python",
-)
-_JAVA_SPRING_KW = (
-    "java", "spring boot", "springboot", "spring", "spring security", "spring data",
-    "spring data jpa", "spring mvc", "hibernate", "jpa", "junit", "junit 5", "mockito",
-    "hikaricp", "j2ee", "maven", "gradle", "concurrency", "multithreading",
-)
-_MERN_EXCLUSIVE_KW = (
-    "express", "express.js", "expressjs", "nestjs", "nest.js", "next.js", "nextjs",
-    "graphql", "kubernetes", "k8s", "cassandra", "sqlite", "stripe", "jest",
-    "react testing library", "module federation", "micro-frontend", "micro-frontends",
-    "zustand", "tailwind", "tailwind css", "vite", "html", "html5", "css", "css3",
-    "mern", "cloudinary", "bff", "framer motion", "mongodb",
-)
-_SHARED_DB_DIST_BOTH_KW = (
-    "mysql", "mssql", "acid", "cte", "ctes", "redis streams", "dlq",
-    "dead-letter", "outbox", "idempotency", "rate limiting", "grpc", "protobuf", "microservices",
-)
-_JAVA_LEANING_KW = ("distributed systems", "system design", "dsa", "kafka", "b-tree", "explain analyze")
-_SHARED_CORE_KW = ("sql", "postgresql", "postgres", "redis", "rest", "rest api", "sse", "websockets")
+_SEL_CACHE: Dict[str, Any] = {"hash": None}
+_DEEP_AI_KW: Tuple[str, ...] = ()
+_LIGHT_AI_KW: Tuple[str, ...] = ()
+_JAVA_SPRING_KW: Tuple[str, ...] = ()
+_MERN_EXCLUSIVE_KW: Tuple[str, ...] = ()
+_SHARED_DB_DIST_BOTH_KW: Tuple[str, ...] = ()
+_JAVA_LEANING_KW: Tuple[str, ...] = ()
+_SHARED_CORE_KW: Tuple[str, ...] = ()
+
+
+def _sync_selector_profile() -> None:
+    """Refresh track keyword lists dynamically whenever `profile/` changes."""
+    bundle = _load_pb()
+    if _SEL_CACHE.get("hash") == bundle.profile_hash:
+        return
+    global _DEEP_AI_KW, _LIGHT_AI_KW, _JAVA_SPRING_KW
+    global _MERN_EXCLUSIVE_KW, _SHARED_DB_DIST_BOTH_KW, _JAVA_LEANING_KW, _SHARED_CORE_KW
+    ai_sig = bundle.tracks.tracks["AI"].signals
+    mern_sig = bundle.tracks.tracks["MERN"].signals
+    java_sig = bundle.tracks.tracks["Java"].signals
+    _DEEP_AI_KW = tuple(ai_sig.get("deep_keywords") or ())
+    _LIGHT_AI_KW = tuple(ai_sig.get("light_keywords") or ())
+    _JAVA_SPRING_KW = tuple(java_sig.get("core_keywords") or ())
+    _MERN_EXCLUSIVE_KW = tuple(mern_sig.get("selector_exclusive_keywords") or mern_sig.get("core_keywords") or ())
+    _JAVA_LEANING_KW = tuple(java_sig.get("selector_leaning_keywords") or ())
+    _SHARED_CORE_KW = tuple(java_sig.get("selector_shared_core_keywords") or ())
+    _SHARED_DB_DIST_BOTH_KW = tuple(java_sig.get("selector_shared_db_dist_keywords") or ())
+    _SEL_CACHE["hash"] = bundle.profile_hash
+
+
+_sync_selector_profile()
 
 
 def _normalize_resume_choice(raw: str) -> Optional[str]:
@@ -111,6 +104,7 @@ def _pick_secondary_resume(
     raw_text: str = "",
     role_info: Optional[Dict[str, Any]] = None,
 ) -> Optional[str]:
+    _sync_selector_profile()
     info = role_info or classify_job_role(structured_data, job_role=job_role, raw_text=raw_text)
     sec_cat = info.get("secondary_category")
     if sec_cat in VALID_RESUMES and sec_cat != primary:
@@ -152,6 +146,7 @@ def select_resume_deterministically(
     - MERN / JS-TS / Frontend / Node.js roles -> 'MERN' (verified React/Node/Express/Next/MongoDB/SQL resume)
     - Java / Spring Boot / Java Full-Stack roles -> 'Java' (verified Java/Spring/JPA/Hibernate/React resume)
     """
+    _sync_selector_profile()
     role_info = classify_job_role(structured_data, job_role=job_role, raw_text=raw_text)
 
     if role_category in VALID_RESUMES:

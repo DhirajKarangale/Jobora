@@ -29,6 +29,8 @@ export interface EmailGenerationDTO {
   errorMessage: string | null;
   provider: string | null;
   model: string | null;
+  profileHash: string | null;
+  groundingReport: Record<string, unknown> | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -50,6 +52,8 @@ CREATE TABLE IF NOT EXISTS email_generations (
   client_request_id UUID,
   provider TEXT,
   model TEXT,
+  profile_hash TEXT,
+  grounding_report JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -57,7 +61,9 @@ CREATE TABLE IF NOT EXISTS email_generations (
 ALTER TABLE email_generations
   ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'completed',
   ADD COLUMN IF NOT EXISTS error_message TEXT,
-  ADD COLUMN IF NOT EXISTS client_request_id UUID;
+  ADD COLUMN IF NOT EXISTS client_request_id UUID,
+  ADD COLUMN IF NOT EXISTS profile_hash TEXT,
+  ADD COLUMN IF NOT EXISTS grounding_report JSONB;
 
 ALTER TABLE email_generations
   ALTER COLUMN subject SET DEFAULT '',
@@ -77,7 +83,7 @@ CREATE INDEX IF NOT EXISTS idx_email_generations_updated_at
 const SELECT_COLUMNS = `
   id, title, company, role, recruiter_name, extra_details, jd_text,
   subject, body, suggested_resume, status, error_message, provider, model,
-  created_at, updated_at
+  profile_hash, grounding_report, created_at, updated_at
 `;
 
 let tablesEnsurePromise: Promise<void> | null = null;
@@ -160,6 +166,8 @@ function mapEmailRow(row: Record<string, any>): EmailGenerationDTO {
     errorMessage: row.error_message ?? null,
     provider: row.provider ?? null,
     model: row.model ?? null,
+    profileHash: row.profile_hash ?? null,
+    groundingReport: row.grounding_report && typeof row.grounding_report === "object" ? row.grounding_report : null,
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
   };
@@ -357,6 +365,8 @@ export async function completeEmailSession(
     suggestedResume?: SuggestedResumeDTO | null;
     provider?: string | null;
     model?: string | null;
+    profileHash?: string | null;
+    groundingReport?: Record<string, unknown> | null;
     rawInput?: string | null;
   }
 ): Promise<EmailGenerationDTO | null> {
@@ -390,6 +400,8 @@ export async function completeEmailSession(
         error_message = NULL,
         provider = $10,
         model = $11,
+        profile_hash = $12,
+        grounding_report = $13::jsonb,
         updated_at = NOW()
     WHERE id = $1::uuid
     RETURNING ${SELECT_COLUMNS};
@@ -406,6 +418,8 @@ export async function completeEmailSession(
       input.suggestedResume ? JSON.stringify(input.suggestedResume) : null,
       input.provider ?? null,
       input.model ?? null,
+      input.profileHash ?? null,
+      input.groundingReport ? JSON.stringify(input.groundingReport) : null,
     ]
   );
 

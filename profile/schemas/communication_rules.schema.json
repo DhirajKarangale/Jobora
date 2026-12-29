@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CommunicationRulesProfile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meta", "email", "qa", "sharing_policy", "plain_english_replacements"],
+  "properties": {
+    "meta": { "$ref": "#/$defs/meta" },
+    "email": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signature_template", "signature_link_order", "banned_phrases", "max_profile_chars", "max_jd_chars", "word_range", "max_bold_phrases", "max_achievements", "subject_word_range"],
+      "properties": {
+        "signature_template": { "type": "string" },
+        "signature_link_order": { "type": "array", "items": { "type": "string" } },
+        "banned_phrases": { "type": "array", "items": { "type": "string" } },
+        "max_profile_chars": { "type": "integer", "minimum": 100 },
+        "max_jd_chars": { "type": "integer", "minimum": 100 },
+        "word_range": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
+        "max_bold_phrases": { "type": "integer", "minimum": 0 },
+        "max_achievements": { "type": "integer", "minimum": 0 },
+        "subject_word_range": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
+      }
+    },
+    "qa": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["banned_phrases", "expected_ctc_format", "missing_field_fallback", "restricted_field_fallback", "max_history_turns"],
+      "properties": {
+        "banned_phrases": { "type": "array", "items": { "type": "string" } },
+        "expected_ctc_format": { "type": "string" },
+        "missing_field_fallback": { "type": "string" },
+        "restricted_field_fallback": { "type": "string" },
+        "max_history_turns": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "sharing_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expose_to_qa", "expose_to_email", "expose_to_resume", "expose_to_frontend", "expose_to_auto_apply", "never_expose_to_llm"],
+      "properties": {
+        "expose_to_qa": { "type": "array", "items": { "type": "string" } },
+        "expose_to_email": { "type": "array", "items": { "type": "string" } },
+        "expose_to_resume": { "type": "array", "items": { "type": "string" } },
+        "expose_to_frontend": { "type": "array", "items": { "type": "string" } },
+        "expose_to_auto_apply": { "type": "array", "items": { "type": "string" } },
+        "never_expose_to_llm": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "plain_english_replacements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to"],
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "last_verified", "source"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "status": { "type": "string", "enum": ["verified", "unverified", "draft", "deprecated"] },
+        "last_verified": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "source": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

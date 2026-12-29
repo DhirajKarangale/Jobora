@@ -55,9 +55,16 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
         preferred_applicable: bool = True,
     ) -> float:
         """Direct calculation helper compatible with `selection_probability_fn` callbacks."""
-        min_p = float(self.config.get("min_probability", 2.0))
-        max_p = float(self.config.get("max_probability", 88.0))
-        inelig_cap = float(self.config.get("ineligible_cap", 30.0))
+        from shared.scoring_config import (
+            INCOMPLETE_JD_PROBABILITY_CAP,
+            INELIGIBLE_PROBABILITY_CAP,
+            MAX_PROBABILITY,
+            MIN_PROBABILITY,
+        )
+
+        min_p = float(self.config.get("min_probability", MIN_PROBABILITY))
+        max_p = float(self.config.get("max_probability", MAX_PROBABILITY))
+        inelig_cap = float(self.config.get("ineligible_cap", INELIGIBLE_PROBABILITY_CAP))
         return float(
             compute_selection_probability_breakdown(
                 matching_score=matching_score,
@@ -124,9 +131,16 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
             req = request
             mr = req.match_result
 
-        min_p = float(self.config.get("min_probability", 2.0))
-        max_p = float(self.config.get("max_probability", 88.0))
-        inelig_cap = float(self.config.get("ineligible_cap", 30.0))
+        from shared.scoring_config import (
+            INCOMPLETE_JD_PROBABILITY_CAP,
+            INELIGIBLE_PROBABILITY_CAP,
+            MAX_PROBABILITY,
+            MIN_PROBABILITY,
+        )
+
+        min_p = float(self.config.get("min_probability", MIN_PROBABILITY))
+        max_p = float(self.config.get("max_probability", MAX_PROBABILITY))
+        inelig_cap = float(self.config.get("ineligible_cap", INELIGIBLE_PROBABILITY_CAP))
 
         dim_scores = mr.dimension_scores if (mr is not None and mr.dimension_scores) else None
         pref_applicable = (
@@ -154,7 +168,7 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
         sel_prob = float(breakdown["selection_probability"])
         factors = dict(breakdown["factors"])
         if req.is_incomplete_jd:
-            sel_prob = min(sel_prob, 28.0)
+            sel_prob = min(sel_prob, float(self.config.get("incomplete_jd_cap", INCOMPLETE_JD_PROBABILITY_CAP)))
             factors["incomplete_jd_capped"] = True
             factors["final_selection_probability"] = sel_prob
 

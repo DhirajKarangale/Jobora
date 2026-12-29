@@ -39,8 +39,13 @@ backend/
     │   ├── instahyre/                    # Scraper + apply flow (reuses LinkedIn apply helpers)
     │   ├── wellfound/                    # Scraper
     │   └── cutshort/                     # Scraper + apply flow
+    ├── profile/
+    │   ├── types.ts                      # Typed interfaces for centralized ../profile/ JSON files
+    │   ├── loader.ts                     # mtime + SHA-256 cached loader, public snapshot & health check
+    │   └── resolver.ts                   # $ref resolver, skill/availability/comfort checks for auto-apply
     ├── routes/
     │   ├── index.ts                      # Mounts all /api routes
+    │   ├── profile.ts                    # PII-free /api/profile/{public,tracks,health} endpoints
     │   ├── automation.ts                 # Scraping, AI worker, embedding status, & pending-jobs queue
     │   ├── eligibleJobs.ts               # Eligible jobs & status updates
     │   ├── analytics.ts                  # Aggregated metrics & filter options
@@ -52,7 +57,6 @@ backend/
         ├── aiWorkerManager.ts            # Spawns/stops ai/src/main.py & tracks per-worker states
         ├── externalResumeServiceManager.ts # Spawns/proxies ai/src/external_resume/service.py (port 2405)
         ├── automationState.ts            # Shared scraping process state & event emitter
-        ├── auto_apply_answers.json       # Pre-configured answers for auto-apply forms
         ├── browserManager.ts             # Local Microsoft Edge launcher (port 9222)
         ├── constants.ts                  # Portal URLs, blacklist, job status enum, host checks
         ├── jobDuplicateChecker.ts        # DB + Redis + in-flight deduplication

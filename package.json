@@ -4,6 +4,8 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:backend": "npm --prefix backend run dev",
-    "dev:frontend": "npm --prefix frontend run dev"
+    "dev:frontend": "npm --prefix frontend run dev",
+    "profile:validate": "node scripts/profile-cli.mjs validate",
+    "profile:export": "node scripts/profile-cli.mjs export"
   }
 }

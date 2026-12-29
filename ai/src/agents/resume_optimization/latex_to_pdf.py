@@ -40,72 +40,39 @@ _COMPACT_BLOCK_RE = re.compile(
     flags=re.DOTALL,
 )
 
-# Progressive, ATS-safe spacing overrides (genuinely tighter than base 0.35in / 0.20in layout)
-_LAYOUT_LEVELS = (
-    {
-        "name": "level_1_tight_margins",
-        "geometry": (
+from profile_store import load_profile_bundle
+
+def _build_layout_levels():
+    levels = []
+    for lv in load_profile_bundle().resume_layout_rules.layout_tightening_levels:
+        m = lv["margins"]
+        geo = (
             "\\geometry{\n"
             "    letterpaper,\n"
-            "    left=0.29in,\n"
-            "    right=0.29in,\n"
-            "    top=0.17in,\n"
-            "    bottom=0.15in,\n"
+            f"    left={m['left']},\n"
+            f"    right={m['right']},\n"
+            f"    top={m['top']},\n"
+            f"    bottom={m['bottom']},\n"
             "    headheight=0pt,\n"
             "    headsep=0pt\n"
             "}"
-        ),
-        "itemize_itemsep": "0.9pt",
-        "itemize_topsep": "0.8pt",
-        "skills_itemsep": "0.9pt",
-        "skills_topsep": "0.8pt",
-        "section_spacing": r"\titlespacing*{\section}{0pt}{3.2pt}{1.5pt}",
-        "subsection_spacing": r"\titlespacing*{\subsection}{0pt}{2.0pt}{0.6pt}",
-        "body_override": r"\linespread{0.97}\selectfont",
-    },
-    {
-        "name": "level_2_compact_spacing",
-        "geometry": (
-            "\\geometry{\n"
-            "    letterpaper,\n"
-            "    left=0.26in,\n"
-            "    right=0.26in,\n"
-            "    top=0.15in,\n"
-            "    bottom=0.14in,\n"
-            "    headheight=0pt,\n"
-            "    headsep=0pt\n"
-            "}"
-        ),
-        "itemize_itemsep": "0.4pt",
-        "itemize_topsep": "0.4pt",
-        "skills_itemsep": "0.4pt",
-        "skills_topsep": "0.4pt",
-        "section_spacing": r"\titlespacing*{\section}{0pt}{2.2pt}{1.0pt}",
-        "subsection_spacing": r"\titlespacing*{\subsection}{0pt}{1.4pt}{0.35pt}",
-        "body_override": r"\fontsize{9.4}{10.7}\selectfont\linespread{0.95}\selectfont",
-    },
-    {
-        "name": "level_3_ultra_compact_one_page",
-        "geometry": (
-            "\\geometry{\n"
-            "    letterpaper,\n"
-            "    left=0.23in,\n"
-            "    right=0.23in,\n"
-            "    top=0.14in,\n"
-            "    bottom=0.13in,\n"
-            "    headheight=0pt,\n"
-            "    headsep=0pt\n"
-            "}"
-        ),
-        "itemize_itemsep": "0.1pt",
-        "itemize_topsep": "0.2pt",
-        "skills_itemsep": "0.15pt",
-        "skills_topsep": "0.2pt",
-        "section_spacing": r"\titlespacing*{\section}{0pt}{1.5pt}{0.7pt}",
-        "subsection_spacing": r"\titlespacing*{\subsection}{0pt}{1.0pt}{0.2pt}",
-        "body_override": r"\fontsize{8.8}{10.0}\selectfont\linespread{0.92}\selectfont",
-    },
-)
+        )
+        levels.append({
+            "name": lv["name"],
+            "geometry": geo,
+            "itemize_itemsep": lv["itemize_itemsep"],
+            "itemize_topsep": lv["itemize_topsep"],
+            "skills_itemsep": lv["skills_itemsep"],
+            "skills_topsep": lv["skills_topsep"],
+            "section_spacing": lv["section_spacing"],
+            "subsection_spacing": lv["subsection_spacing"],
+            "body_override": lv["body_override"],
+        })
+    return tuple(levels)
+
+
+# Progressive, ATS-safe spacing overrides loaded from profile/rules/resume_layout_rules.json
+_LAYOUT_LEVELS = _build_layout_levels()
 
 
 def _acquire_install_lock(timeout_s: float = 300.0) -> Optional[int]:
@@ -226,8 +193,9 @@ def _replace_list_spacing(block: str, itemsep: str, topsep: str) -> str:
 
 def apply_layout_tightening(latex_source: str, level: int) -> str:
     """Apply deterministic spacing/margin adjustments without hiding or distorting text."""
-    idx = max(0, min(level - 1, len(_LAYOUT_LEVELS) - 1))
-    cfg = _LAYOUT_LEVELS[idx]
+    levels = _build_layout_levels()
+    idx = max(0, min(level - 1, len(levels) - 1))
+    cfg = levels[idx]
 
     updated = _COMPACT_BLOCK_RE.sub("\n", latex_source)
 
@@ -343,7 +311,7 @@ def compile_latex_to_pdf(
 ) -> PdfBuildResult:
     """Compile LaTeX source to PDF via PyTinyTeX and enforce:
     1. Strictly 1-page output (layout locked by default; condenses wording via `llm_tighten_fn`).
-    2. When `verify_rules=True`, extracted PDF text must satisfy Resume_Creation_Rules.md
+    2. When `verify_rules=True`, extracted PDF text must satisfy `profile/rules/resume_creation_rules.md`
        (auto-corrected via `llm_repair_fn` + recompiled when violated).
     """
     if not latex_source or not latex_source.strip():
@@ -425,9 +393,10 @@ def compile_latex_to_pdf(
         # Step 2: Ensure 1-page fit (FREE deterministic layout/condense FIRST, LLM LAST) AND PDF/LaTeX rule compliance
         while True:
             # 2a. Try gentle layout tightening levels 1-2 first (zero tokens, keeps all keywords)
+            live_levels = _build_layout_levels()
             if last_pages != 1 and allow_layout_override:
                 for level in (1, 2):
-                    if level > len(_LAYOUT_LEVELS):
+                    if level > len(live_levels):
                         continue
                     tightened = apply_layout_tightening(current_latex, level)
                     ok_l, cand_pdf_l, cand_pages_l, cand_err_l = _compile_once(
@@ -436,7 +405,7 @@ def compile_latex_to_pdf(
                     if not ok_l:
                         logger.warning("Layout tightening level %d failed to compile: %s", level, cand_err_l)
                         continue
-                    adjustments.append(_LAYOUT_LEVELS[level - 1]["name"])
+                    adjustments.append(live_levels[level - 1]["name"])
                     current_latex = tightened
                     last_pdf_path = cand_pdf_l
                     last_pages = cand_pages_l
@@ -467,13 +436,13 @@ def compile_latex_to_pdf(
                         break
 
             # 2c. Ultra-compact layout override level 3 (still zero tokens)
-            if last_pages != 1 and allow_layout_override and len(_LAYOUT_LEVELS) >= 3:
+            if last_pages != 1 and allow_layout_override and len(live_levels) >= 3:
                 tightened_l3 = apply_layout_tightening(current_latex, 3)
                 ok_l3, cand_pdf_l3, cand_pages_l3, cand_err_l3 = _compile_once(
                     tightened_l3, tmpdir, engine=engine, auto_install=auto_install
                 )
                 if ok_l3 and cand_pdf_l3:
-                    adjustments.append(_LAYOUT_LEVELS[2]["name"])
+                    adjustments.append(live_levels[2]["name"])
                     current_latex = tightened_l3
                     last_pdf_path = cand_pdf_l3
                     last_pages = cand_pages_l3
@@ -541,7 +510,7 @@ def compile_latex_to_pdf(
                 return _finalize(last_pdf_path, verified_pages, current_latex, ok=True)
 
             logger.warning(
-                "Generated PDF/LaTeX violated Resume_Creation_Rules.md (%d issue(s)): %s",
+                "Generated PDF/LaTeX violated resume_creation_rules.md (%d issue(s)): %s",
                 len(combined_violations),
                 "; ".join(combined_violations[:6]),
             )

@@ -2,13 +2,16 @@ import re
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
-# Portals whose apply links always bypass the entire resume creation module.
-IGNORED_RESUME_PORTAL_DOMAINS = (
-    "linkedin.com",
-    "lnkd.in",
-    "naukri.com",
-    "naukri.in",
+from profile_store import load_profile_bundle
+
+# Fallback used only if policy list is empty; authoritative list lives in profile/rules/workflow_policies.json.
+IGNORED_RESUME_PORTAL_DOMAINS = tuple(
+    load_profile_bundle().workflow_policies.resume_creation.ignored_resume_apply_domains
 )
+
+
+def get_ignored_resume_portal_domains() -> Tuple[str, ...]:
+    return tuple(load_profile_bundle().workflow_policies.resume_creation.ignored_resume_apply_domains)
 
 # Known job portal domains whose job links are NOT direct company application links.
 JOB_PORTAL_DOMAINS = (
@@ -135,7 +138,7 @@ def _is_ignored_resume_portal_host(host: str) -> bool:
         clean_host = clean_host[4:]
     return any(
         clean_host == domain or clean_host.endswith("." + domain)
-        for domain in IGNORED_RESUME_PORTAL_DOMAINS
+        for domain in get_ignored_resume_portal_domains()
     )
 
 

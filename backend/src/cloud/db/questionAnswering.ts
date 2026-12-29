@@ -34,6 +34,8 @@ export interface QAMessageDTO {
   answer: string;
   provider: string | null;
   model: string | null;
+  profileHash: string | null;
+  groundingReport: Record<string, unknown> | null;
   createdAt: string | null;
 }
 
@@ -62,8 +64,13 @@ CREATE TABLE IF NOT EXISTS qa_messages (
   answer TEXT NOT NULL,
   provider TEXT,
   model TEXT,
+  profile_hash TEXT,
+  grounding_report JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE qa_messages ADD COLUMN IF NOT EXISTS profile_hash TEXT;
+ALTER TABLE qa_messages ADD COLUMN IF NOT EXISTS grounding_report JSONB;
 
 CREATE INDEX IF NOT EXISTS idx_qa_sessions_updated_at ON qa_sessions (updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_qa_messages_session_created ON qa_messages (session_id, created_at ASC);
@@ -137,6 +144,8 @@ function mapMessageRow(row: Record<string, any>): QAMessageDTO {
     answer: row.answer || "",
     provider: row.provider ?? null,
     model: row.model ?? null,
+    profileHash: row.profile_hash ?? null,
+    groundingReport: row.grounding_report && typeof row.grounding_report === "object" ? row.grounding_report : null,
     createdAt: toIso(row.created_at),
   };
 }
@@ -232,7 +241,7 @@ export async function getQASessionById(id: string): Promise<QASessionDetailDTO |
     ),
     pool.query(
       `
-      SELECT id, session_id, question, answer, provider, model, created_at
+      SELECT id, session_id, question, answer, provider, model, profile_hash, grounding_report, created_at
       FROM qa_messages
       WHERE session_id = $1::uuid
       ORDER BY created_at ASC;
@@ -380,6 +389,8 @@ export async function addQAMessage(input: {
   answer: string;
   provider?: string | null;
   model?: string | null;
+  profileHash?: string | null;
+  groundingReport?: Record<string, unknown> | null;
   autoTitleIfDefault?: boolean;
 }): Promise<{ session: QASessionDTO; message: QAMessageDTO } | null> {
   if (!input.sessionId || !isUuid(input.sessionId)) return null;
@@ -402,9 +413,9 @@ export async function addQAMessage(input: {
     const messageId = crypto.randomUUID();
     const msgRes = await client.query(
       `
-      INSERT INTO qa_messages (id, session_id, question, answer, provider, model)
-      VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6)
-      RETURNING id, session_id, question, answer, provider, model, created_at;
+      INSERT INTO qa_messages (id, session_id, question, answer, provider, model, profile_hash, grounding_report)
+      VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8::jsonb)
+      RETURNING id, session_id, question, answer, provider, model, profile_hash, grounding_report, created_at;
       `,
       [
         messageId,
@@ -413,6 +424,8 @@ export async function addQAMessage(input: {
         input.answer,
         input.provider ?? null,
         input.model ?? null,
+        input.profileHash ?? null,
+        input.groundingReport ? JSON.stringify(input.groundingReport) : null,
       ]
     );
 

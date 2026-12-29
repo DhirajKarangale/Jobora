@@ -28,6 +28,7 @@ import {
   downloadWorkflowResume,
   getWorkflowResumeDownloadUrl,
 } from "@/api/resumeCreation";
+import { useProfileTracks } from "@/api/profile";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DownloadResumeButton } from "@/components/DownloadResumeButton";
 import { JOB_STATUS_CONFIG } from "@/components/jobStatusMeta";
@@ -63,8 +64,6 @@ interface WorkflowDetailProps {
   isSavingJobStatus: boolean;
 }
 
-const RESUME_PROFILES = ["AI", "MERN", "Java"] as const;
-
 export function WorkflowDetail({
   workflow,
   nowMs,
@@ -84,6 +83,9 @@ export function WorkflowDetail({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const decidingRef = useRef(false);
+  const { data: profileTracksData } = useProfileTracks();
+  const resumeProfiles = profileTracksData?.tracks.map((t) => t.id) ?? (workflow?.selectedProfile ? [workflow.selectedProfile] : []);
+  const fallbackProfile = profileTracksData?.fallback_track || resumeProfiles[0] || "";
 
   if (!workflow) {
     return (
@@ -123,10 +125,9 @@ export function WorkflowDetail({
   const steps = getPipelineSteps(workflow);
   const liveTotalMs = computeLiveTotalMs(workflow, nowMs);
   const activeProfile =
-    selectedOverrideProfile &&
-    (RESUME_PROFILES as readonly string[]).includes(selectedOverrideProfile)
+    selectedOverrideProfile && resumeProfiles.includes(selectedOverrideProfile)
       ? selectedOverrideProfile
-      : workflow.selectedProfile || "MERN";
+      : workflow.selectedProfile || fallbackProfile;
 
   const displayMatch = workflow.finalMatchScore ?? workflow.baselineMatchScore;
   const displaySelection =
@@ -314,7 +315,7 @@ export function WorkflowDetail({
                     onChange={(e) => setSelectedOverrideProfile(e.target.value)}
                     className="h-8 px-2.5 rounded-md border border-border bg-background text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    {RESUME_PROFILES.map((p) => (
+                    {resumeProfiles.map((p) => (
                       <option key={p} value={p}>
                         {p} {p === workflow.selectedProfile ? "(Suggested Fallback)" : ""}
                       </option>

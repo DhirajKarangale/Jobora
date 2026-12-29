@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "id": "preferences",
+    "status": "draft",
+    "last_verified": "2026-01-01",
+    "source": "example template"
+  },
+  "employment_types": [
+    "Full-Time"
+  ],
+  "work_modes": {
+    "preferred": "Remote",
+    "remote_india": true,
+    "remote_international": true,
+    "hybrid": true,
+    "onsite": true
+  },
+  "locations": {
+    "preferred_cities": [],
+    "open_to_anywhere_in_india": true,
+    "willing_to_relocate_india": true,
+    "allowed_non_india_remote": true,
+    "explicit_no_cities": [],
+    "explicit_no_states": []
+  },
+  "compensation_preference": {
+    "accepts_unpaid": false,
+    "note": ""
+  },
+  "likes": [],
+  "dislikes": []
+}

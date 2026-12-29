@@ -4,6 +4,7 @@ import { WAIT_TIME_AUTO_APPLY, WAIT_TIME } from "../../../utils/constants.ts";
 import { handleNaukriQuestions } from "./questions.ts";
 import { trackAndClosePopups, closeChildTabs } from "../../../utils/popupManager.ts";
 import { ensurePageNameHelper } from "../../../utils/resilientBrowser.ts";
+import { loadProfileBundle } from "../../../profile/loader.ts";
 
 export async function handleNaukriApply(page: Page, jobId: string): Promise<boolean> {
   await ensurePageNameHelper(page);
@@ -35,7 +36,7 @@ export async function handleNaukriApply(page: Page, jobId: string): Promise<bool
       return target === '_blank' || text.includes('company site') || text.includes('company website') || href.includes('gateway');
     }, applyBtn);
 
-    if (isExternal) {
+    if (isExternal && loadProfileBundle().workflow_policies.portal_automation.naukri_skip_external_apply) {
       console.log(`Job ${jobId} requires applying on company site. Skipping.`);
       return false;
     }

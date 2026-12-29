@@ -137,7 +137,7 @@ export function buildEmailHtml(body: string): string {
   if (signatureLines.length > 0) {
     const sigHtml = signatureLines
       .map((line) => {
-        if (line.includes("[Portfolio]") || line.includes("[LinkedIn]") || line.includes("http")) {
+        if (/\[[^\]]+\]\(https?:\/\//.test(line) || line.includes("http")) {
           const linked = renderLineToHtml(line, false).replace(/\s*\|\s*/g, " &nbsp;|&nbsp; ");
           return `<div style="margin: 4px 0 0 0;">${linked}</div>`;
         }

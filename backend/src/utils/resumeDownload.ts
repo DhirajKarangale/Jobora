@@ -3,12 +3,14 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { getResumeDownloadFilename } from "../profile/loader.ts";
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 const AI_DIR = path.resolve(REPO_ROOT, "ai");
 
-export const DOWNLOAD_FILE_NAME = "DhirajKarangale.pdf";
+export const DOWNLOAD_FILE_NAME = getResumeDownloadFilename();
 
 export function resolveSafeResumePath(storedPath: string): string | null {
   const trimmed = storedPath.trim();

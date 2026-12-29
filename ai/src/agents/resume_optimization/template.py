@@ -238,7 +238,7 @@ def _plain_length(text: str) -> int:
 
 
 def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
-    """Parse a base LaTeX resume following Resume_Creation_Rules.md into strict structural slots."""
+    """Parse a base LaTeX resume following `profile/rules/resume_creation_rules.md` into strict structural slots."""
     raw_latex = raw_latex.replace("\r\n", "\n").replace("\r", "\n")
     begin_marker = r"\begin{document}"
     begin_idx = raw_latex.find(begin_marker)
@@ -498,20 +498,26 @@ def _normalize_summary_latex(raw_summary: str) -> str:
 
 
 def _pdftitle_core_from_headline(headline_plain: str) -> str:
+    from profile_store import load_profile_bundle
+
+    bundle = load_profile_bundle()
     parts = [p.strip() for p in re.split(r"\s*\|\s*", headline_plain or "") if p.strip()]
     if len(parts) >= 3:
         last = parts[-1].lower()
-        if any(
-            loc in last
-            for loc in (
-                "india", "pune", "bangalore", "bengaluru", "hyderabad", "mumbai",
-                "delhi", "noida", "gurgaon", "gurugram", "chennai", "remote", "kolkata",
-            )
-        ):
+        loc_tokens = {
+            bundle.identity.current_location.city.lower(),
+            bundle.identity.current_location.state.lower(),
+            bundle.identity.current_location.country.lower(),
+            "remote",
+            *(c.lower() for c in bundle.preferences.locations.preferred_cities),
+        }
+        if any(loc and loc in last for loc in loc_tokens):
             parts = parts[:-1]
     base = " - ".join(parts) if parts else re.sub(r"\s*\|\s*", " - ", headline_plain or "").strip()
     base = re.sub(r"\s+", " ", base).strip(" -|:,")
-    max_core_len = 56  # "Dhiraj Karangale - " (19) + core + " Resume" (7) <= 82 chars (< 85 limit)
+    # Dynamic headroom: "<display_name> - <core> Resume" <= pdftitle_max_chars
+    overhead = len(f"{bundle.identity.display_name} -  Resume")
+    max_core_len = max(20, bundle.resume_layout_rules.bounds.pdftitle_max_chars - overhead)
     if len(base) > max_core_len:
         cut = base[:max_core_len].rsplit(" ", 1)[0].strip(" -,:;&")
         base = cut or base[:max_core_len].strip(" -,:;&")
@@ -520,25 +526,31 @@ def _pdftitle_core_from_headline(headline_plain: str) -> str:
 
 def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots) -> str:
     """Render updated text slots in clean LuaLaTeX keeping verified layout & factual structure."""
-    if not (3 <= len(content.skills) <= 6):
+    from profile_store import load_profile_bundle
+
+    bundle = load_profile_bundle()
+    bd = bundle.resume_layout_rules.bounds
+    max_roles = max(1, len(bundle.experience.roles))
+    if not (bd.skill_rows_min <= len(content.skills) <= bd.skill_rows_max):
         raise ValueError(
-            f"Skills count out of range: expected 3-6, got {len(content.skills)}."
+            f"Skills count out of range: expected {bd.skill_rows_min}-{bd.skill_rows_max}, got {len(content.skills)}."
         )
-    if not (1 <= len(content.experiences) <= 2):
+    if not (1 <= len(content.experiences) <= max_roles):
         raise ValueError(
-            f"Experience block count out of range: expected 1-2, got {len(content.experiences)}."
+            f"Experience block count out of range: expected 1-{max_roles}, got {len(content.experiences)}."
         )
-    if not (2 <= len(content.projects) <= 4):
+    if not (bd.projects_min <= len(content.projects) <= bd.projects_max):
         raise ValueError(
-            f"Project count out of range: expected 2-4, got {len(content.projects)}."
+            f"Project count out of range: expected {bd.projects_min}-{bd.projects_max}, got {len(content.projects)}."
         )
 
     headline_plain = (content.headline or template.headline).strip()
     headline_tex = markdown_inline_to_latex(headline_plain, allow_bold=False, allow_pipe=True)
 
+    display_name = bundle.identity.display_name
     # Sync pdftitle in preamble with role headline (using ASCII '-' separators, guaranteed <= 85 chars)
     title_core_tex = markdown_inline_to_latex(_pdftitle_core_from_headline(headline_plain), allow_bold=False)
-    expected_pdftitle = f"Dhiraj Karangale - {title_core_tex} Resume"
+    expected_pdftitle = f"{display_name} - {title_core_tex} Resume"
     preamble = re.sub(
         r"pdftitle=\{[^}]*\}",
         lambda _: f"pdftitle={{{expected_pdftitle}}}",
@@ -569,7 +581,7 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
     skill_lines.append(template.skills_close)
     skills_part = "\n".join(skill_lines)
 
-    # WORK EXPERIENCE (Infosys + optional Saral Group internship; companies & dates preserved)
+    # WORK EXPERIENCE (primary role + optional internship; companies & dates preserved)
     exp_lines = [template.experience_header]
     exp_summaries = content.experience_summaries or []
     exp_roles = content.experience_roles or []

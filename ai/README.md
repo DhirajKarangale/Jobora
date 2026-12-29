@@ -25,15 +25,10 @@ The `ai/` directory houses Jobora's Python AI backend, which runs in two modes o
 ai/
 ├── README.md
 ├── requirements.txt
-├── profile/
-│   ├── Dhiraj_Karangale_Profile.md        # Master candidate profile, experience, & project catalog
-│   ├── Resume_Creation_Rules.md           # Strict LuaLaTeX formatting, length, & safety rules
-│   ├── Resume_DhirajKarangale_AI.txt      # Base LuaLaTeX template (AI track)
-│   ├── Resume_DhirajKarangale_MERN.txt    # Base LuaLaTeX template (MERN track)
-│   └── Resume_DhirajKarangale_Java.txt    # Base LuaLaTeX template (Java track)
 ├── resumes/                               # Generated 1-page PDFs (including external/)
-├── tests/                                 # Pytest suite (grounding, workflows, LLM providers, scoring, Q&A)
+├── tests/                                 # Pytest suite (profile store, grounding, workflows, LLM providers, scoring, Q&A)
 └── src/
+    ├── profile_store/                     # Single-source-of-truth loader, validator, grounding, & exporter for ../profile/
     ├── main.py                            # Multi-process worker pool launcher
     ├── worker.py                          # Worker loop, Redis heartbeats, circuit-breaker backoff
     ├── workflow.py                        # Per-job DB/Redis orchestration, retries, & DLQ handling
@@ -53,9 +48,7 @@ ai/
     │   ├── settings.py                    # Pydantic v2 runtime settings loader
     │   ├── agents.json                    # Per-agent enablement, options, & default pipeline
     │   ├── llm_config.json                # Provider priority, task tiers, models, & limits
-    │   ├── hf_models.json                 # Hugging Face model catalog
-    │   ├── rules_config.json              # Tiered experience, location, domain, stack, & alias rules
-    │   └── evidence_library.json          # Verified candidate evidence catalog
+    │   └── hf_models.json                 # Hugging Face model catalog
     ├── external_resume/
     │   ├── service.py                     # FastAPI app (/health, /workflows/*, /qa/*, /email/*)
     │   ├── workflow_runner.py             # Approval-gated external JD workflow runner + callbacks
@@ -207,11 +200,13 @@ HF_TOKENS=your_hf_token
 
 ### 3. Configure Candidate Profile & Rules
 
-Update these files before running:
-- [`profile/Dhiraj_Karangale_Profile.md`](./profile/Dhiraj_Karangale_Profile.md) — Experience, skills, projects catalog, education, and preferences.
-- [`profile/Resume_Creation_Rules.md`](./profile/Resume_Creation_Rules.md) — Strict 1-page LuaLaTeX formatting, character safety, and bullet rules.
-- Base `.txt` templates in [`profile/`](./profile/) — `Resume_DhirajKarangale_AI.txt`, `Resume_DhirajKarangale_MERN.txt`, and `Resume_DhirajKarangale_Java.txt`.
-- [`src/config/rules_config.json`](./src/config/rules_config.json) & [`src/config/evidence_library.json`](./src/config/evidence_library.json) — Tiered eligibility rules, skill aliases, and verified evidence.
+All personal data, career evidence, job-selection rules, resume rules/templates, auto-apply rules, communication policies, and workflow flags live in the repo-root [`../profile/`](../profile/README.md) directory (loaded via [`src/profile_store/`](./src/profile_store/)).
+
+Run validation and export from the repo root:
+```bash
+npm run profile:validate
+npm run profile:export
+```
 
 ### 4. Run Services & Utilities
 

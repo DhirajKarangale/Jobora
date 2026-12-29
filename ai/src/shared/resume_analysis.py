@@ -37,318 +37,53 @@ logger = logging.getLogger(__name__)
 # Single source of truth imported from shared.scoring_config
 _STATUS_CREDIT: Dict[str, float] = EVIDENCE_CREDIT
 
-# Strict lexical synonyms ONLY (identical technology/concept — never distinct tools/frameworks).
+from profile_store import load_profile_bundle as _load_profile_bundle
+
+_TAX_CACHE: Dict[str, Any] = {"hash": None}
+
+
+def _is_candidate_resume_text(full_lower: str) -> bool:
+    b = _load_profile_bundle()
+    markers = [b.identity.display_name.lower()]
+    markers.extend(r.company.lower() for r in b.experience.roles if r.company)
+    markers.extend(e.institution.lower().split()[0] for e in b.education.entries if e.institution)
+    return any(m and m in full_lower for m in markers)
+
+
+_SKILLS_BUNDLE = _load_profile_bundle().skills
 _STRICT_SYNONYMS: Dict[str, Tuple[str, ...]] = {
-    "react": ("react", "react.js", "reactjs", "react 18", "react 19", "react 18/19"),
-    "next.js": ("next.js", "nextjs"),
-    "vue.js": ("vue", "vue.js", "vuejs"),
-    "angular": ("angular", "angularjs"),
-    "typescript": ("typescript", "ts"),
-    "javascript": ("javascript", "js", "es6", "es6+"),
-    "node.js": ("node.js", "nodejs", "node"),
-    "express.js": ("express.js", "expressjs", "express"),
-    "nestjs": ("nestjs", "nest.js"),
-    "graphql": ("graphql", "gql"),
-    "grpc": ("grpc", "protobuf", "protocol buffers"),
-    "rest api": (
-        "rest", "rest api", "rest apis", "restful", "restful api",
-        "restful apis", "restful web services",
-    ),
-    "postgresql": ("postgresql", "postgres", "postgres sql", "psql"),
-    "mysql": ("mysql",),
-    "mssql": ("mssql", "sql server", "microsoft sql server"),
-    "mongodb": ("mongodb", "mongo"),
-    "cassandra": ("cassandra", "apache cassandra"),
-    "sqlite": ("sqlite", "sqlite3"),
-    "kubernetes": ("kubernetes", "k8s"),
-    "docker": ("docker", "containerization", "containers"),
-    "ci/cd": ("ci/cd", "cicd", "continuous integration", "continuous delivery", "continuous deployment"),
-    "github actions": ("github actions", "gh actions"),
-    "jenkins": ("jenkins",),
-    "gitlab ci": ("gitlab ci", "gitlab ci/cd"),
-    "terraform": ("terraform", "iac", "infrastructure as code"),
-    "fastapi": ("fastapi", "fast-api"),
-    "spring boot": ("spring boot", "springboot"),
-    "spring security": ("spring security",),
-    "spring data jpa": ("spring data jpa", "spring data"),
-    "hibernate": ("hibernate", "orm", "orm framework", "orm frameworks"),
-    "jpa": ("jpa", "spring data jpa", "orm", "orm framework", "orm frameworks"),
-    "junit": ("junit", "junit 5", "junit5"),
-    "java": ("java", "core java", "java 8", "java 11", "java 17", "java 21", "java 17/21", "java (17/21)", "java (17 / 21)", "java programming"),
-    "python": ("python", "python3", "python 3", "asyncio", "python (asyncio)", "python programming"),
-    "aws": ("aws", "amazon web services", "aws cloud", "aws cloud services", "aws services"),
-    "gcp": ("gcp", "google cloud", "google cloud platform", "gcp cloud services", "google cloud services"),
-    "azure": ("azure", "microsoft azure"),
-    "sse": ("sse", "server-sent events", "server sent events"),
-    "websockets": ("websocket", "websockets", "web sockets"),
-    "dlq": ("dlq", "dead-letter queue", "dead-letter queues", "dead letter queue", "dead letter queues"),
-    "rbac": ("rbac", "role-based access control", "role based access control"),
-    "mfe": (
-        "mfe", "mfes", "micro-frontend", "micro-frontends",
-        "microfrontend", "microfrontends", "module federation", "webpack module federation",
-    ),
-    "rag": ("rag", "rag pipeline", "rag pipelines", "retrieval-augmented generation", "retrieval augmented generation", "hybrid rag", "agentic rag", "multimodal rag", "graphrag"),
-    "llm": ("llm", "llms", "large language model", "large language models", "llm-based systems", "llm systems", "llm applications", "foundation models"),
-    "genai": ("genai", "gen ai", "generative ai", "generative ai applications", "genai applications", "applied ai"),
-    "agentic ai": (
-        "agentic ai", "ai agents", "ai agent", "autonomous agents", "multi-agent",
-        "multi-agent systems", "multi-agent orchestration", "agentic workflows",
-        "agentic systems", "agentic frameworks", "agentic design patterns",
-        "agent design patterns", "agent architecture", "react agents",
-        "supervisor patterns", "human-in-the-loop", "hitl", "ai copilot",
-    ),
-    "conversational ai": (
-        "conversational ai", "conversational apis", "multi-turn chat", "ai chat",
-        "chat completions", "ai copilot", "voice ai", "real-time voice",
-    ),
-    "mcp": ("mcp", "mcp server", "mcp servers", "mcp tools", "model context protocol"),
-    "a2a": ("a2a", "a2a protocol", "agent-to-agent protocol"),
-    "nl2sql": ("nl2sql", "text-to-sql", "natural language to sql"),
-    "vlm": ("vlm", "vlms", "vision-language model", "vision-language models"),
-    "idp": ("idp", "intelligent document processing"),
-    "stt": ("stt", "speech-to-text", "speech to text"),
-    "tts": ("tts", "text-to-speech", "text to speech"),
-    "llm-as-a-judge": ("llm-as-a-judge", "ai-as-a-judge", "llm as a judge", "ai as a judge"),
-    "oauth": ("oauth", "oauth 2.0", "oauth2", "google oauth 2.0"),
-    "stripe": ("stripe", "stripe api"),
-    "tailwind css": ("tailwind", "tailwind css", "tailwindcss"),
-    "redux toolkit": ("redux toolkit", "redux", "redux.js", "reduxjs"),
-    "tanstack query": ("tanstack query", "react query"),
-    "oop": (
-        "oop", "oops", "ood", "object-oriented programming", "object oriented programming",
-        "object-oriented design", "object oriented design", "object-oriented design principles",
-        "object oriented design principles", "solid", "solid principles",
-    ),
-    "dsa": ("dsa", "data structures & algorithms", "data structures and algorithms"),
-    "design patterns": ("design patterns", "controller-service-repository", "outbox pattern", "supervisor pattern", "react pattern", "map-reduce", "solid", "solid principles"),
-    "multithreading": (
-        "multithreading", "multi-threading", "multi-thread", "multi-threaded",
-        "multi-thread application development", "concurrency", "concurrent programming",
-        "multiprocessing", "parallel processing", "asyncio",
-    ),
-    "dbms": (
-        "dbms", "rdbms", "relational databases", "relational database",
-        "relational database management", "database management", "database management systems",
-        "database design", "schema design", "data modeling",
-    ),
-    "orm": (
-        "orm", "orms", "orm framework", "orm frameworks", "object-relational mapping",
-        "hibernate", "jpa", "spring data jpa", "sqlalchemy", "prisma", "drizzle",
-    ),
-    "sql optimization": (
-        "sql optimization", "query optimization", "database optimization",
-        "b-tree indexing", "explain analyze", "hikaricp", "connection pooling",
-        "database indexing", "indexing", "acid", "acid transactions", "cte", "ctes",
-    ),
-    "json": ("json", "json parsing", "json schema", "json schema validation", "structured outputs"),
-    "nlp": ("nlp", "natural language processing"),
-    "embeddings": (
-        "embeddings", "embedding", "embedding models", "embedding model",
-        "embedding architectures", "text embeddings", "semantic embeddings",
-        "dense embeddings", "vector embeddings", "qwen3-embedding-0.6b",
-        "snowflake arctic embed", "arctic embed", "1024-dimensional embeddings",
-    ),
-    "agent memory": (
-        "agent memory", "ai memory", "ai memory architectures", "memory architectures",
-        "memory architecture", "multi-tier agent memory", "persistent memory",
-        "long-term memory", "long-term persistent memory", "short-term memory",
-        "short-term working memory", "episodic memory", "semantic memory",
-        "conversation memory", "sliding-window memory", "contextual recall",
-    ),
-    "knowledge graph": (
-        "knowledge graph", "knowledge graphs", "context graph", "graphrag",
-        "graph-rag", "ontology modeling", "entity-relationship modeling",
-    ),
-    "knowledge base": (
-        "knowledge base", "knowledge bases", "llm wiki", "enterprise knowledge",
-        "personal knowledge base", "knowledge ingestion", "knowledge synthesis",
-        "knowledge indexing", "data cataloging",
-    ),
-    "ocr": (
-        "ocr", "layout-aware ocr", "tesseract", "tesseract ocr", "rapidocr",
-        "intelligent document processing", "idp", "document intelligence", "document ai",
-        "table recognition", "table structure recognition", "document extraction",
-    ),
-    "voice ai": (
-        "voice ai", "voice assistant", "voice assistants", "voice agent", "voice agents",
-        "faster-whisper", "stt", "tts", "speech-to-text", "text-to-speech",
-        "speech recognition", "audio processing",
-    ),
-    "llm orchestration": (
-        "llm orchestration", "ai orchestration", "ai orchestration frameworks",
-        "ai orchestration framework", "agent orchestration", "agentic orchestration",
-        "multi-agent orchestration", "langgraph", "langchain", "claude agent sdk", "google adk",
-    ),
-    "evals": (
-        "evals", "llm evals", "llm evaluation", "rag evaluation", "evaluation harnesses",
-        "evaluation harness", "ai agents evaluation", "agent evaluation", "agent evals",
-        "llm-as-a-judge", "ai-as-a-judge", "faithfulness evals", "faithfulness evaluation",
-        "langsmith", "langfuse", "ragas", "deepeval", "golden dataset regression testing",
-    ),
-    "guardrails": (
-        "guardrails", "ai guardrails", "safety guardrails", "prompt-injection defense",
-        "prompt injection defense", "output sanitization", "content filtering",
-        "pii redaction", "hallucination detection", "hallucination mitigation",
-        "post-llm validation", "data leakage prevention",
-    ),
-    "semantic search": (
-        "semantic search", "semantic retrieval", "hybrid search", "dense retrieval",
-        "sparse retrieval", "information retrieval", "bm25", "tf-idf", "vector search",
-        "vector similarity search", "cross-encoder reranking",
-    ),
-    "prompt engineering": (
-        "prompt engineering", "prompt optimization", "dynamic prompt construction",
-        "context engineering", "context management", "token-efficient prompting",
-    ),
-    "token optimization": (
-        "token optimization", "token consumption optimization", "token budgeting",
-        "cost optimization", "latency optimization", "inference optimization",
-        "context compaction", "context window management", "headroom management",
-    ),
-    "llm gateway": (
-        "llm gateway", "model routing", "multi-provider failover", "fallback cascades",
-        "token exhaustion handling",
-    ),
-    "state management": (
-        "state management", "redux", "redux toolkit", "zustand", "tanstack query", "react query",
-    ),
-    "accessibility": ("accessibility", "a11y", "wcag"),
-    "structured outputs": ("structured output", "structured outputs", "json schema validation", "json schema", "pydantic", "output validation"),
-    "computer science fundamentals": ("computer science fundamentals", "cs fundamentals", "data structures", "algorithms", "dsa", "system design", "oop", "oops", "operating systems", "dbms"),
-    "responsive design": ("responsive design", "responsive ui", "responsive web design", "mobile-first", "mobile-first design"),
-    "performance optimization": ("performance optimization", "code splitting", "lazy loading", "memoization", "query optimization"),
-    "web scraping": ("web scraping", "browser automation", "puppeteer"),
-    "workflow automation": ("workflow automation", "agentic workflows", "automation pipelines", "dag"),
-    "fault tolerance": ("fault tolerance", "dead-letter queues", "dlq", "exponential backoff", "retry mechanisms", "abandoned-job recovery", "api failover", "idempotency"),
-    "testing": ("testing", "unit testing", "automated testing", "junit", "junit 5", "mockito", "jest", "react testing library"),
-    "data privacy": ("data privacy", "privacy-by-design", "dpdp", "dpdp act", "consent management", "pii redaction", "sqlcipher", "audit trails"),
-    "authentication": ("authentication", "jwt", "oauth", "oauth 2.0", "google oauth 2.0", "session-based auth", "http-only cookie sessions", "token refresh", "spring security"),
-    "authorization": ("authorization", "rbac", "role-based access control", "zero-trust rbac", "spring security"),
-    "ml": ("machine learning", "ml", "deep learning"),
-    "pytorch": ("pytorch", "torch"),
-    "tensorflow": ("tensorflow", "tf", "keras"),
-    "huggingface": ("huggingface", "hugging face", "transformers"),
-    "pydantic": ("pydantic", "pydantic v2"),
-    "redis": ("redis", "redis cache", "redis streams"),
-    "caching": ("caching", "distributed caching", "semantic caching", "prompt caching", "cache-aside", "redis cache", "lru cache"),
-    "message queue": ("message queue", "message queues", "message broker", "task queue", "task queues", "redis streams", "pub/sub", "kafka", "rabbitmq", "sqs"),
-    "webhook": ("webhook", "webhooks"),
-    "elasticsearch": ("elasticsearch", "elastic search", "elk", "opensearch"),
-    "snowflake": ("snowflake",),
-    "databricks": ("databricks",),
-    "apache spark": ("apache spark", "spark", "pyspark"),
-    "apache airflow": ("apache airflow", "airflow"),
-    "dbt": ("dbt", "data build tool"),
-    "bigquery": ("bigquery", "google bigquery"),
-    "celery": ("celery",),
-    "linux": ("linux", "unix", "ubuntu", "bash", "shell scripting"),
-    "nginx": ("nginx",),
-    "prometheus": ("prometheus",),
-    "grafana": ("grafana",),
-    "datadog": ("datadog",),
-    "opentelemetry": ("opentelemetry", "otel"),
-    "vllm": ("vllm",),
-    "mlflow": ("mlflow",),
-    "ray": ("ray", "ray serve"),
-    "trpc": ("trpc",),
-    "azure openai": ("azure openai", "azure open ai"),
-    "pinecone": ("pinecone",),
-    "weaviate": ("weaviate",),
-    "qdrant": ("qdrant",),
-    "faiss": ("faiss",),
-    "pgvector": ("pgvector",),
-    "chromadb": ("chromadb", "chroma", "chroma db"),
-    "milvus": ("milvus",),
-    "vector database": ("vector database", "vector databases", "vector db", "vector dbs", "vector store", "vector stores"),
-    "microservices": ("microservices", "microservice architecture", "microservices architecture"),
-    "distributed systems": ("distributed systems", "distributed system", "distributed architecture"),
-    "event-driven": ("event-driven", "event driven", "event-driven architecture", "event driven architecture", "event-driven architectures", "event driven architectures"),
-    "serverless": ("serverless", "aws lambda", "cloud functions", "cloud run", "gcp cloud run", "google cloud run"),
-    "observability": ("observability", "llm observability", "ai observability", "tracing", "opentelemetry", "otel"),
-    "llmops": ("llmops", "llm ops", "llm evaluation", "llm observability", "langsmith", "langfuse", "ragas", "llm gateway", "prompt caching"),
-    "mlops": ("mlops", "ml ops", "mlflow", "kubeflow", "sagemaker", "model serving", "vllm", "docker", "kubernetes"),
-    "distributed computing": ("distributed computing", "distributed systems", "multiprocessing", "worker pools", "redis streams", "microservices", "kafka"),
-    "cloud-native": ("cloud-native", "cloud native", "docker", "kubernetes", "microservices", "cloud run", "serverless"),
-    "reasoning": ("reasoning", "reasoning techniques", "react agents", "multi-agent", "langgraph", "chain-of-thought"),
-    "sql": ("sql", "t-sql", "pl/sql"),
-    "nosql": ("nosql", "no-sql"),
-    "prisma": ("prisma", "prisma orm"),
-    "drizzle": ("drizzle", "drizzle orm"),
-    "pandas": ("pandas",),
-    "numpy": ("numpy",),
-    "scikit-learn": ("scikit-learn", "sklearn"),
-    "playwright": ("playwright",),
-    "cypress": ("cypress",),
-    "postman": ("postman",),
-    "swagger": ("swagger", "openapi", "openapi spec"),
-    "rabbitmq": ("rabbitmq", "rabbit mq"),
-    "sqs": ("sqs", "aws sqs", "amazon sqs"),
-    "s3": ("s3", "aws s3", "amazon s3"),
-    "dynamodb": ("dynamodb", "dynamo db"),
-    "nextauth": ("nextauth", "nextauth.js", "auth.js"),
-    "c++": ("c++", "cpp"),
-    "c#": ("c#", "csharp", "c-sharp"),
-    "ruby": ("ruby",),
-    "ruby on rails": ("ruby on rails", "rails", "ror"),
-    "php": ("php",),
-    "laravel": ("laravel",),
-    "rust": ("rust", "rustlang"),
-    "scala": ("scala",),
-    "kotlin": ("kotlin",),
-    "swift": ("swift", "swiftui"),
-    "flutter": ("flutter",),
-    "react native": ("react native",),
-    ".net": (".net", "dotnet", "asp.net", ".net core", "asp.net core"),
-    "go": ("go", "golang"),
-    "git": ("git", "version control"),
-    "system design": ("system design", "hld", "lld", "system design (hld/lld)"),
-    "hikaricp": ("hikaricp", "hikari"),
-    "explain analyze": ("explain analyze",),
-    "transactional outbox": ("transactional outbox", "outbox pattern"),
-    "b-tree indexing": ("b-tree indexing", "b-tree indexes", "b-tree index"),
-    "cross-encoder reranking": ("cross-encoder reranking", "cross-encoder", "reranking"),
-    "html": ("html", "html5"),
-    "css": ("css", "css3"),
+    k: tuple(v) for k, v in _SKILLS_BUNDLE.strict_synonyms.items()
 }
 
 # Adjacent / transferable sibling technologies (NEVER counted as exact match).
-_ADJACENT_TECH_GROUPS: Tuple[Tuple[str, ...], ...] = (
-    ("vector database", "qdrant", "faiss", "pgvector", "pinecone", "chroma", "chromadb", "weaviate", "milvus"),
-    ("postgresql", "postgres", "mysql", "mssql", "sql server", "oracle", "sqlite", "mariadb"),
-    ("mongodb", "dynamodb", "cassandra", "couchdb", "firestore"),
-    ("aws", "gcp", "azure", "google cloud", "oci", "oracle cloud", "oracle cloud infrastructure"),
-    ("ci/cd", "jenkins", "github actions", "gitlab ci", "circleci", "azure devops"),
-    ("langgraph", "langchain", "llamaindex", "crewai", "autogen", "semantic kernel", "google adk", "claude agent sdk"),
-    ("langsmith", "langfuse", "ragas", "deepeval", "arize", "braintrust"),
-    ("openai", "anthropic", "claude", "gemini", "llama", "bedrock", "vertex ai", "snowflake cortex", "azure openai"),
-    ("kafka", "rabbitmq", "redis streams", "sqs", "pubsub", "pub/sub", "pulsar", "activemq"),
-    ("redux", "redux toolkit", "zustand", "recoil", "mobx", "jotai"),
-    ("react", "next.js", "nextjs", "remix", "gatsby"),
-    ("express", "express.js", "nestjs", "fastify", "koa", "hono"),
-    ("fastapi", "django", "flask"),
-    ("kubernetes", "k8s", "helm", "ecs", "eks", "gke", "cloud run"),
-    ("jest", "vitest", "mocha", "cypress", "playwright", "react testing library"),
-    ("junit", "junit 5", "mockito", "testng"),
-    ("hibernate", "jpa", "spring data jpa", "mybatis", "jooq"),
-    ("sqlalchemy", "sqlmodel", "tortoise", "prisma", "drizzle", "typeorm"),
-    ("jwt", "oauth", "oauth 2.0", "oidc", "saml", "keycloak", "auth0", "spring security", "nextauth"),
-    ("terraform", "pulumi", "cloudformation", "cdk", "ansible"),
-    ("tesseract", "rapidocr", "paddleocr", "textract", "document ai"),
-    ("faster-whisper", "whisper", "deepgram", "assemblyai"),
-    ("pytorch", "tensorflow", "tf", "keras", "jax", "scikit-learn"),
-    ("pandas", "polars", "numpy", "pyspark", "apache spark", "dask"),
-    ("apache spark", "pyspark", "databricks", "snowflake", "bigquery", "redshift"),
-    ("apache airflow", "airflow", "prefect", "dagster", "luigi", "celery"),
-    ("redis", "memcached", "hazelcast", "elasticache"),
-    ("elasticsearch", "opensearch", "algolia", "typesense", "solr"),
-    ("prometheus", "grafana", "datadog", "opentelemetry", "new relic", "splunk", "cloudwatch"),
-    ("microservices", "distributed systems", "service-oriented architecture", "event-driven architecture"),
-    ("react native", "flutter", "swift", "kotlin"),
-    ("pydantic", "marshmallow", "zod", "joi", "cerberus"),
-    ("vllm", "tgi", "tensorrt-llm", "triton", "ollama", "llama.cpp"),
-    ("mlflow", "kubeflow", "sagemaker", "wandb"),
-    ("rest api", "graphql", "grpc", "trpc"),
+_ADJACENT_TECH_GROUPS: Tuple[Tuple[str, ...], ...] = tuple(
+    tuple(g) for g in _SKILLS_BUNDLE.adjacent_tech_groups
 )
+
+
+def _sync_skills_taxonomies() -> None:
+    """Refresh module-level skill lookup tables in place whenever `profile/` changes."""
+    bundle = _load_profile_bundle()
+    if _TAX_CACHE.get("hash") == bundle.profile_hash:
+        return
+    sk = bundle.skills
+    _STRICT_SYNONYMS.clear()
+    _STRICT_SYNONYMS.update({k: tuple(v) for k, v in sk.strict_synonyms.items()})
+    global _ADJACENT_TECH_GROUPS, _ALL_KNOWN_TECH_TOKENS, _ALL_STRICT_SYNONYM_TERMS
+    _ADJACENT_TECH_GROUPS = tuple(tuple(g) for g in sk.adjacent_tech_groups)
+    _ALL_KNOWN_TECH_TOKENS = {
+        tok for group in list(_STRICT_SYNONYMS.values()) + list(_ADJACENT_TECH_GROUPS) for tok in group
+    }
+    _ALL_STRICT_SYNONYM_TERMS = {
+        term for canon, syns in _STRICT_SYNONYMS.items() for term in (canon, *syns)
+    }
+    _SEMANTIC_CONCEPT_CLUSTERS.clear()
+    _SEMANTIC_CONCEPT_CLUSTERS.update({k: set(v) for k, v in sk.semantic_concept_clusters.items()})
+    _INDUSTRY_DOMAIN_TERMS.clear()
+    _INDUSTRY_DOMAIN_TERMS.update({k: tuple(v) for k, v in sk.industry_domain_terms.items()})
+    _UMBRELLA_EVIDENCE_MAP.clear()
+    _UMBRELLA_EVIDENCE_MAP.update({k: tuple(v) for k, v in sk.umbrella_evidence_map.items()})
+    _TAX_CACHE["hash"] = bundle.profile_hash
 
 _MONTH_MAP: Dict[str, int] = {
     "jan": 1, "january": 1,
@@ -409,97 +144,11 @@ _ALL_KNOWN_TECH_TOKENS: Set[str] = {
 }
 
 _SEMANTIC_CONCEPT_CLUSTERS: Dict[str, Set[str]] = {
-    "llm_agents": {
-        "llm", "llms", "agent", "agents", "agentic", "langgraph", "langchain",
-        "orchestration", "tool calling", "mcp", "multi-agent", "hallucination",
-        "guardrails", "evals", "prompt", "structured outputs",
-    },
-    "rag_retrieval": {
-        "rag", "retrieval", "vector", "embeddings", "embedding", "chunking",
-        "reranking", "cross-encoder", "hybrid search", "bm25", "semantic search",
-        "qdrant", "faiss", "pgvector", "pinecone",
-    },
-    "backend_api": {
-        "api", "apis", "rest", "restful", "rest api", "fastapi", "spring boot", "express",
-        "nestjs", "endpoint", "endpoints", "middleware", "pagination",
-        "idempotency", "rate limiting", "authentication", "authorization", "microservices",
-    },
-    "distributed_async": {
-        "distributed", "kafka", "queue", "worker", "workers", "async", "asynchronous",
-        "celery", "outbox", "dlq", "event-driven", "concurrency", "streaming",
-        "sse", "websocket", "websockets",
-    },
-    "databases_sql": {
-        "sql", "postgresql", "postgres", "mysql", "mongodb", "database", "schema",
-        "query", "indexing", "index", "transactions", "acid", "explain analyze",
-        "hikaricp", "orm", "migration",
-    },
-    "frontend_ui": {
-        "react", "next.js", "typescript", "javascript", "frontend", "component",
-        "components", "state management", "redux", "tailwind", "responsive",
-        "accessibility", "browser", "extension", "dom", "rendering",
-    },
-    "cloud_devops": {
-        "docker", "kubernetes", "aws", "gcp", "azure", "ci/cd", "github actions",
-        "jenkins", "terraform", "deployment", "containers", "nginx", "linux",
-        "monitoring", "logging",
-    },
-    "testing_quality": {
-        "test", "tests", "testing", "unit", "integration", "pytest", "jest",
-        "junit", "mockito", "wiremock", "testcontainers", "playwright", "cypress",
-        "e2e", "tdd", "qa", "verification", "evals", "ragas", "langsmith",
-    },
-    "ml_dl_training": {
-        "pytorch", "tensorflow", "fine-tuning", "training", "inference", "vllm",
-        "gpu", "cuda", "model serving", "classification", "nlp", "computer vision", "ocr",
-    },
-    "data_engineering": {
-        "etl", "elt", "pipeline", "pipelines", "spark", "airflow", "dbt",
-        "snowflake", "databricks", "bigquery", "warehouse", "lakehouse", "ingestion",
-    },
-    "analytics_security": {
-        "analytics", "dashboard", "metrics", "latency", "throughput", "security",
-        "rbac", "oauth", "jwt", "encryption", "pii", "compliance",
-    },
+    k: set(v) for k, v in _SKILLS_BUNDLE.semantic_concept_clusters.items()
 }
 
 _INDUSTRY_DOMAIN_TERMS: Dict[str, Tuple[str, ...]] = {
-    "fintech_payments": (
-        "fintech", "banking", "payment gateway", "payments infrastructure", "lending",
-        "underwriting", "kyc", "aml", "pci-dss", "pci dss", "ledger", "trading", "settlement",
-    ),
-    "healthcare_medtech": (
-        "healthcare", "healthtech", "clinical", "hipaa", "hl7", "fhir", "ehr",
-        "emr", "telehealth", "pharma", "patient care", "medical devices",
-    ),
-    "blockchain_web3": (
-        "blockchain", "web3", "solidity", "smart contract", "smart contracts",
-        "defi", "ethereum", "solana", "nft", "crypto exchange",
-    ),
-    "cybersecurity": (
-        "cybersecurity", "siem", "soc2", "zero trust", "penetration testing",
-        "vulnerability", "threat detection", "iam", "devsecops", "appsec",
-    ),
-    "ecommerce_retail": (
-        "e-commerce", "ecommerce", "checkout", "cart", "catalog", "marketplace",
-        "fulfillment", "inventory management", "order management", "retail",
-    ),
-    "embedded_iot": (
-        "embedded", "firmware", "rtos", "microcontroller", "fpga", "iot", "can bus", "ble",
-    ),
-    "gaming_graphics": (
-        "unity", "unreal engine", "opengl", "vulkan", "directx", "shader", "game engine",
-    ),
-    "adtech_martech": (
-        "adtech", "real-time bidding", "rtb", "programmatic advertising", "attribution", "martech",
-    ),
-    "privacy_compliance": (
-        "privacy", "dpdp", "gdpr", "consent management", "compliance", "audit trail", "governance",
-    ),
-    "document_ai_enterprise": (
-        "intelligent document processing", "idp", "ocr", "document extraction",
-        "enterprise knowledge", "text-to-sql", "nl2sql", "rag",
-    ),
+    k: tuple(v) for k, v in _SKILLS_BUNDLE.industry_domain_terms.items()
 }
 
 _PAIR_SPLIT_COMPOUNDS: Dict[str, Tuple[str, str]] = {
@@ -509,95 +158,7 @@ _PAIR_SPLIT_COMPOUNDS: Dict[str, Tuple[str, str]] = {
 }
 
 _UMBRELLA_EVIDENCE_MAP: Dict[str, Tuple[str, ...]] = {
-    "backend development": ("spring boot", "fastapi", "node.js", "express.js", "nestjs", "microservices", "rest api", "rest apis", "python", "java", "backend"),
-    "backend engineering": ("spring boot", "fastapi", "node.js", "express.js", "nestjs", "microservices", "rest api", "rest apis", "python", "java", "backend"),
-    "server-side development": ("spring boot", "fastapi", "node.js", "express.js", "nestjs", "microservices", "rest api", "rest apis"),
-    "server-side logic": ("spring boot", "fastapi", "node.js", "express.js", "nestjs", "rest api", "rest apis", "middleware", "backend"),
-    "server-side javascript": ("node.js", "express.js", "nestjs"),
-    "backend javascript": ("node.js", "express.js", "nestjs"),
-    "frontend development": ("react", "next.js", "vue.js", "angular", "typescript", "javascript", "mfe", "frontend"),
-    "front-end development": ("react", "next.js", "vue.js", "angular", "typescript", "javascript", "mfe", "frontend"),
-    "front end development": ("react", "next.js", "vue.js", "angular", "typescript", "javascript", "mfe", "frontend"),
-    "frontend engineering": ("react", "next.js", "vue.js", "angular", "typescript", "javascript", "mfe", "frontend"),
-    "modern ui frameworks": ("react", "next.js", "vue.js", "angular", "svelte", "typescript", "tailwind css"),
-    "ui frameworks": ("react", "next.js", "vue.js", "angular", "svelte", "tailwind css", "bootstrap"),
-    "frontend frameworks": ("react", "next.js", "vue.js", "angular", "svelte"),
-    "web design best practices": ("responsive web design", "responsive design", "mobile-first", "accessibility", "a11y", "seo", "html5", "css3"),
-    "semantic html and css": ("html5", "css3", "html", "css", "tailwind css"),
-    "basic javascript": ("javascript", "es6", "es6+", "typescript"),
-    "full-stack application development": ("react", "next.js", "node.js", "express.js", "fastapi", "spring boot", "postgresql", "rest apis"),
-    "full-stack web development": ("react", "next.js", "node.js", "express.js", "fastapi", "spring boot", "postgresql", "rest apis"),
-    "dbms": ("postgresql", "mysql", "mssql", "mongodb", "sqlite", "cassandra", "redis", "sql", "nosql", "database"),
-    "rdbms": ("postgresql", "mysql", "mssql", "sqlite", "sql"),
-    "databases": ("postgresql", "mysql", "mssql", "mongodb", "sqlite", "cassandra", "redis", "qdrant", "faiss", "sql", "nosql", "database"),
-    "database": ("postgresql", "mysql", "mssql", "mongodb", "sqlite", "cassandra", "redis", "qdrant", "faiss", "sql", "nosql", "database"),
-    "database management": ("postgresql", "mysql", "mssql", "mongodb", "sqlite", "sql", "schema design", "database"),
-    "relational databases": ("postgresql", "mysql", "mssql", "sqlite", "sql"),
-    "data stores": ("postgresql", "mysql", "mssql", "mongodb", "redis", "qdrant", "faiss"),
-    "orm frameworks": ("hibernate", "spring data jpa", "jpa", "sqlalchemy", "prisma", "drizzle"),
-    "orm": ("hibernate", "spring data jpa", "jpa", "sqlalchemy", "prisma", "drizzle"),
-    "apis": ("rest", "rest api", "rest apis", "graphql", "grpc", "fastapi", "openfeign", "endpoints"),
-    "api": ("rest", "rest api", "rest apis", "graphql", "grpc", "fastapi", "openfeign", "endpoints"),
-    "api development": ("rest", "rest api", "rest apis", "graphql", "grpc", "fastapi", "openfeign"),
-    "api integration": ("rest", "rest api", "rest apis", "graphql", "grpc", "openfeign", "webhooks"),
-    "api connectors": ("rest", "rest api", "rest apis", "graphql", "grpc", "webhooks", "microsoft teams integration", "stripe api"),
-    "rest implementation": ("rest", "rest api", "rest apis", "restful", "spring boot", "fastapi", "express.js"),
-    "restful requests": ("rest", "rest api", "rest apis", "restful", "fastapi", "express.js", "spring boot"),
-    "json parsing": ("json", "json schema", "pydantic", "structured outputs", "rest api", "rest apis"),
-    "web services": ("rest", "rest api", "rest apis", "graphql", "grpc", "spring boot", "fastapi"),
-    "multi-thread application development": ("concurrency", "multithreading", "multiprocessing", "asyncio", "worker pools", "java"),
-    "object-oriented design principles": ("oop", "solid", "solid principles", "controller-service-repository", "java", "python"),
-    "ai orchestration frameworks": ("langgraph", "langchain", "claude agent sdk", "google adk", "llm orchestration", "multi-agent orchestration"),
-    "ai orchestration": ("langgraph", "langchain", "claude agent sdk", "google adk", "llm orchestration", "multi-agent orchestration"),
-    "agentic design patterns": ("react", "react agents", "supervisor patterns", "map-reduce", "multi-agent", "langgraph", "cyclic state machines", "human-in-the-loop", "hitl"),
-    "agent memory architectures": ("agent memory", "multi-tier agent memory", "short-term working memory", "long-term persistent memory", "episodic memory", "semantic memory", "sliding-window memory"),
-    "ai memory architectures": ("agent memory", "multi-tier agent memory", "short-term working memory", "long-term persistent memory", "episodic memory", "semantic memory", "sliding-window memory"),
-    "embedding models": ("embeddings", "qwen3-embedding-0.6b", "snowflake arctic embed", "arctic embed", "1024-dimensional embeddings"),
-    "embedding architectures": ("embeddings", "qwen3-embedding-0.6b", "snowflake arctic embed", "arctic embed", "qdrant", "faiss", "pgvector", "pinecone"),
-    "conversational apis": ("chat completions", "streaming", "token streaming", "websockets", "sse", "multi-turn", "ai copilot", "voice ai", "openai", "anthropic", "claude"),
-    "ai agents evaluation": ("llm evaluation", "evals", "llm-as-a-judge", "ai-as-a-judge", "langsmith", "langfuse", "ragas", "deepeval", "golden dataset regression testing"),
-    "llm-based systems": ("llm", "llms", "large language models", "langgraph", "langchain", "rag", "agentic ai", "llm gateway"),
-    "ai/ml platform components": ("llm gateway", "langgraph", "fastapi", "redis streams", "docker", "kubernetes", "aws bedrock", "gcp vertex ai", "snowflake cortex", "langsmith", "langfuse"),
-    "aws cloud services": ("aws", "s3", "aws s3", "parameter store", "bedrock", "aws bedrock"),
-    "gcp cloud services": ("gcp", "cloud run", "cloud sql", "cloud storage", "vertex ai"),
-    "applied ai research": ("rag", "hybrid rag", "multimodal rag", "agentic ai", "fine-tuning", "lora", "peft", "model distillation", "quantization", "evals", "vlm"),
-    "research engineering": ("rag", "hybrid rag", "evals", "evaluation harnesses", "pytorch", "hugging face", "vllm", "fine-tuning", "llm-as-a-judge"),
-    "error handling": ("exponential backoff", "retry mechanisms", "dead-letter queues", "dlq", "api failover", "abandoned-job recovery", "tool error handling"),
-    "exception handling": ("exponential backoff", "retry mechanisms", "dead-letter queues", "dlq", "api failover", "error boundaries", "tool error handling"),
-    "data validation": ("pydantic", "json schema validation", "input validation", "output validation", "post-llm validation", "schema-driven extraction"),
-    "asynchronous programming": ("asyncio", "async", "redis streams", "celery", "kafka", "rabbitmq", "websockets", "sse", "worker pools", "dlq", "asynchronous"),
-    "async programming": ("asyncio", "async", "redis streams", "celery", "kafka", "rabbitmq", "websockets", "sse", "worker pools"),
-    "async processing": ("asyncio", "async", "redis streams", "celery", "kafka", "rabbitmq", "worker pools", "dlq"),
-    "cloud deployment": ("aws", "gcp", "azure", "cloud run", "docker", "kubernetes", "snowpark", "vercel"),
-    "cloud infrastructure": ("aws", "gcp", "azure", "cloud run", "docker", "kubernetes", "terraform"),
-    "cloud-based ai infrastructure": ("aws", "gcp", "azure", "cloud run", "bedrock", "vertex ai", "snowflake cortex", "docker"),
-    "ai infrastructure": ("aws", "gcp", "azure", "cloud run", "bedrock", "vertex ai", "llm gateway", "docker", "kubernetes"),
-    "cloud platforms": ("aws", "gcp", "azure", "cloud run", "snowpark"),
-    "cloud-native development": ("docker", "kubernetes", "microservices", "cloud run", "aws", "gcp", "azure", "cloud-native"),
-    "llm fundamentals": ("llm", "llms", "large language models", "genai", "prompt engineering", "rag", "langgraph"),
-    "llm apis": ("llm", "llms", "openai", "anthropic", "claude", "gemini", "bedrock", "vertex ai", "snowflake cortex"),
-    "llm capabilities": ("llm", "llms", "large language models", "genai", "prompt engineering", "tool calling", "structured outputs"),
-    "reasoning techniques": ("react", "multi-agent", "langgraph", "chain-of-thought", "agentic workflows", "reasoning"),
-    "agentic systems": ("agentic ai", "agentic workflows", "ai agents", "multi-agent", "langgraph", "langchain", "claude agent sdk", "google adk", "mcp"),
-    "agentic systems development": ("agentic ai", "agentic workflows", "ai agents", "multi-agent", "langgraph", "langchain", "claude agent sdk", "google adk", "mcp"),
-    "machine learning fundamentals": ("machine learning", "pytorch", "tensorflow", "nlp", "embeddings", "reranking", "llm"),
-    "security basics": ("rbac", "spring security", "jwt", "oauth", "prompt-injection defense", "guardrails", "sqlcipher", "api security"),
-    "application security": ("rbac", "spring security", "jwt", "oauth", "guardrails", "api security"),
-    "authentication": ("spring security", "jwt", "oauth", "oauth 2.0", "rbac", "http-only cookie sessions"),
-    "authorization": ("spring security", "jwt", "oauth", "oauth 2.0", "rbac"),
-    "authentication and authorization": ("spring security", "jwt", "oauth", "oauth 2.0", "rbac"),
-    "identity authentication and authorization": ("spring security", "jwt", "oauth", "oauth 2.0", "rbac"),
-    "security paradigms related to authentication and authorization": ("spring security", "jwt", "oauth", "oauth 2.0", "rbac", "api security"),
-    "web client and server architecture": ("react", "rest", "rest api", "spring boot", "node.js", "fastapi", "express.js", "bff", "microservices"),
-    "ai observability": ("langsmith", "langfuse", "ragas", "observability", "opentelemetry", "structured logging"),
-    "llm observability": ("langsmith", "langfuse", "ragas", "observability", "structured logging"),
-    "observability platforms": ("langsmith", "langfuse", "prometheus", "grafana", "datadog", "opentelemetry", "structured logging"),
-    "monitoring and observability": ("langsmith", "langfuse", "prometheus", "grafana", "datadog", "opentelemetry", "structured logging"),
-    "tracing frameworks": ("langsmith", "langfuse", "opentelemetry"),
-    "automated testing": ("junit", "mockito", "jest", "react testing library", "pytest", "playwright", "cypress", "wiremock", "testcontainers"),
-    "automated testing frameworks": ("junit", "mockito", "jest", "react testing library", "pytest", "playwright", "cypress", "wiremock", "testcontainers"),
-    "unit testing": ("junit", "mockito", "jest", "react testing library", "pytest"),
-    "ai-assisted development tools": ("cursor", "github copilot", "claude code", "copilot"),
+    k: tuple(v) for k, v in _SKILLS_BUNDLE.umbrella_evidence_map.items()
 }
 
 _RESP_PROSE_FLUFF: Set[str] = {
@@ -619,6 +180,7 @@ def _compute_semantic_similarity(
     resume_exp_proj_text: str,
 ) -> Dict[str, Any]:
     """Deterministic concept-cluster + bigram/unigram TF cosine similarity (stdlib only)."""
+    _sync_skills_taxonomies()
     jd_clean = (jd_text or "").lower()
     ev_clean = (resume_exp_proj_text or resume_text or "").lower()
     full_clean = (resume_text or "").lower()
@@ -1183,6 +745,7 @@ def _strip_known_skill_descriptor(term: str) -> str:
 
 
 def _strict_candidates_for_term(term: str) -> Set[str]:
+    _sync_skills_taxonomies()
     clean = _normalize_skill_text(term)
     if not clean:
         return set()
@@ -1195,6 +758,7 @@ def _strict_candidates_for_term(term: str) -> Set[str]:
 
 
 def _adjacent_candidates_for_term(term: str) -> Set[str]:
+    _sync_skills_taxonomies()
     strict_cands = _strict_candidates_for_term(term)
     adj: Set[str] = set()
     for group in _ADJACENT_TECH_GROUPS:
@@ -1815,23 +1379,19 @@ def _extract_meaningful_terms(text: str) -> List[str]:
     return sorted(terms)
 
 
+from profile_store import compute_experience_summary, load_profile_bundle
+
 _VERIFIED_CORPUS_CACHE: Dict[str, Any] = {"sig": None, "corpus": None}
 
 
 def _get_verified_profile_corpus() -> Dict[str, Any]:
-    """Build (mtime-cached) factual candidate skill/experience corpus from Dhiraj_Karangale_Profile.md + base resumes."""
-    profile_path = os.path.join(PROFILE_DIR, "Dhiraj_Karangale_Profile.md")
-    resume_files = get_verified_resume_files()
-    sig_items: List[Tuple[str, float]] = []
-    for fp in [profile_path] + [os.path.join(PROFILE_DIR, fn) for fn, _ in resume_files.values()]:
-        try:
-            sig_items.append((fp, os.path.getmtime(fp)))
-        except OSError:
-            sig_items.append((fp, -1.0))
-    sig = tuple(sig_items)
+    """Build (hash-cached) factual candidate skill/experience corpus from `profile_store` + base templates."""
+    bundle = load_profile_bundle()
+    sig = bundle.profile_hash
     if _VERIFIED_CORPUS_CACHE["sig"] == sig and _VERIFIED_CORPUS_CACHE["corpus"] is not None:
         return _VERIFIED_CORPUS_CACHE["corpus"]
 
+    resume_files = get_verified_resume_files()
     parsed = parse_candidate_profile()
     profile_md = str(parsed.get("profile_text") or "")
     exp_proj_parts: List[str] = []
@@ -1886,39 +1446,22 @@ def _get_verified_profile_corpus() -> Dict[str, Any]:
 
 
 def _get_canonical_profile_experience_years(reference_date: datetime.date) -> Dict[str, Any]:
-    """Compute consistent candidate YOE across AI/MERN/Java from Dhiraj_Karangale_Profile.md."""
-    profile_md = str(parse_candidate_profile().get("profile_text") or "")
-    lines: List[str] = []
-    in_exp = False
-    for raw in profile_md.splitlines():
-        s = raw.strip()
-        if s.startswith("## "):
-            in_exp = "professional experience" in s.lower()
-            continue
-        if in_exp and (s.startswith("### ") or "duration:" in s.lower() or "employment:" in s.lower()):
-            lines.append(s.replace("**", ""))
-    # Format into header lines that estimate_resume_experience_years expects
-    pseudo_lines: List[str] = ["## Work Experience"]
-    cur_header = ""
-    for item in lines:
-        if item.startswith("### "):
-            if cur_header:
-                pseudo_lines.append(cur_header)
-            cur_header = item
-        elif "duration:" in item.lower():
-            dur = re.sub(r"^duration:\s*", "", item, flags=re.IGNORECASE).strip()
-            cur_header = f"{cur_header} | {dur}" if cur_header else dur
-        elif "employment:" in item.lower() and "intern" in item.lower():
-            cur_header = f"{cur_header} (Internship)"
-    if cur_header:
-        pseudo_lines.append(cur_header)
-    return estimate_resume_experience_years("\n".join(pseudo_lines), reference_date=reference_date)
+    """Compute consistent candidate YOE across tracks directly from `profile/core/experience.json`."""
+    s = compute_experience_summary(load_profile_bundle(), as_of=reference_date)
+    total_years = round((s["full_time_months"] + s["internship_months"]) / 12.0, 2)
+    return {
+        "full_time_years": s["full_time_years"],
+        "internship_years": s["internship_years"],
+        "total_years": total_years,
+        "effective_years": s["effective_years"],
+        "entries": s["roles"],
+    }
 
 
 def get_canonical_profile_experience_summary(
     reference_date: Optional[datetime.date] = None,
 ) -> Dict[str, Any]:
-    """Return canonical YOE summary dynamically derived from Dhiraj_Karangale_Profile.md."""
+    """Return canonical YOE summary dynamically derived from `profile/core/experience.json`."""
     ref = reference_date or datetime.date.today()
     canon = _get_canonical_profile_experience_years(ref)
     summary_text = (
@@ -1931,9 +1474,17 @@ def get_canonical_profile_experience_summary(
 
 def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], reference_date: datetime.date) -> Dict[str, Any]:
     cand = estimate_resume_experience_years(resume_text, reference_date=reference_date)
-    # Keep candidate YOE consistent across AI/MERN/Java when a 1-page resume omits the Saral internship.
+    # Keep candidate YOE consistent across tracks when a 1-page resume omits an internship entry.
+    bundle = load_profile_bundle()
     res_low_chk = (resume_text or "").lower()
-    if "infosys" in res_low_chk and any(tok in res_low_chk for tok in ("dhiraj karangale", "sppu", "sinhgad", "dakarangale02@gmail.com")):
+    primary_emp = next((r.company.lower() for r in bundle.experience.roles if not r.is_internship), "")
+    edu0 = bundle.education.entries[0]
+    id_markers = [
+        bundle.identity.display_name.lower(),
+        bundle.identity.email.lower(),
+        *[a.lower() for a in edu0.university_aliases],
+    ]
+    if primary_emp and primary_emp in res_low_chk and any(tok in res_low_chk for tok in id_markers if tok):
         canon = _get_canonical_profile_experience_years(reference_date)
         if canon["effective_years"] > cand["effective_years"]:
             cand = {
@@ -2083,7 +1634,7 @@ def compute_deterministic_keyword_overlap(
     full_lower = full_raw.lower()
     exp_proj_lower = exp_proj_raw.lower()
     skills_lower = skills_raw.lower()
-    is_candidate_resume = "infosys" in full_lower or "dhiraj karangale" in full_lower or "sinhgad" in full_lower
+    is_candidate_resume = _is_candidate_resume_text(full_lower)
     verified_corpus = _get_verified_profile_corpus() if is_candidate_resume else None
 
     def _partition(items: List[str]) -> Dict[str, Any]:
@@ -2267,7 +1818,7 @@ def compute_deterministic_keyword_overlap(
 
 
 def check_term_against_profile_corpus(term: str) -> Tuple[str, List[str], float]:
-    """Check whether a JD requirement is factually supported by Dhiraj_Karangale_Profile.md + base resumes."""
+    """Check whether a JD requirement is factually supported by the centralized `profile/` corpus + templates."""
     corpus = _get_verified_profile_corpus()
     return _score_skill_expression(
         term,
@@ -2281,8 +1832,7 @@ def check_term_against_profile_corpus(term: str) -> Tuple[str, List[str], float]
 
 
 def _extract_profile_evidence_blocks() -> List[Dict[str, str]]:
-    """Split Dhiraj_Karangale_Profile.md into named evidence blocks (each Infosys system,
-    Saral Group, each Project, Achievements, Skills) for exact JD-to-evidence lookup."""
+    """Split canonical profile Markdown into named evidence blocks for exact JD-to-evidence lookup."""
     corpus = _get_verified_profile_corpus()
     profile_md = str(corpus.get("profile_md") or "")
     blocks: List[Dict[str, str]] = []
@@ -2333,7 +1883,7 @@ def _extract_profile_evidence_blocks() -> List[Dict[str, str]]:
 
 def build_jd_evidence_map(job_info: Dict[str, Any]) -> Dict[str, Any]:
     """Map every concrete JD requirement directly to exact matching sections/projects in
-    Dhiraj_Karangale_Profile.md, separating verified profile strengths from genuine gaps."""
+    the centralized `profile/`, separating verified profile strengths from genuine gaps."""
     blocks = _extract_profile_evidence_blocks()
     seen: Set[str] = set()
     evidenced: Dict[str, Dict[str, Any]] = {}

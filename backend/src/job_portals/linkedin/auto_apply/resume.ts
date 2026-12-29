@@ -1,7 +1,8 @@
 import { type Page } from "puppeteer-core";
 import { setTimeout as delay } from "node:timers/promises";
 import { WAIT_TIME_AUTO_APPLY } from "../../../utils/constants.ts";
-export async function handleResume(page: Page, targetResumeName: string = "DhirajKarangale.pdf"): Promise<boolean> {
+import { getResumeDownloadFilename } from "../../../profile/loader.ts";
+export async function handleResume(page: Page, targetResumeName: string = getResumeDownloadFilename()): Promise<boolean> {
   try {
     const showMoreBtn = await page.$('.jobs-document-upload__show-more-less-button');
     if (showMoreBtn) {
@@ -50,7 +51,7 @@ export async function handleResume(page: Page, targetResumeName: string = "Dhira
       }
     }
 
-    // SDUI native <input type="radio"> approach (e.g. aria-label="DhirajKarangale.pdf")
+    // SDUI native <input type="radio"> approach (matches targetResumeName)
     const inputRadios = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
     const getRadioCandidateTexts = (radio: HTMLInputElement): string[] => {
       const texts: string[] = [];
@@ -94,7 +95,7 @@ export async function handleResume(page: Page, targetResumeName: string = "Dhira
     // New UI approach using div[role="radio"]
     const radios = Array.from(root.querySelectorAll('div[role="radio"]'));
     
-    // First pass: look for an exact match to avoid matching "DhirajKarangale_Java.pdf" when looking for "DhirajKarangale.pdf"
+    // First pass: exact match avoids selecting a suffixed variant when looking for the default resume filename
     for (const radio of radios) {
       const ariaLabel = radio.getAttribute('aria-label')?.toLowerCase() || '';
       const textContent = radio.textContent?.toLowerCase() || '';

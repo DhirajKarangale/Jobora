@@ -63,7 +63,15 @@ from shared.resume_models import (
     TARGET_MATCH_SCORE,
     evaluation_result_kwargs as _evaluation_result_kwargs,
 )
-from shared.scoring_config import AUTO_ACCEPT_MATCH_SCORE
+from profile_store import load_profile_bundle
+from shared.scoring_config import get_auto_accept_match_score
+
+
+def _resolve_workflow_flag(env_key: str, policy_attr: str) -> bool:
+    raw = os.getenv(env_key)
+    if raw is not None and raw.strip() != "":
+        return raw.strip().lower() in ("1", "true", "yes", "on")
+    return bool(getattr(load_profile_bundle().workflow_policies.resume_creation, policy_attr))
 
 logger = logging.getLogger(__name__)
 
@@ -528,7 +536,7 @@ class AgentCoordinator:
         enforce_direct = (
             request.require_direct_link
             if request.require_direct_link is not None
-            else os.getenv("REQUIRE_DIRECT_APPLY_LINK", "false").strip().lower() in ("1", "true", "yes", "on")
+            else _resolve_workflow_flag("REQUIRE_DIRECT_APPLY_LINK", "require_direct_apply_link")
         )
         if enforce_direct:
             is_direct_link, link_reason = check_direct_company_apply_link(job)
@@ -549,7 +557,7 @@ class AgentCoordinator:
         allow_reuse = (
             request.reuse_existing
             if request.reuse_existing is not None
-            else os.getenv("REUSE_EXISTING_RESUMES", "false").strip().lower() in ("1", "true", "yes", "on")
+            else _resolve_workflow_flag("REUSE_EXISTING_RESUMES", "reuse_existing_resumes")
         )
         raw_max_attempts = (
             request.max_attempts
@@ -821,8 +829,9 @@ class AgentCoordinator:
                 )
 
             precompiled_baseline: Optional[ResumeCandidate] = None
+            auto_accept_score = get_auto_accept_match_score()
             baseline_score = round(float(baseline_eval_res.matching_score or 0.0), 1)
-            baseline_auto_accept = baseline_score >= AUTO_ACCEPT_MATCH_SCORE
+            baseline_auto_accept = baseline_score >= auto_accept_score
             baseline_at_ceiling = (
                 not request.force_optimize
                 and bool(baseline_eval_res.feedback.is_at_achievable_ceiling)
@@ -841,7 +850,7 @@ class AgentCoordinator:
                 precompiled_baseline = _compile_baseline()
                 cur_score = round(float(current_eval_res.matching_score or 0.0), 1)
                 if precompiled_baseline.is_valid_one_page_pdf and (
-                    cur_score >= AUTO_ACCEPT_MATCH_SCORE
+                    cur_score >= auto_accept_score
                     or current_eval_res.meets_target
                     or (not request.force_optimize and current_eval_res.feedback.is_at_achievable_ceiling)
                 ):
@@ -991,7 +1000,7 @@ class AgentCoordinator:
                         attempt_notes.append(
                             f"Attempt {attempt} GROUNDING REJECTED ({str(opt_res.error or '')[:260]}). "
                             "Do NOT reuse any unverified tool or metric. Instead, REPLACE it with the closest verified, "
-                            "relevant skill/system/metric from Dhiraj_Karangale_Profile.md (e.g., Redis Streams+DLQ, "
+                            "relevant skill/system/metric from the verified candidate profile (e.g., Redis Streams+DLQ, "
                             "RBAC+prompt-injection defense+SQLCipher+Docker, real quantified metrics) to maximize truthful JD match."
                         )
                         attempt_history.append({
@@ -1103,12 +1112,13 @@ class AgentCoordinator:
                     # Step 4: Immediately accept & stop at >= 95% match (valid, grounded, 1 page),
                     # or stop when target/achievable ceiling/plateau is reached.
                     best_score_rounded = round(float(best_eval_res.matching_score or 0.0), 1)
-                    if best_candidate.is_valid_one_page_pdf and best_score_rounded >= AUTO_ACCEPT_MATCH_SCORE:
+                    auto_accept_score = get_auto_accept_match_score()
+                    if best_candidate.is_valid_one_page_pdf and best_score_rounded >= auto_accept_score:
                         logger.info(
                             "[IterativeResume] Auto-accept threshold achieved on attempt %d (%.1f%% >= %.0f%%, 1 page, grounded). Stopping immediately.",
                             attempt,
                             best_score_rounded,
-                            AUTO_ACCEPT_MATCH_SCORE,
+                            auto_accept_score,
                         )
                         break
 
@@ -1419,15 +1429,9 @@ class AgentCoordinator:
                 ignored_link_reason,
             )
         elif is_eligible and fit_resume in VALID_RESUMES:
-            enable_resume_creation = os.getenv("ENABLE_RESUME_CREATION", "true").strip().lower() not in (
-                "0", "false", "no", "off"
-            )
-            require_direct_link = os.getenv("REQUIRE_DIRECT_APPLY_LINK", "false").strip().lower() in (
-                "1", "true", "yes", "on"
-            )
-            reuse_existing = os.getenv("REUSE_EXISTING_RESUMES", "false").strip().lower() in (
-                "1", "true", "yes", "on"
-            )
+            enable_resume_creation = _resolve_workflow_flag("ENABLE_RESUME_CREATION", "enable_resume_creation")
+            require_direct_link = _resolve_workflow_flag("REQUIRE_DIRECT_APPLY_LINK", "require_direct_apply_link")
+            reuse_existing = _resolve_workflow_flag("REUSE_EXISTING_RESUMES", "reuse_existing_resumes")
             ran_pipeline = False
             if enable_resume_creation:
                 is_direct_link, link_reason = (
@@ -1461,6 +1465,7 @@ class AgentCoordinator:
                     if not resume_result.skipped:
                         ran_pipeline = True
                         structured_data.update(resume_result.to_metadata_dict())
+                        structured_data["profile_hash"] = load_profile_bundle().profile_hash
                         matched_role = resume_result.matched_role or None
                         resume_match_score = round(float(resume_result.matching_score), 2)
                         selection_probability = round(float(resume_result.selection_probability), 2)
@@ -1500,14 +1505,10 @@ class AgentCoordinator:
                 role_category=role_category if role_category in VALID_RESUMES else None,
                 context=ctx,
             )
-            chosen_fb = fb_sel.fit_resume or "MERN"
-            process_ineligible = os.getenv("PROCESS_INELIGIBLE_RESUMES", "false").strip().lower() in (
-                "1", "true", "yes", "on"
-            )
+            chosen_fb = fb_sel.fit_resume or load_profile_bundle().tracks.fallback_track
+            process_ineligible = _resolve_workflow_flag("PROCESS_INELIGIBLE_RESUMES", "process_ineligible_resumes")
             ran_inelig = False
-            if process_ineligible and os.getenv("ENABLE_RESUME_CREATION", "true").strip().lower() not in (
-                "0", "false", "no", "off"
-            ):
+            if process_ineligible and _resolve_workflow_flag("ENABLE_RESUME_CREATION", "enable_resume_creation"):
                 resume_creation_payload = self.create_or_optimize_resume(
                     ResumeCreationRequest(
                         job=job,

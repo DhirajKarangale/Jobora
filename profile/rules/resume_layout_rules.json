@@ -1,0 +1,152 @@
+{
+  "meta": {
+    "id": "resume_layout_rules",
+    "status": "verified",
+    "last_verified": "2026-12-29",
+    "source": "Resume_Creation_Rules.md + rules_validator.py + latex_to_pdf.py + Phase 0 A8"
+  },
+  "template_style": "focused_curated_v2",
+  "required_section_order": [
+    "SKILLS",
+    "WORK EXPERIENCE",
+    "EDUCATION",
+    "ACHIEVEMENTS",
+    "PROJECTS"
+  ],
+  "recommended_section_order": [
+    "SKILLS",
+    "WORK EXPERIENCE",
+    "PROJECTS",
+    "ACHIEVEMENTS",
+    "EDUCATION"
+  ],
+  "bounds": {
+    "headline_max_chars": 80,
+    "pdftitle_max_chars": 90,
+    "summary_max_chars": 185,
+    "achievement_max_chars": 145,
+    "tech_stack_max_chars": 105,
+    "skill_rows_min": 3,
+    "skill_rows_max": 6,
+    "skill_words_min": 55,
+    "skill_words_max": 95,
+    "primary_role_bullets_min": 6,
+    "primary_role_bullets_max": 8,
+    "internship_bullets_count": 2,
+    "achievements_min": 3,
+    "achievements_max": 6,
+    "projects_min": 2,
+    "projects_max": 4,
+    "project_bullets_min": 2,
+    "project_bullets_max": 6,
+    "target_pages": 1
+  },
+  "safety": {
+    "forbidden_visible_chars": "<>[]{}\"`|^*?!=~$#\\_",
+    "forbidden_macros": [
+      "\\textless",
+      "\\textgreater",
+      "\\textbar",
+      "\\textquotedbl",
+      "\\textbackslash",
+      "\\textasciitilde",
+      "\\textasciicircum",
+      "\\textunderscore"
+    ]
+  },
+  "layout_tightening_levels": [
+    {
+      "name": "level_1_tight_margins",
+      "margins": {
+        "left": "0.29in",
+        "right": "0.29in",
+        "top": "0.17in",
+        "bottom": "0.15in"
+      },
+      "itemize_itemsep": "0.9pt",
+      "itemize_topsep": "0.8pt",
+      "skills_itemsep": "0.9pt",
+      "skills_topsep": "0.8pt",
+      "section_spacing": "\\titlespacing*{\\section}{0pt}{3.2pt}{1.5pt}",
+      "subsection_spacing": "\\titlespacing*{\\subsection}{0pt}{2.0pt}{0.6pt}",
+      "body_override": "\\linespread{0.97}\\selectfont"
+    },
+    {
+      "name": "level_2_compact_spacing",
+      "margins": {
+        "left": "0.26in",
+        "right": "0.26in",
+        "top": "0.15in",
+        "bottom": "0.14in"
+      },
+      "itemize_itemsep": "0.4pt",
+      "itemize_topsep": "0.4pt",
+      "skills_itemsep": "0.4pt",
+      "skills_topsep": "0.4pt",
+      "section_spacing": "\\titlespacing*{\\section}{0pt}{2.2pt}{1.0pt}",
+      "subsection_spacing": "\\titlespacing*{\\subsection}{0pt}{1.4pt}{0.35pt}",
+      "body_override": "\\fontsize{9.4}{10.7}\\selectfont\\linespread{0.95}\\selectfont"
+    },
+    {
+      "name": "level_3_ultra_compact_one_page",
+      "margins": {
+        "left": "0.23in",
+        "right": "0.23in",
+        "top": "0.14in",
+        "bottom": "0.13in"
+      },
+      "itemize_itemsep": "0.1pt",
+      "itemize_topsep": "0.2pt",
+      "skills_itemsep": "0.15pt",
+      "skills_topsep": "0.2pt",
+      "section_spacing": "\\titlespacing*{\\section}{0pt}{1.5pt}{0.7pt}",
+      "subsection_spacing": "\\titlespacing*{\\subsection}{0pt}{1.0pt}{0.2pt}",
+      "body_override": "\\fontsize{8.8}{10.0}\\selectfont\\linespread{0.92}\\selectfont"
+    }
+  ],
+  "condensation_order": [
+    "level_1_tight_margins",
+    "level_2_compact_spacing",
+    "level_3_ultra_compact_one_page",
+    "llm_content_condense",
+    "drop_lowest_relevance_project_bullet",
+    "drop_lowest_relevance_primary_role_bullet"
+  ],
+  "internship_inclusion_policy": {
+    "min_jd_years": 2.0,
+    "keywords": [
+      "full-stack",
+      "full stack",
+      "frontend",
+      "node.js",
+      "nodejs",
+      "oauth",
+      "websockets",
+      "web sockets",
+      "react"
+    ]
+  },
+  "section_rules": {
+    "skills_trailing_period": false,
+    "bullet_trailing_period": true,
+    "summary_prefix": "Summary: ",
+    "header_separator": "|",
+    "pdftitle_separator": "-"
+  },
+  "default_lengths": {
+    "PageMarginX": "0.35in",
+    "PageMarginY": "0.2in",
+    "HeaderLineGap": "4pt",
+    "HeaderBottomGap": "4.5pt",
+    "ContactSep": "6pt",
+    "ListItemSep": "1.6pt",
+    "ListTopSep": "1.4pt",
+    "SecBeforeSpace": "5.5pt",
+    "SecAfterSpace": "2.5pt",
+    "SubBeforeSpace": "3.5pt",
+    "SubAfterSpace": "1.2pt",
+    "CompanyGap": "2pt",
+    "ExpSummaryGap": "2.2pt",
+    "ProjSummaryGap": "1.6pt"
+  }
+}

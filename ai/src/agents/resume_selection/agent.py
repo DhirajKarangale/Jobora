@@ -54,7 +54,9 @@ class ResumeSelectionAgent(BaseAgent[ResumeSelectionRequest, ResumeSelectionResu
             raw_text=request.raw_text,
             role_category=role_cat,
         )
-        fallback_default = str(self.config.get("fallback_profile", "MERN"))
+        from profile_store import load_profile_bundle
+
+        fallback_default = str(self.config.get("fallback_profile") or load_profile_bundle().tracks.fallback_track)
         chosen = fb_primary or fallback_default
         secondary = fb_secondary if (fb_secondary in VALID_RESUMES and fb_secondary != chosen) else None
         verified_files = get_verified_resume_files()
@@ -182,7 +184,7 @@ class ResumeSelectionAgent(BaseAgent[ResumeSelectionRequest, ResumeSelectionResu
                 reasoning = "Selected via deterministic content-verified track fallback."
 
         if fit_resume not in verified_files:
-            logger.error("Selected resume track '%s' is missing a verified resume file in ai/profile/!", fit_resume)
+            logger.error("Selected resume track '%s' is missing a verified resume template in profile/templates/resume/!", fit_resume)
 
         file_entry = verified_files.get(fit_resume or "")
         verified_path = os.path.join(PROFILE_DIR, file_entry[0]) if file_entry else None

@@ -1,13 +1,19 @@
 import { type Page } from "puppeteer-core";
 import { setTimeout as delay } from "node:timers/promises";
-import answersConfig from "../../../utils/auto_apply_answers.json" with { type: "json" };
 import { WAIT_TIME_AUTO_APPLY } from "../../../utils/constants.ts";
+import { loadProfileBundle } from "../../../profile/loader.ts";
+import {
+  evaluateAvailabilityCheck,
+  evaluateComfortCheck,
+  evaluateSkillCheck,
+  getResolvedAutoApplyRules,
+} from "../../../profile/resolver.ts";
 
-function resolveDynamicValue(value: string | undefined): string {
+function resolveDynamicValue(value: string | undefined, noticeDays?: number | null): string {
   if (!value) return '';
-  if (value === 'DYNAMIC_DATE_30_DAYS') {
+  if (value === 'DYNAMIC_NOTICE_DATE') {
     const date = new Date();
-    date.setDate(date.getDate() + 30);
+    date.setDate(date.getDate() + (noticeDays ?? 30));
     const mm = String(date.getMonth() + 1).padStart(2, '0');
     const dd = String(date.getDate()).padStart(2, '0');
     const yyyy = date.getFullYear();
@@ -60,6 +66,26 @@ export async function handleNaukriQuestions(page: Page): Promise<boolean> {
          previousQuestion = questionText;
       }
       
+      const bundle = loadProfileBundle();
+      const resolvedRules = getResolvedAutoApplyRules(bundle).filter(
+        (r) => r.verificationPolicy !== "manual_review",
+      );
+      const answeredConfigs = resolvedRules.map((r) => {
+        if (r.verificationPolicy === "computed_skill_check") {
+          const check = evaluateSkillCheck(questionText, bundle);
+          return check ? { ...r, textValue: check, numericValue: check, dropdownValue: check } : null;
+        }
+        if (r.verificationPolicy === "computed_availability_check") {
+          const check = evaluateAvailabilityCheck(questionText, bundle);
+          return check ? { ...r, textValue: check, numericValue: check, dropdownValue: check } : null;
+        }
+        if (r.verificationPolicy === "computed_comfort_check") {
+          const check = evaluateComfortCheck(questionText, bundle);
+          return check ? { ...r, textValue: check, numericValue: check, dropdownValue: check } : null;
+        }
+        return r;
+      }).filter((x): x is NonNullable<typeof x> => x !== null);
+
       const inputHandle = await page.$('.chatbot_InputContainer .textArea[contenteditable="true"]');
       if (!inputHandle) {
          const handledRadioOrSelect = await page.evaluate((qText, configs) => {
@@ -102,9 +128,9 @@ export async function handleNaukriQuestions(page: Page): Promise<boolean> {
                      const opts = Array.from(select.options);
                      let targetOpt = opts.find(o => matchesConfig(o.text));
                      
-                     if (!targetOpt) {
-                         targetOpt = opts[1] || opts[0];
-                     }
+             if (!targetOpt) {
+                 return false;
+             }
 
                      select.value = targetOpt.value;
                      select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -133,7 +159,7 @@ export async function handleNaukriQuestions(page: Page): Promise<boolean> {
                  let target = uniqueOptions.find(o => matchesConfig(o.textContent || ''));
                  
                  if (!target) {
-                     target = uniqueOptions.find(o => o.textContent?.trim().toLowerCase() === 'yes') || uniqueOptions[0];
+                     return false;
                  }
 
                  if (target) {
@@ -144,7 +170,7 @@ export async function handleNaukriQuestions(page: Page): Promise<boolean> {
                  }
              }
              return false;
-         }, questionText, answersConfig);
+         }, questionText, answeredConfigs);
 
          if (handledRadioOrSelect) {
              await delay(WAIT_TIME_AUTO_APPLY);
@@ -162,10 +188,14 @@ export async function handleNaukriQuestions(page: Page): Promise<boolean> {
 
       let answerTyped = false;
 
-      for (const config of answersConfig) {
+      for (const config of answeredConfigs) {
         const regex = new RegExp(config.pattern, 'i');
         if (regex.test(questionText)) {
-           const answer = resolveDynamicValue(config.textValue) || resolveDynamicValue(config.numericValue) || 'Yes';
+           const answer = resolveDynamicValue(config.textValue, bundle.private.availability.notice_period_days) || resolveDynamicValue(config.numericValue, bundle.private.availability.notice_period_days);
+           if (!answer) {
+             console.log("[Naukri Bot] Rule matched but value missing/empty — skipping question:", questionText);
+             return false;
+           }
            await inputHandle.click();
            await inputHandle.evaluate((el, text) => {
                const elem = el as HTMLElement;
@@ -183,19 +213,8 @@ export async function handleNaukriQuestions(page: Page): Promise<boolean> {
       }
 
       if (!answerTyped) {
-         let fallback = 'NA';
-         
-         await inputHandle.click();
-         await inputHandle.evaluate((el, text) => {
-             const elem = el as HTMLElement;
-             elem.focus();
-             document.execCommand('selectAll', false, undefined);
-             document.execCommand('insertText', false, text);
-             elem.dispatchEvent(new Event('input', { bubbles: true }));
-             elem.dispatchEvent(new Event('change', { bubbles: true }));
-             elem.dispatchEvent(new Event('blur', { bubbles: true }));
-         }, fallback);
-         console.log("[Naukri Bot] Typed fallback:", fallback);
+         console.log("[Naukri Bot] No verified rule matched — flagging for manual review instead of guessing:", questionText);
+         return false;
       }
 
       await delay(WAIT_TIME_AUTO_APPLY);

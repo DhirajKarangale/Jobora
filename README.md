@@ -49,10 +49,12 @@ Jobora is an end-to-end job search and application workspace. It automates scrap
 
 The repository is split into three services plus root dev scripts. **For deep technical details, environment variables, and setup instructions, see each module's README:**
 
+- **[`profile/`](./profile/README.md):** Centralized single source of truth for personal data (gitignored `profile/core/*.json` with committed `*.example.json`), JSON Draft 2020-12 schemas, job-selection rules, resume rules/templates, auto-apply rules, communication rules, and workflow policies.
 - **[`frontend/`](./frontend/README.md):** React 19 + Vite + TypeScript dashboard (Job Finder, Eligible Opportunities, Resume Creation, Question Answering, Email Generator, Analytics).
 - **[`backend/`](./backend/README.md):** Node.js + Express 5 + TypeScript REST API, SSE streams, PostgreSQL/Redis integration, Puppeteer Edge automation engine, and Python subprocess managers.
 - **[`ai/`](./ai/README.md):** Python multi-agent worker pool (Redis Streams), FastAPI HTTP service (external resume workflows, Q&A, email generation), multi-provider LLM router, and LuaLaTeX resume engine.
 - **[`scripts/dev.mjs`](./scripts/dev.mjs):** Starts `backend/` and `frontend/` together, waits for readiness, and opens the dashboard URL in your browser.
+- **[`scripts/profile-cli.mjs`](./scripts/profile-cli.mjs):** Cross-platform CLI for `npm run profile:validate` and `npm run profile:export`.
 - **[`JOB_STATUS_RULES.md`](./JOB_STATUS_RULES.md):** Business rules for the unified `jobs.status` PostgreSQL enum.
 
 ## 🔗 Repository

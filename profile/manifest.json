@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0.0",
+  "profile_id": "primary",
+  "files": {
+    "core": {
+      "identity": "core/identity.json",
+      "private": "core/private.json",
+      "experience": "core/experience.json",
+      "projects": "core/projects.json",
+      "skills": "core/skills.json",
+      "education": "core/education.json",
+      "achievements": "core/achievements.json",
+      "preferences": "core/preferences.json"
+    },
+    "rules": {
+      "job_rules": "rules/job_rules.json",
+      "tracks": "rules/tracks.json",
+      "auto_apply_rules": "rules/auto_apply_rules.json",
+      "communication_rules": "rules/communication_rules.json",
+      "resume_layout_rules": "rules/resume_layout_rules.json",
+      "resume_creation_rules_md": "rules/resume_creation_rules.md",
+      "workflow_policies": "rules/workflow_policies.json"
+    },
+    "templates": {
+      "resume": {
+        "AI": "templates/resume/ai.tex",
+        "MERN": "templates/resume/mern.tex",
+        "Java": "templates/resume/java.tex"
+      }
+    },
+    "generated": {
+      "profile_summary_md": "generated/profile_summary.md"
+    }
+  },
+  "schemas": {
+    "identity": "schemas/identity.schema.json",
+    "private": "schemas/private.schema.json",
+    "experience": "schemas/experience.schema.json",
+    "projects": "schemas/projects.schema.json",
+    "skills": "schemas/skills.schema.json",
+    "education": "schemas/education.schema.json",
+    "achievements": "schemas/achievements.schema.json",
+    "preferences": "schemas/preferences.schema.json",
+    "job_rules": "schemas/job_rules.schema.json",
+    "tracks": "schemas/tracks.schema.json",
+    "auto_apply_rules": "schemas/auto_apply_rules.schema.json",
+    "communication_rules": "schemas/communication_rules.schema.json",
+    "resume_layout_rules": "schemas/resume_layout_rules.schema.json",
+    "workflow_policies": "schemas/workflow_policies.schema.json"
+  }
+}

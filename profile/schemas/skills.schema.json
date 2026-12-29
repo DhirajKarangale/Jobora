@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SkillsProfile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "meta",
+    "categories",
+    "owned_skills",
+    "known_non_owned_skills",
+    "skill_aliases",
+    "strict_synonyms",
+    "adjacent_tech_groups",
+    "umbrella_evidence_map",
+    "semantic_concept_clusters",
+    "industry_domain_terms",
+    "tech_families",
+    "generic_supporting_skills",
+    "jd_skill_catalog"
+  ],
+  "properties": {
+    "meta": { "$ref": "#/$defs/meta" },
+    "categories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "lines"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "lines": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "owned_skills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "canonical", "category", "aliases", "evidence_level", "evidence_refs", "track_tags", "is_generic_supporting", "rating_1_to_5", "rating_1_to_10"],
+        "properties": {
+          "id": { "type": "string" },
+          "canonical": { "type": "string" },
+          "category": { "type": "string" },
+          "aliases": { "type": "array", "items": { "type": "string" } },
+          "evidence_level": { "type": "string", "enum": ["production", "project", "listed_only"] },
+          "evidence_refs": { "type": "array", "items": { "type": "string" } },
+          "track_tags": { "type": "array", "items": { "type": "string" } },
+          "is_generic_supporting": { "type": "boolean" },
+          "rating_1_to_5": { "type": ["integer", "null"], "minimum": 1, "maximum": 5 },
+          "rating_1_to_10": { "type": ["integer", "null"], "minimum": 1, "maximum": 10 }
+        }
+      }
+    },
+    "known_non_owned_skills": { "type": "array", "items": { "type": "string" } },
+    "skill_aliases": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
+    "strict_synonyms": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
+    "adjacent_tech_groups": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
+    "umbrella_evidence_map": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
+    "semantic_concept_clusters": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
+    "industry_domain_terms": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
+    "tech_families": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["keywords", "unrelated_label"],
+        "properties": {
+          "keywords": { "type": "array", "items": { "type": "string" } },
+          "unrelated_label": { "type": "string" }
+        }
+      }
+    },
+    "generic_supporting_skills": { "type": "array", "items": { "type": "string" } },
+    "jd_skill_catalog": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "token"],
+        "properties": {
+          "label": { "type": "string" },
+          "token": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "last_verified", "source"],
+      "properties": {
+        "id": { "type": "string" },
+        "status": { "type": "string", "enum": ["verified", "unverified", "draft", "deprecated"] },
+        "last_verified": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "source": { "type": "string" }
+      }
+    }
+  }
+}

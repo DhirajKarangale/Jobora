@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { downloadResume } from "@/api/queries";
+import { usePublicProfile } from "@/api/profile";
 import type { DownloadResumeResponse } from "@/types";
 
 interface DownloadResumeButtonProps {
@@ -21,6 +22,8 @@ export function DownloadResumeButton({
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [message, setMessage] = useState<string>("");
   const inFlightRef = useRef(false);
+  const { data: publicProfile } = usePublicProfile();
+  const downloadFileName = publicProfile?.resume_download_filename || "resume.pdf";
 
   useEffect(() => {
     setStatus("idle");
@@ -58,7 +61,7 @@ export function DownloadResumeButton({
         return;
       }
       setStatus("success");
-      setMessage(res.savedPath ? `Saved to ${res.savedPath}` : "Saved to Downloads/DhirajKarangale.pdf");
+      setMessage(res.savedPath ? `Saved to ${res.savedPath}` : `Saved to Downloads/${downloadFileName}`);
     } catch (err: unknown) {
       setStatus("error");
       setMessage(err instanceof Error && err.message ? err.message : "Resume not available");
@@ -79,7 +82,7 @@ export function DownloadResumeButton({
               ? message || "Resume not available"
               : status === "success"
                 ? message
-                : "Download DhirajKarangale.pdf to Downloads"
+                : `Download ${downloadFileName} to Downloads`
           }
           className={`p-2 rounded-lg transition-colors flex items-center justify-center cursor-pointer disabled:opacity-50 ${
             status === "error"
@@ -114,7 +117,7 @@ export function DownloadResumeButton({
         type="button"
         onClick={handleDownload}
         disabled={status === "loading"}
-        title={status === "success" ? message : status === "error" ? message : "Download DhirajKarangale.pdf to Downloads"}
+        title={status === "success" ? message : status === "error" ? message : `Download ${downloadFileName} to Downloads`}
         className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-md transition-all border cursor-pointer disabled:cursor-not-allowed font-medium ${
           status === "error"
             ? "bg-destructive/10 text-destructive border-destructive/30"
@@ -150,7 +153,7 @@ export function DownloadResumeButton({
       variant="outline"
       onClick={handleDownload}
       disabled={status === "loading"}
-      title={status === "success" ? message : status === "error" ? message : "Download DhirajKarangale.pdf to Downloads"}
+      title={status === "success" ? message : status === "error" ? message : `Download ${downloadFileName} to Downloads`}
       className={`text-xs h-8 px-2.5 whitespace-nowrap shrink-0 font-semibold transition-all ${
         status === "error"
           ? "bg-destructive/10 hover:bg-destructive/15 text-destructive border-destructive/30"

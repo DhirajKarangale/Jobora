@@ -121,8 +121,7 @@ function FormattedEmailBody({ body }: { body: string }) {
         <div className="pt-3 mt-4 border-t border-border/50 space-y-0.5 text-[13.5px] leading-snug">
           {signatureLines.map((line, idx) => {
             const isLinks =
-              line.includes("[Portfolio]") ||
-              line.includes("[LinkedIn]") ||
+              /\[[^\]]+\]\(https?:\/\//.test(line) ||
               line.includes("http");
             const isPhone = /^\+?\d[\d\s\-()]{6,}$/.test(line);
 

@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PrivateProfile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "meta",
+    "legal_name",
+    "date_of_birth",
+    "address",
+    "compensation_current",
+    "availability",
+    "eeo_demographics",
+    "declarations",
+    "portal_accounts",
+    "sharing_policy"
+  ],
+  "properties": {
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "last_verified", "source"],
+      "properties": {
+        "id": { "type": "string" },
+        "status": { "type": "string", "enum": ["verified", "unverified", "draft", "deprecated"] },
+        "last_verified": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "source": { "type": "string" }
+      }
+    },
+    "legal_name": { "type": ["string", "null"] },
+    "date_of_birth": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "address": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line1", "city", "state", "postal_code", "country"],
+      "properties": {
+        "line1": { "type": ["string", "null"] },
+        "city": { "type": ["string", "null"] },
+        "state": { "type": ["string", "null"] },
+        "postal_code": { "type": ["string", "null"] },
+        "country": { "type": ["string", "null"] }
+      }
+    },
+    "compensation_current": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["currency", "annual_ctc_inr", "fixed_inr", "variable_inr", "monthly_in_hand_inr"],
+      "properties": {
+        "currency": { "type": "string" },
+        "annual_ctc_inr": { "type": ["number", "null"] },
+        "fixed_inr": { "type": ["number", "null"] },
+        "variable_inr": { "type": ["number", "null"] },
+        "monthly_in_hand_inr": { "type": ["number", "null"] }
+      }
+    },
+    "availability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["currently_employed", "serving_notice", "notice_period_days", "is_immediate_joiner", "last_working_day"],
+      "properties": {
+        "currently_employed": { "type": ["boolean", "null"] },
+        "serving_notice": { "type": ["boolean", "null"] },
+        "notice_period_days": { "type": ["integer", "null"], "minimum": 0 },
+        "is_immediate_joiner": { "type": ["boolean", "null"] },
+        "last_working_day": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+      }
+    },
+    "eeo_demographics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gender", "pronouns", "race_ethnicity", "sexual_orientation", "veteran_status", "disability_status", "hispanic_latino"],
+      "properties": {
+        "gender": { "$ref": "#/$defs/eeoField" },
+        "pronouns": { "$ref": "#/$defs/eeoField" },
+        "race_ethnicity": { "$ref": "#/$defs/eeoField" },
+        "sexual_orientation": { "$ref": "#/$defs/eeoField" },
+        "veteran_status": { "$ref": "#/$defs/eeoField" },
+        "disability_status": { "$ref": "#/$defs/eeoField" },
+        "hispanic_latino": { "$ref": "#/$defs/eeoField" }
+      }
+    },
+    "declarations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "work_authorized_countries",
+        "requires_visa_sponsorship",
+        "has_non_compete",
+        "has_criminal_history",
+        "has_security_clearance",
+        "has_outside_business",
+        "currently_interviewing",
+        "is_military_veteran_service",
+        "is_government_affiliated",
+        "in_embargoed_country",
+        "willing_to_travel",
+        "open_to_background_check",
+        "age_over_18",
+        "contact_references_allowed",
+        "accept_terms_and_privacy",
+        "has_active_referral",
+        "former_employee_generic",
+        "vendor_applied_generic",
+        "previously_applied_generic"
+      ],
+      "properties": {
+        "work_authorized_countries": { "type": "array", "items": { "type": "string" } },
+        "requires_visa_sponsorship": { "type": ["boolean", "null"] },
+        "has_non_compete": { "type": ["boolean", "null"] },
+        "has_criminal_history": { "type": ["boolean", "null"] },
+        "has_security_clearance": { "type": ["boolean", "null"] },
+        "has_outside_business": { "type": ["boolean", "null"] },
+        "currently_interviewing": { "type": ["boolean", "null"] },
+        "is_military_veteran_service": { "type": ["boolean", "null"] },
+        "is_government_affiliated": { "type": ["boolean", "null"] },
+        "in_embargoed_country": { "type": ["boolean", "null"] },
+        "willing_to_travel": { "type": ["boolean", "null"] },
+        "open_to_background_check": { "type": ["boolean", "null"] },
+        "age_over_18": { "type": ["boolean", "null"] },
+        "contact_references_allowed": { "type": ["boolean", "null"] },
+        "accept_terms_and_privacy": { "type": ["boolean", "null"] },
+        "has_active_referral": { "type": ["boolean", "null"] },
+        "former_employee_generic": { "type": ["boolean", "null"] },
+        "vendor_applied_generic": { "type": ["boolean", "null"] },
+        "previously_applied_generic": { "type": ["boolean", "null"] }
+      }
+    },
+    "portal_accounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cutshort_matches_for_id", "default_application_source"],
+      "properties": {
+        "cutshort_matches_for_id": { "type": ["string", "null"] },
+        "default_application_source": { "type": ["string", "null"] }
+      }
+    },
+    "sharing_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expose_to_qa", "expose_to_email", "expose_to_frontend"],
+      "properties": {
+        "expose_to_qa": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["expected_ctc", "current_city", "current_ctc", "notice_period", "last_working_day", "address", "date_of_birth", "eeo_demographics"],
+          "properties": {
+            "expected_ctc": { "type": "boolean" },
+            "current_city": { "type": "boolean" },
+            "current_ctc": { "type": "boolean" },
+            "notice_period": { "type": "boolean" },
+            "last_working_day": { "type": "boolean" },
+            "address": { "type": "boolean" },
+            "date_of_birth": { "type": "boolean" },
+            "eeo_demographics": { "type": "boolean" }
+          }
+        },
+        "expose_to_email": { "type": "boolean" },
+        "expose_to_frontend": { "type": "boolean" }
+      }
+    }
+  },
+  "$defs": {
+    "eeoField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "default_action", "preferred_options"],
+      "properties": {
+        "value": { "type": ["string", "null"] },
+        "default_action": { "type": "string", "enum": ["answer", "prefer_not_to_say", "skip"] },
+        "preferred_options": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

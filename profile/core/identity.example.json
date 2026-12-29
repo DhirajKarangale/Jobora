@@ -1,0 +1,55 @@
+{
+  "meta": {
+    "id": "identity",
+    "status": "draft",
+    "last_verified": "2026-01-01",
+    "source": "example template"
+  },
+  "display_name": "Full Name",
+  "preferred_first_name": "First",
+  "initials": "FN",
+  "email": "you@example.com",
+  "secondary_email": null,
+  "phone": {
+    "country_code": "+91",
+    "national": "0000000000",
+    "e164": "+910000000000",
+    "display_hyphenated": "+91-0000000000",
+    "display_spaced": "+91 0000000000"
+  },
+  "links": {
+    "portfolio": {
+      "url": "https://example.com",
+      "display": "example.com",
+      "label": "Portfolio",
+      "include_in_resume_header": true,
+      "include_in_email_signature": true
+    },
+    "linkedin": {
+      "url": "https://www.linkedin.com/in/your-handle/",
+      "display": "linkedin.com/in/your-handle",
+      "label": "LinkedIn",
+      "include_in_resume_header": true,
+      "include_in_email_signature": true
+    },
+    "github": {
+      "url": "https://github.com/your-handle",
+      "display": "github.com/your-handle",
+      "label": "GitHub",
+      "include_in_resume_header": true,
+      "include_in_email_signature": true
+    }
+  },
+  "current_location": {
+    "city": "City",
+    "state": "State",
+    "country": "India",
+    "display": "City, India",
+    "region_display": "City, State, India"
+  },
+  "resume_download_filename": "YourName.pdf",
+  "summary": {
+    "master": "Short factual career summary.",
+    "short_neutral": "Concise factual summary."
+  }
+}

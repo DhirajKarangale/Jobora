@@ -103,7 +103,7 @@ JSON SCHEMA:
 {{
   "matched_role": "concise role title this resume genuinely aligns with for this job",
   "mandatory_requirements": [
-    {{"req": "", "status": "EXACT|PARTIAL|MISSING", "evidence": "exact resume citation (e.g. DB Wiki: LangGraph multi-agent) or NONE"}}
+    {{"req": "", "status": "EXACT|PARTIAL|MISSING", "evidence": "exact resume citation (e.g. Project Name: LangGraph multi-agent) or NONE"}}
   ],
   "preferred_requirements": [
     {{"req": "", "status": "EXACT|PARTIAL|MISSING"}}

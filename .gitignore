@@ -200,5 +200,14 @@ DhirajKarangale/
 **/DhirajKarangale/
 DhirajKarangale.pdf
 
+# Centralized Personal Profile Data (A3: keep only *.example.* and schemas/*.json tracked)
+profile/core/*.json
+!profile/core/*.example.json
+profile/rules/job_rules.json
+!profile/rules/job_rules.example.json
+profile/templates/resume/*.tex
+!profile/templates/resume/*.example.tex
+profile/generated/
+
 ai\test_llm.py
 ai/test_llm.py

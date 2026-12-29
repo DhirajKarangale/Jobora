@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { pool } from "./pool.ts";
+import { getTracksOrdered } from "../../profile/loader.ts";
 import { type JobStatus, isValidJobStatus } from "../../utils/constants.ts";
 import {
   analyzeJobUrl,
@@ -329,8 +330,9 @@ export async function submitWorkflowApprovalDecision(
   if (!id || !isUuid(id)) return null;
   await ensureResumeCreationTable();
 
+  const validTrackIds = getTracksOrdered().map((t) => t.id);
   const validProfile =
-    profileName && ["AI", "MERN", "Java"].includes(profileName) ? profileName : null;
+    profileName && validTrackIds.includes(profileName) ? profileName : null;
 
   if (decision === "cancel") {
     const cancelEvent: WorkflowProgressEvent = {

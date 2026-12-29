@@ -180,7 +180,9 @@ def _get_allowed_catalog_urls() -> Set[str]:
     return urls
 
 
-def _shorten_summary_to_limit(text: str, max_len: int = 145) -> str:
+def _shorten_summary_to_limit(text: str, max_len: Optional[int] = None) -> str:
+    if max_len is None:
+        max_len = load_profile_bundle().resume_layout_rules.bounds.achievement_max_chars
     clean = re.sub(r"\*\*", "", str(text or "")).strip()
     clean = re.sub(r"\s+", " ", clean)
     if not clean:
@@ -281,13 +283,20 @@ def _smart_trim_bullet_to_limit(bullet_text: str, max_plain_len: int = 120) -> s
     return trimmed
 
 
-def _format_summary_with_prefix(raw_text: str, max_len: int = 195) -> str:
-    """Format a summary string with mandatory 'Summary: ' prefix within max_len chars."""
+from profile_store import load_profile_bundle
+
+def _get_summary_max_chars() -> int:
+    return load_profile_bundle().resume_layout_rules.bounds.summary_max_chars
+
+
+def _format_summary_with_prefix(raw_text: str, max_len: Optional[int] = None) -> str:
+    """Format a summary string with mandatory 'Summary: ' prefix within A8 max_len chars."""
+    limit = max_len if max_len is not None else _get_summary_max_chars()
     clean = re.sub(r"\*\*", "", str(raw_text or "")).strip()
     clean = re.sub(r"^summary:\s*", "", clean, flags=re.IGNORECASE).strip()
     if not clean:
         return ""
-    return _shorten_summary_to_limit(f"Summary: {clean}", max_len)
+    return _shorten_summary_to_limit(f"Summary: {clean}", limit)
 
 
 def _coerce_prefixed_summary(
@@ -303,7 +312,8 @@ def _coerce_prefixed_summary(
     if not body:
         return default_summary
     cand_clean = _ensure_trailing_period(f"Summary: {body}")
-    max_len = min(175, max(120, len(default_summary))) if shrink_mode and default_summary else 195
+    a8_max = _get_summary_max_chars()
+    max_len = min(175, max(120, len(default_summary)), a8_max) if shrink_mode and default_summary else a8_max
     if len(cand_clean) > max_len:
         shortened = _shorten_summary_to_limit(cand_clean, max_len)
         if shortened and len(shortened) >= 35 and shortened.lower().startswith("summary: "):
@@ -499,7 +509,7 @@ def _coerce_slots_strictly(
         "header_line": infy_tpl.header_line,
         "company_line": infy_tpl.company_line,
     })
-    default_infy_sum = _format_summary_with_prefix(infy_tpl.summary, 195)
+    default_infy_sum = _format_summary_with_prefix(infy_tpl.summary)
     exp_summaries_out.append(
         _coerce_prefixed_summary(infy_cand.get("summary"), default_infy_sum, "Infosys", shrink_mode=shrink_mode)
     )
@@ -525,13 +535,19 @@ def _coerce_slots_strictly(
     else:
         exps_out.append([_ensure_trailing_period(b) for b in infy_tpl.bullets])
 
-    # Optional 2nd verified role: Saral Group internship (Jan 2024 - Jun 2024)
+    # Optional 2nd verified role loaded dynamically from profile/core/experience.json
+    _bundle_roles = load_profile_bundle().experience.roles
+    _intern_role = next((r for r in _bundle_roles if r.is_internship), None)
     saral_tpl = template.experiences[1] if len(template.experiences) > 1 else None
     saral_cand = next(
-        (e for e in llm_exps if isinstance(e, dict) and "saral" in str(e.get("company") or "").lower()),
+        (e for e in llm_exps if isinstance(e, dict) and _intern_role and _intern_role.company.split()[0].lower() in str(e.get("company") or "").lower()),
         None,
     )
-    if saral_tpl is not None or (saral_cand is not None and not shrink_mode):
+    if _intern_role is not None and (saral_tpl is not None or (saral_cand is not None and not shrink_mode)):
+        import datetime as _dt
+        _s_start = _dt.date.fromisoformat(_intern_role.start_date + "-01").strftime("%b %Y")
+        _s_end = "Present" if _intern_role.is_current else _dt.date.fromisoformat((_intern_role.end_date or _intern_role.start_date) + "-01").strftime("%b %Y")
+        _date_lbl = f"{_s_start} - {_s_end}"
         s_cand = saral_cand or {}
         s_bullets_raw = [
             _extract_clean_slot_text(b)
@@ -544,23 +560,22 @@ def _coerce_slots_strictly(
                 if (saral_tpl and shrink_mode)
                 else (
                     str(s_cand.get("role") or "").strip()[:55]
-                    or (saral_tpl.role_title if saral_tpl else "Full-Stack Developer Intern")
+                    or (saral_tpl.role_title if saral_tpl else _intern_role.base_title)
                 )
             )
             if "intern" not in s_role.lower():
-                s_role = "Full-Stack Developer Intern"
+                s_role = _intern_role.base_title
             exp_roles_out.append(s_role)
             exp_headers_out.append({
-                "header_date_suffix": saral_tpl.header_date_suffix if saral_tpl else r"\hfill{\normalfont\small Jan 2024 - Jun 2024}",
-                "header_line": saral_tpl.header_line if saral_tpl else r"\subsection{Full-Stack Developer Intern\hfill{\normalfont\small Jan 2024 - Jun 2024}}",
-                "company_line": saral_tpl.company_line if saral_tpl else r"\noindent\textbf{Saral Group}\hfill{\small Bangalore, India (Remote)}\par\vspace{\CompanyGap}",
+                "header_date_suffix": saral_tpl.header_date_suffix if saral_tpl else rf"\hfill{{\normalfont\small {_date_lbl}}}",
+                "header_line": saral_tpl.header_line if saral_tpl else rf"\subsection{{{_intern_role.base_title}\hfill{{\normalfont\small {_date_lbl}}}}}",
+                "company_line": saral_tpl.company_line if saral_tpl else rf"\noindent\textbf{{{_intern_role.company}}}\hfill{{\small {_intern_role.resume_location}}}\par\vspace{{\CompanyGap}}",
             })
             default_s_sum = _format_summary_with_prefix(
-                saral_tpl.summary if saral_tpl else "Summary: Built responsive React interfaces, Node.js REST APIs, and Google OAuth 2.0 session flows.",
-                195,
+                saral_tpl.summary if saral_tpl else _intern_role.summary_default,
             )
             exp_summaries_out.append(
-                _coerce_prefixed_summary(s_cand.get("summary"), default_s_sum, "Saral Group", shrink_mode=shrink_mode)
+                _coerce_prefixed_summary(s_cand.get("summary"), default_s_sum, _intern_role.company, shrink_mode=shrink_mode)
             )
             s_bullets_out: List[str] = []
             max_s = 215 if not shrink_mode else 185
@@ -589,7 +604,7 @@ def _coerce_slots_strictly(
             if not txt:
                 continue
             txt = _ensure_trailing_period(txt)
-            if len(re.sub(r"\*\*", "", txt)) > 160:
+            if len(re.sub(r"\*\*", "", txt)) > load_profile_bundle().resume_layout_rules.bounds.achievement_max_chars:
                 txt = _smart_trim_bullet_to_limit(txt, 155)
             if len(re.sub(r"\*\*", "", txt)) >= 20:
                 cand_ach_texts.append(txt)
@@ -650,7 +665,7 @@ def _coerce_slots_strictly(
                 for lk, lv in cat_match.inline_links.items():
                     target_inline_links.setdefault(lk, lv)
             default_tech = orig_proj.tech_stack
-            default_summary = _format_summary_with_prefix(orig_proj.summary, 195)
+            default_summary = _format_summary_with_prefix(orig_proj.summary)
             fallback_bullets = list(orig_proj.bullets)
             used_titles.add(selected_title.lower())
         else:
@@ -674,7 +689,7 @@ def _coerce_slots_strictly(
                 default_tech = base_orig.tech_stack if not is_swapped else catalog_proj.default_tech_stack
                 default_summary = _format_summary_with_prefix(
                     base_orig.summary if not is_swapped else catalog_proj.summary,
-                    195,
+                    _get_summary_max_chars(),
                 )
                 fallback_bullets = list(base_orig.bullets if not is_swapped else catalog_proj.highlights)
             elif matching_orig and matching_orig.title.lower() not in used_titles:
@@ -683,7 +698,7 @@ def _coerce_slots_strictly(
                 target_header_prefix = matching_orig.header_prefix
                 target_inline_links = dict(matching_orig.inline_links)
                 default_tech = matching_orig.tech_stack
-                default_summary = _format_summary_with_prefix(matching_orig.summary, 195)
+                default_summary = _format_summary_with_prefix(matching_orig.summary)
                 fallback_bullets = list(matching_orig.bullets)
             else:
                 reason = "duplicate" if (catalog_proj or matching_orig) else "unknown"
@@ -706,7 +721,7 @@ def _coerce_slots_strictly(
                         for lk, lv in cat_fb.inline_links.items():
                             target_inline_links.setdefault(lk, lv)
                     default_tech = fallback_orig.tech_stack
-                    default_summary = _format_summary_with_prefix(fallback_orig.summary, 195)
+                    default_summary = _format_summary_with_prefix(fallback_orig.summary)
                     fallback_bullets = list(fallback_orig.bullets)
                 else:
                     cat_fb = next(
@@ -720,12 +735,12 @@ def _coerce_slots_strictly(
                     target_header_prefix = cat_fb.header_prefix
                     target_inline_links = dict(cat_fb.inline_links)
                     default_tech = cat_fb.default_tech_stack
-                    default_summary = _format_summary_with_prefix(cat_fb.summary, 195)
+                    default_summary = _format_summary_with_prefix(cat_fb.summary)
                     fallback_bullets = list(cat_fb.highlights)
 
             used_titles.add(selected_title.lower())
 
-        tech_max_len = 110
+        tech_max_len = load_profile_bundle().resume_layout_rules.bounds.tech_stack_max_chars
         if use_cand_content:
             tech_clean = _extract_clean_slot_text(cand_proj.get("tech_stack")).rstrip(".")
             if not tech_clean:
@@ -979,7 +994,7 @@ def _validate_and_repair_rendered(
     if rules_ok:
         return rendered
 
-    logger.warning("%s violated Resume_Creation_Rules.md (%d issue(s)); invoking LLM repair: %s", label, len(violations), "; ".join(violations[:6]))
+    logger.warning("%s violated resume_creation_rules.md (%d issue(s)); invoking LLM repair: %s", label, len(violations), "; ".join(violations[:6]))
     repaired = repair_resume_latex_with_llm(rendered, violations, reference_latex=reference_latex, llm_text_fn=llm_text_fn)
     final_ok, final_violations = validate_latex_against_rules(
         repaired,
@@ -987,7 +1002,7 @@ def _validate_and_repair_rendered(
         allowed_urls=allowed_urls,
     )
     if not final_ok:
-        raise ValueError(f"{label} still violates Resume_Creation_Rules.md after repair: {'; '.join(final_violations[:8])}")
+        raise ValueError(f"{label} still violates resume_creation_rules.md after repair: {'; '.join(final_violations[:8])}")
     return repaired
 
 
@@ -1002,7 +1017,7 @@ def optimize_resume_latex(
     *,
     llm_text_fn: Optional[Callable[[str, float], str]] = None,
 ) -> str:
-    """Dynamically tailor resume content obeying the complete Resume_Creation_Rules.md."""
+    """Dynamically tailor resume content obeying `profile/rules/resume_creation_rules.md`."""
     template = parse_resume_template(profile_name, latex_source)
     template_payload = template_to_prompt_payload(template)
     truth = candidate_profile_truth or _build_factual_profile_truth()
@@ -1068,7 +1083,7 @@ def condense_latex_for_one_page(
         return (kw_hits, bold_cnt, -len(plain))
 
     exps = [list(e.bullets) for e in template.experiences]
-    exp_summaries = [_format_summary_with_prefix(e.summary, 195) if e.summary else "" for e in template.experiences]
+    exp_summaries = [_format_summary_with_prefix(e.summary) if e.summary else "" for e in template.experiences]
     exp_roles = [e.role_title for e in template.experiences]
     exp_headers = [
         {
@@ -1083,7 +1098,7 @@ def condense_latex_for_one_page(
         {
             "header_prefix": p.header_prefix,
             "tech_stack": p.tech_stack,
-            "summary": _format_summary_with_prefix(p.summary, 195) if p.summary else "",
+            "summary": _format_summary_with_prefix(p.summary) if p.summary else "",
             "summary_prefix": p.summary_prefix,
             "summary_suffix": p.summary_suffix,
             "bullets": list(p.bullets),

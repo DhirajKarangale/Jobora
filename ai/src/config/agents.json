@@ -13,8 +13,7 @@
     "resume_selection": {
       "enabled": true,
       "options": {
-        "allow_llm": true,
-        "fallback_profile": "MERN"
+        "allow_llm": true
       }
     },
     "resume_matching": {
@@ -25,30 +24,21 @@
     },
     "selection_probability": {
       "enabled": true,
-      "options": {
-        "min_probability": 2.0,
-        "max_probability": 88.0,
-        "ineligible_cap": 30.0
-      }
+      "options": {}
     },
     "resume_creation": {
       "enabled": true,
-      "options": {
-        "max_attempts": 3
-      }
+      "options": {}
     },
     "resume_evaluation": {
       "enabled": true,
       "options": {
-        "target_match_score": 92.0,
         "target_shortlisting_chances": "VERY_HIGH"
       }
     },
     "resume_optimization": {
       "enabled": true,
-      "options": {
-        "max_attempts": 3
-      }
+      "options": {}
     }
   },
   "workflow": {

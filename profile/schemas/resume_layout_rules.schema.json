@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ResumeLayoutRulesProfile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "meta",
+    "template_style",
+    "required_section_order",
+    "recommended_section_order",
+    "bounds",
+    "safety",
+    "layout_tightening_levels",
+    "condensation_order",
+    "internship_inclusion_policy",
+    "section_rules"
+  ],
+  "properties": {
+    "meta": { "$ref": "#/$defs/meta" },
+    "template_style": { "type": "string" },
+    "required_section_order": { "type": "array", "items": { "type": "string" } },
+    "recommended_section_order": { "type": "array", "items": { "type": "string" } },
+    "bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "headline_max_chars",
+        "pdftitle_max_chars",
+        "summary_max_chars",
+        "achievement_max_chars",
+        "tech_stack_max_chars",
+        "skill_rows_min",
+        "skill_rows_max",
+        "skill_words_min",
+        "skill_words_max",
+        "primary_role_bullets_min",
+        "primary_role_bullets_max",
+        "internship_bullets_count",
+        "achievements_min",
+        "achievements_max",
+        "projects_min",
+        "projects_max",
+        "project_bullets_min",
+        "project_bullets_max",
+        "target_pages"
+      ],
+      "properties": {
+        "headline_max_chars": { "type": "integer", "minimum": 1 },
+        "pdftitle_max_chars": { "type": "integer", "minimum": 1 },
+        "summary_max_chars": { "type": "integer", "minimum": 1 },
+        "achievement_max_chars": { "type": "integer", "minimum": 1 },
+        "tech_stack_max_chars": { "type": "integer", "minimum": 1 },
+        "skill_rows_min": { "type": "integer", "minimum": 1 },
+        "skill_rows_max": { "type": "integer", "minimum": 1 },
+        "skill_words_min": { "type": "integer", "minimum": 1 },
+        "skill_words_max": { "type": "integer", "minimum": 1 },
+        "primary_role_bullets_min": { "type": "integer", "minimum": 1 },
+        "primary_role_bullets_max": { "type": "integer", "minimum": 1 },
+        "internship_bullets_count": { "type": "integer", "minimum": 0 },
+        "achievements_min": { "type": "integer", "minimum": 1 },
+        "achievements_max": { "type": "integer", "minimum": 1 },
+        "projects_min": { "type": "integer", "minimum": 1 },
+        "projects_max": { "type": "integer", "minimum": 1 },
+        "project_bullets_min": { "type": "integer", "minimum": 1 },
+        "project_bullets_max": { "type": "integer", "minimum": 1 },
+        "target_pages": { "type": "integer", "const": 1 }
+      }
+    },
+    "safety": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["forbidden_visible_chars", "forbidden_macros"],
+      "properties": {
+        "forbidden_visible_chars": { "type": "string" },
+        "forbidden_macros": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "layout_tightening_levels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["name", "margins", "itemize_itemsep", "itemize_topsep", "skills_itemsep", "skills_topsep", "section_spacing", "subsection_spacing", "body_override"]
+      }
+    },
+    "condensation_order": { "type": "array", "items": { "type": "string" } },
+    "internship_inclusion_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min_jd_years", "keywords"],
+      "properties": {
+        "min_jd_years": { "type": "number" },
+        "keywords": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "section_rules": { "type": "object" },
+    "default_lengths": { "type": "object" }
+  },
+  "$defs": {
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "last_verified", "source"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "status": { "type": "string", "enum": ["verified", "unverified", "draft", "deprecated"] },
+        "last_verified": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "source": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

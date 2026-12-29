@@ -39,6 +39,7 @@ frontend/
     ├── main.tsx                      # Entry point
     ├── api/
     │   ├── constants.ts              # BASE_URL & typed endpoint builders
+    │   ├── profile.ts                # Public profile, tracks, & health hooks (/api/profile/*)
     │   ├── queries.ts                # Core automation, jobs, & analytics hooks
     │   ├── resumeCreation.ts         # External resume workflow API & SSE helpers
     │   ├── questionAnswering.ts      # Q&A session & message hooks

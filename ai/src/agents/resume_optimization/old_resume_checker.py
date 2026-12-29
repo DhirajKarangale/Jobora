@@ -35,13 +35,25 @@ from shared.resume_models import ResumeMatchEvaluation
 from shared.scoring_config import EVIDENCE_CREDIT, MISSING_DEGREE_MATCH_CAP
 from agents.resume_optimization.rules_validator import extract_pdf_text
 from llm import AllTokensExhaustedException
-from utils.profile_parser import CANONICAL_RESUME_TRACKS, RESUME_TRACK_SPECS
+from utils.profile_parser import get_canonical_resume_tracks, get_resume_track_specs
 
 logger = logging.getLogger(__name__)
 
-DIRECT_REUSE_THRESHOLD = 95.0
-LLM_SHORTLIST_THRESHOLD = 90.0
-LLM_SUITABLE_MIN_SCORE = 88.0
+from profile_store import load_profile_bundle
+
+def _get_reuse_thresholds() -> Tuple[float, float, float]:
+    pol = load_profile_bundle().workflow_policies.reuse_thresholds
+    return (
+        float(pol.direct_reuse_threshold),
+        float(pol.llm_shortlist_threshold),
+        float(pol.llm_suitable_min_score),
+    )
+
+
+_REUSE_POL = load_profile_bundle().workflow_policies.reuse_thresholds
+DIRECT_REUSE_THRESHOLD = float(_REUSE_POL.direct_reuse_threshold)
+LLM_SHORTLIST_THRESHOLD = float(_REUSE_POL.llm_shortlist_threshold)
+LLM_SUITABLE_MIN_SCORE = float(_REUSE_POL.llm_suitable_min_score)
 
 _SECTION_NAMES = {
     "SKILLS",
@@ -234,12 +246,16 @@ def _normalize_unicode_text(text: str) -> str:
 
 
 def _is_contact_line(line: str) -> bool:
+    from profile_store import load_profile_bundle
+
     low = line.lower()
+    portfolio = load_profile_bundle().identity.links.get("portfolio")
+    portfolio_host = portfolio.display.lower().split("/")[0] if portfolio else ""
     return (
         "@" in low
         or "linkedin.com" in low
         or "github.com" in low
-        or "vercel.app" in low
+        or (bool(portfolio_host) and portfolio_host in low)
         or "netlify.app" in low
         or "github.io" in low
         or "http://" in low
@@ -267,11 +283,15 @@ def normalize_pdf_resume_text(raw_text: str) -> str:
     def _flush_header_lines() -> None:
         if not pending_header_lines:
             return
+        from profile_store import load_profile_bundle
+
+        _name_parts = load_profile_bundle().identity.display_name.split()
+        _name_re = re.compile(r"^" + r"\s+".join(re.escape(p) for p in _name_parts) + r"\b", re.IGNORECASE)
         headline_parts: List[str] = []
         for idx, h_line in enumerate(pending_header_lines):
             if _is_contact_line(h_line):
                 continue
-            stripped_name = re.sub(r"^Dhiraj\s+Karangale\b", "", h_line, flags=re.IGNORECASE).strip(" -|:,")
+            stripped_name = _name_re.sub("", h_line).strip(" -|:,")
             # Also drop an isolated top-most candidate name line (2-3 plain capitalized words)
             if (
                 idx == 0
@@ -854,8 +874,9 @@ def _score_resume_track_alignment(
     full_low = (full_raw or "").lower()
 
     track_scores: Dict[str, float] = {}
-    for track in CANONICAL_RESUME_TRACKS:
-        spec = RESUME_TRACK_SPECS[track]
+    live_specs = get_resume_track_specs()
+    for track in get_canonical_resume_tracks():
+        spec = live_specs[track]
         s = 0.0
         for sig in spec["strong_signals"]:
             if _contains_token(hl_low, sig):
@@ -1161,8 +1182,9 @@ def is_llm_suitable_match(evaluation: ResumeMatchEvaluation) -> Tuple[bool, str]
         return False, f"LLM reported missing mandatory requirement(s): {', '.join(evaluation.llm_missing_mandatory[:4])}"
     if evaluation.shortlisting_chances not in ("VERY_HIGH", "HIGH"):
         return False, f"LLM shortlisting_chances='{evaluation.shortlisting_chances}' is below HIGH."
-    if evaluation.matching_score < LLM_SUITABLE_MIN_SCORE:
-        return False, f"LLM matching_score={evaluation.matching_score:.1f}% < {LLM_SUITABLE_MIN_SCORE:.1f}%."
+    _, _, llm_suitable_min = _get_reuse_thresholds()
+    if evaluation.matching_score < llm_suitable_min:
+        return False, f"LLM matching_score={evaluation.matching_score:.1f}% < {llm_suitable_min:.1f}%."
     return True, f"LLM confirmed suitable match (score={evaluation.matching_score:.1f}%, chances={evaluation.shortlisting_chances})."
 
 
@@ -1395,15 +1417,16 @@ def find_matching_existing_resume(
 
     best_overall = scored[0]
     best_exp_ratio = (best_overall.telemetry.get("experience_fit") or {}).get("exp_ratio")
+    direct_reuse_th, llm_shortlist_th, _ = _get_reuse_thresholds()
     clean_for_direct_reuse = (
-        best_overall.keyword_match_score >= DIRECT_REUSE_THRESHOLD
+        best_overall.keyword_match_score >= direct_reuse_th
         and best_overall.domain_score >= 65.0
         and (best_exp_ratio is None or best_exp_ratio >= 0.90)
         and not any(c.startswith("missing_degree") for c in best_overall.applied_caps)
         and not best_overall.missing_mandatory_concrete
     )
 
-    # Rule 1: 95% or above AND clean domain/exp/degree fit -> directly select and reuse
+    # Rule 1: >= direct_reuse_threshold AND clean domain/exp/degree fit -> directly select and reuse
     if clean_for_direct_reuse:
         direct_eval = _build_direct_reuse_evaluation(
             best_overall,
@@ -1413,7 +1436,7 @@ def find_matching_existing_resume(
         )
         logger.info(
             "[OldResumeCheck] Direct match >= %.0f%% for '%s - %s': reusing '%s' (score=%.2f%%).",
-            DIRECT_REUSE_THRESHOLD,
+            direct_reuse_th,
             job_info.get("company"),
             job_info.get("role"),
             best_overall.filename,
@@ -1431,12 +1454,12 @@ def find_matching_existing_resume(
             llm_checked_count=0,
             best_rejected_score=0.0,
             candidate_scores=scored,
-            reason=f"Direct reuse: '{best_overall.filename}' scored {best_overall.keyword_match_score:.2f}% (>= {DIRECT_REUSE_THRESHOLD:.0f}%).",
+            reason=f"Direct reuse: '{best_overall.filename}' scored {best_overall.keyword_match_score:.2f}% (>= {direct_reuse_th:.0f}%).",
         )
 
-    # Rule 2: Above 90% and below 95% -> LLM detailed comparison against complete JD
+    # Rule 2: Above shortlist threshold and below direct reuse -> LLM detailed comparison against complete JD
     shortlisted = [
-        c for c in scored if LLM_SHORTLIST_THRESHOLD < c.keyword_match_score < DIRECT_REUSE_THRESHOLD
+        c for c in scored if llm_shortlist_th < c.keyword_match_score < direct_reuse_th
     ]
     llm_checked = 0
     rejection_notes: List[str] = []

@@ -28,7 +28,7 @@ from shared.resume_analysis import (
     load_resume_latex,
 )
 from shared.resume_models import ResumeMatchEvaluation, TARGET_MATCH_SCORE
-from shared.scoring_config import AUTO_ACCEPT_MATCH_SCORE
+from shared.scoring_config import get_auto_accept_match_score
 
 MatchRunnerFn = Callable[[MatchEvaluationRequest, Optional[SharedAgentContext]], MatchEvaluationResult]
 ProbabilityRunnerFn = Callable[[SelectionProbabilityRequest | MatchEvaluationResult, Optional[SharedAgentContext]], SelectionProbabilityResult]
@@ -126,7 +126,7 @@ class ResumeEvaluationAgent(BaseAgent[ResumeEvaluationRequest, ResumeEvaluationR
 
     def _meets_target(self, evaluation: ResumeMatchEvaluation) -> bool:
         score = round(float(evaluation.matching_score or 0.0), 1)
-        auto_accept = float(self.config.get("auto_accept_match_score", AUTO_ACCEPT_MATCH_SCORE))
+        auto_accept = float(self.config.get("auto_accept_match_score", get_auto_accept_match_score()))
         if score >= auto_accept:
             return True
         target_score = float(self.config.get("target_match_score", TARGET_MATCH_SCORE))

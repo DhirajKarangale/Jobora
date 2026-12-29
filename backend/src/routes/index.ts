@@ -3,6 +3,7 @@ import { getAutomationStatus, streamAutomationStatus, startAutomationProcess, st
 import { getEligibleJobs, updateJobStatusHandler } from "./eligibleJobs.ts";
 import { getAnalytics, getFilterOptionsHandler } from "./analytics.ts";
 import { downloadResume } from "./resume.ts";
+import { getProfileHealthHandler, getProfileTracksHandler, getPublicProfileHandler } from "./profile.ts";
 import {
   createWorkflowHandler,
   deleteWorkflowHandler,
@@ -38,6 +39,10 @@ import {
 } from "./emailGenerator.ts";
 
 const router = Router();
+
+router.get("/profile/public", getPublicProfileHandler);
+router.get("/profile/tracks", getProfileTracksHandler);
+router.get("/profile/health", getProfileHealthHandler);
 
 router.get("/automation/stream", streamAutomationStatus);
 router.get("/automation/status", getAutomationStatus);

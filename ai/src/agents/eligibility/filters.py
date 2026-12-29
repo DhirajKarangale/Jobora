@@ -507,7 +507,7 @@ def check_core_skill_overlap(
     role_category: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Compute core skill overlap against required_core_skills ONLY, using role-tier strictness
-    configured in `rules_config.json` (defaults: AI 0.40, MERN 0.45, Java 0.50).
+    configured in `profile/rules/job_rules.json` (defaults: AI 0.40, MERN 0.45, Java 0.50).
     """
     rules_config = rules_config or {}
     effective_cat = role_category if role_category in ("AI", "MERN", "Java") else "MERN"

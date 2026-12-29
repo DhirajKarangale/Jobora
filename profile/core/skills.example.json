@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "skills",
+    "status": "draft",
+    "last_verified": "2026-01-01",
+    "source": "example template"
+  },
+  "categories": [],
+  "owned_skills": [],
+  "known_non_owned_skills": [],
+  "skill_aliases": {},
+  "strict_synonyms": {},
+  "adjacent_tech_groups": [],
+  "umbrella_evidence_map": {},
+  "semantic_concept_clusters": {},
+  "industry_domain_terms": {},
+  "tech_families": {},
+  "generic_supporting_skills": [],
+  "jd_skill_catalog": []
+}
