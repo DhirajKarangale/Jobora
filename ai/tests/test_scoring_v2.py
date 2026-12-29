@@ -313,6 +313,38 @@ class TestScoringV2(unittest.TestCase):
         self.assertIn("platt_oof_metrics", rep_large)
         self.assertIn("brier", rep_large["baseline_metrics"])
 
+    def test_auto_accept_at_95_percent_regardless_of_tier(self):
+        from shared.scoring_config import AUTO_ACCEPT_MATCH_SCORE
+        from shared.resume_models import PdfBuildResult, ResumeCandidate
+
+        self.assertEqual(AUTO_ACCEPT_MATCH_SCORE, 95.0)
+        ev_95 = ResumeMatchEvaluation(
+            matching_score=95.0,
+            selection_probability=62.0,
+            shortlisting_chances="HIGH",
+        )
+        self.assertTrue(ev_95.meets_target())
+
+        ev_94_high = ResumeMatchEvaluation(
+            matching_score=94.9,
+            selection_probability=72.0,
+            shortlisting_chances="HIGH",
+        )
+        self.assertFalse(ev_94_high.meets_target())
+
+        # Ungrounded candidate MUST stay invalid even at 96% match
+        pdf = PdfBuildResult(success=True, pdf_bytes=b"%PDF-1.4\n", page_count=1, latex_source="x")
+        ungrounded_cand = ResumeCandidate(
+            attempt=1,
+            profile_name="AI",
+            latex_source="x",
+            plain_text="x",
+            evaluation=ResumeMatchEvaluation(matching_score=96.0, selection_probability=80.0, shortlisting_chances="VERY_HIGH"),
+            pdf_result=pdf,
+            is_grounded=False,
+        )
+        self.assertFalse(ungrounded_cand.is_valid_one_page_pdf)
+
 
 if __name__ == "__main__":
     unittest.main()

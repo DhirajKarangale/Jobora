@@ -28,6 +28,7 @@ from shared.resume_analysis import (
     load_resume_latex,
 )
 from shared.resume_models import ResumeMatchEvaluation, TARGET_MATCH_SCORE
+from shared.scoring_config import AUTO_ACCEPT_MATCH_SCORE
 
 MatchRunnerFn = Callable[[MatchEvaluationRequest, Optional[SharedAgentContext]], MatchEvaluationResult]
 ProbabilityRunnerFn = Callable[[SelectionProbabilityRequest | MatchEvaluationResult, Optional[SharedAgentContext]], SelectionProbabilityResult]
@@ -124,12 +125,13 @@ class ResumeEvaluationAgent(BaseAgent[ResumeEvaluationRequest, ResumeEvaluationR
         return valid_profile, latex_source, resume_text, job_info
 
     def _meets_target(self, evaluation: ResumeMatchEvaluation) -> bool:
+        score = round(float(evaluation.matching_score or 0.0), 1)
+        auto_accept = float(self.config.get("auto_accept_match_score", AUTO_ACCEPT_MATCH_SCORE))
+        if score >= auto_accept:
+            return True
         target_score = float(self.config.get("target_match_score", TARGET_MATCH_SCORE))
         target_tier = str(self.config.get("target_shortlisting_chances", "VERY_HIGH")).strip().upper()
-        return (
-            round(float(evaluation.matching_score or 0.0), 1) >= target_score
-            and evaluation.shortlisting_chances == target_tier
-        )
+        return score >= target_score and evaluation.shortlisting_chances == target_tier
 
     @staticmethod
     def build_feedback(

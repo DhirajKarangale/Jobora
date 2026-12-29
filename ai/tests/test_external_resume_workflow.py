@@ -290,7 +290,7 @@ class TestExternalResumeWorkflow(unittest.TestCase):
             self.assertTrue(final["suitable_resume_found"])
             self.assertFalse(final["requires_approval"])
             self.assertEqual(final["selected_profile"], "AI")
-            self.assertEqual(final["optimization_attempts"], 3)
+            self.assertEqual(final["optimization_attempts"], 2)
             self.assertEqual(final["best_attempt"], 2)
             self.assertEqual(final["final_match_score"], 95.5)
             self.assertEqual(final["final_selection_probability"], 81.5)
@@ -298,7 +298,7 @@ class TestExternalResumeWorkflow(unittest.TestCase):
             self.assertTrue(final["resume_path"] and os.path.exists(final["resume_path"]))
             self.assertGreater(final["active_processing_ms"], 0)
             self.assertGreaterEqual(final["total_duration_ms"], final["active_processing_ms"])
-            self.assertEqual(len(final["attempt_history"]), 4)
+            self.assertEqual(len(final["attempt_history"]), 3)
             self.assertTrue(any(e == "workflow_updated" and s == "completed" for e, s in pushed))
 
     def test_ineligible_pauses_then_resumes_after_approval_excluding_wait_time(self):
@@ -375,7 +375,7 @@ class TestExternalResumeWorkflow(unittest.TestCase):
                 assert row is not None
                 self.assertEqual(row["status"], "completed")
                 self.assertEqual(row["final_match_score"], 95.5)
-                self.assertEqual(len(row["attempt_history"]), 4)
+                self.assertEqual(len(row["attempt_history"]), 3)
                 self.assertIn(wf_id[:6], row["matched_role"])
                 self.assertTrue(row["resume_path"] and os.path.exists(row["resume_path"]))
                 paths.add(row["resume_path"])

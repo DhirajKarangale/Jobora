@@ -63,6 +63,7 @@ from shared.resume_models import (
     TARGET_MATCH_SCORE,
     evaluation_result_kwargs as _evaluation_result_kwargs,
 )
+from shared.scoring_config import AUTO_ACCEPT_MATCH_SCORE
 
 logger = logging.getLogger(__name__)
 
@@ -820,23 +821,28 @@ class AgentCoordinator:
                 )
 
             precompiled_baseline: Optional[ResumeCandidate] = None
+            baseline_score = round(float(baseline_eval_res.matching_score or 0.0), 1)
+            baseline_auto_accept = baseline_score >= AUTO_ACCEPT_MATCH_SCORE
             baseline_at_ceiling = (
                 not request.force_optimize
                 and bool(baseline_eval_res.feedback.is_at_achievable_ceiling)
             )
-            if not request.force_optimize and (baseline_eval_res.meets_target or baseline_at_ceiling):
+            if (not request.force_optimize and (baseline_eval_res.meets_target or baseline_at_ceiling)) or baseline_auto_accept:
                 logger.info(
-                    "[IterativeResume] Baseline '%s' meets target or achievable ceiling "
-                    "(score=%.1f%%, headroom=%.1f, %s) for job %s.",
+                    "[IterativeResume] Baseline '%s' meets stop condition "
+                    "(score=%.1f%%, auto_accept=%s, headroom=%.1f, %s) for job %s.",
                     profile_name,
                     baseline_eval_res.matching_score,
+                    baseline_auto_accept,
                     baseline_eval_res.feedback.fixable_headroom,
                     baseline_eval_res.shortlisting_chances,
                     job_id,
                 )
                 precompiled_baseline = _compile_baseline()
+                cur_score = round(float(current_eval_res.matching_score or 0.0), 1)
                 if precompiled_baseline.is_valid_one_page_pdf and (
-                    current_eval_res.meets_target
+                    cur_score >= AUTO_ACCEPT_MATCH_SCORE
+                    or current_eval_res.meets_target
                     or (not request.force_optimize and current_eval_res.feedback.is_at_achievable_ceiling)
                 ):
                     return _finalize_and_save(precompiled_baseline, attempts_run=0)
@@ -981,10 +987,31 @@ class AgentCoordinator:
                     is_grounded = not (
                         bool(opt_res.error) and "grounding verification failed" in str(opt_res.error).lower()
                     )
+                    if not is_grounded:
+                        attempt_notes.append(
+                            f"Attempt {attempt} GROUNDING REJECTED ({str(opt_res.error or '')[:260]}). "
+                            "Do NOT reuse any unverified tool or metric. Instead, REPLACE it with the closest verified, "
+                            "relevant skill/system/metric from Dhiraj_Karangale_Profile.md (e.g., Redis Streams+DLQ, "
+                            "RBAC+prompt-injection defense+SQLCipher+Docker, real quantified metrics) to maximize truthful JD match."
+                        )
+                        attempt_history.append({
+                            "attempt": attempt,
+                            "label": f"Attempt {attempt}",
+                            "matching_score": None,
+                            "selection_probability": None,
+                            "shortlisting_chances": "REJECTED_GROUNDING",
+                            "page_count": opt_res.page_count,
+                            "is_valid_one_page_pdf": False,
+                            "meets_target": False,
+                            "error": str(opt_res.error or "Grounding verification failed")[:260],
+                            "is_best": False,
+                        })
+                        ctx.set_artifact("attempt_history", attempt_history)
+                        continue
                     if not opt_res.is_valid_one_page_pdf:
                         attempt_notes.append(
-                            f"Attempt {attempt} rejected ({opt_res.page_count} page(s): {str(opt_res.error or 'overflow')[:220]}). "
-                            "Remove ANY unverified tool/metric not in Dhiraj_Karangale_Profile.md and keep bullets concise 88-115 chars."
+                            f"Attempt {attempt} PDF failed ({opt_res.page_count} page(s): {str(opt_res.error or 'overflow')[:220]}). "
+                            "Keep bullets concise 88-115 chars while retaining all verified JD-matching keywords."
                         )
 
                     ctx.emit_event({
@@ -1073,7 +1100,18 @@ class AgentCoordinator:
                         },
                     })
 
-                    # Step 4: Stop early if target achieved, achievable ceiling reached, or score plateaued
+                    # Step 4: Immediately accept & stop at >= 95% match (valid, grounded, 1 page),
+                    # or stop when target/achievable ceiling/plateau is reached.
+                    best_score_rounded = round(float(best_eval_res.matching_score or 0.0), 1)
+                    if best_candidate.is_valid_one_page_pdf and best_score_rounded >= AUTO_ACCEPT_MATCH_SCORE:
+                        logger.info(
+                            "[IterativeResume] Auto-accept threshold achieved on attempt %d (%.1f%% >= %.0f%%, 1 page, grounded). Stopping immediately.",
+                            attempt,
+                            best_score_rounded,
+                            AUTO_ACCEPT_MATCH_SCORE,
+                        )
+                        break
+
                     if best_eval_res.meets_target and best_candidate.is_valid_one_page_pdf:
                         logger.info(
                             "[IterativeResume] Target achieved on attempt %d (>=%.0f%% & VERY_HIGH, 1 page).",

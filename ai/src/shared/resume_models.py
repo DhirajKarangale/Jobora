@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from shared.scoring_config import (
+    AUTO_ACCEPT_MATCH_SCORE,
     MAX_OPTIMIZATION_ATTEMPTS,
     MAX_PROBABILITY,
     MIN_PROBABILITY,
@@ -104,10 +105,10 @@ class ResumeMatchEvaluation:
             self.improvement_suggestions = list(self.resume_improvements)
 
     def meets_target(self) -> bool:
-        return (
-            round(float(self.matching_score or 0.0), 1) >= TARGET_MATCH_SCORE
-            and self.shortlisting_chances == "VERY_HIGH"
-        )
+        score = round(float(self.matching_score or 0.0), 1)
+        if score >= AUTO_ACCEPT_MATCH_SCORE:
+            return True
+        return score >= TARGET_MATCH_SCORE and self.shortlisting_chances == "VERY_HIGH"
 
     def rank_key(self) -> tuple:
         return (
