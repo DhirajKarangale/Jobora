@@ -134,6 +134,18 @@ class LLMManager:
         logger.info("Trying provider '%s' (%d key(s), %d model(s)).", provider.name, total_keys, len(models))
 
         for model_idx, model in enumerate(models):
+            model_label = provider.model_display_name(model)
+            model_skip_reason = provider.model_preflight_check(request, model)
+            if model_skip_reason:
+                logger.info(
+                    "Skipping model '%s' on provider '%s': %s.",
+                    model_label,
+                    provider.name,
+                    model_skip_reason,
+                )
+                last_category = "token_limit"
+                continue
+
             # Reuse the first round-robin snapshot so we don't advance the cursor twice before attempt 1.
             active_keys = (
                 active_preview
@@ -144,7 +156,6 @@ class LLMManager:
                 last_category = "all keys exhausted"
                 break
 
-            model_label = provider.model_display_name(model)
             skip_provider = False
 
             for key_index, api_key in active_keys:

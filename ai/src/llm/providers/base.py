@@ -139,15 +139,20 @@ class BaseLLMProvider(ABC):
         if not requested_models:
             return configured
 
-        configured_set = {self.model_display_name(m) for m in configured}
+        configured_map: dict[str, Any] = {}
+        for model in configured:
+            display = self.model_display_name(model)
+            if display and display not in configured_map:
+                configured_map[display] = model
+
         prioritized: list[Any] = []
         seen: set[str] = set()
 
         for req in requested_models:
             req_name = str(req).strip()
-            if req_name in configured_set and req_name not in seen:
+            if req_name in configured_map and req_name not in seen:
                 seen.add(req_name)
-                prioritized.append(req_name)
+                prioritized.append(configured_map[req_name])
 
         for model in configured:
             display = self.model_display_name(model)
@@ -162,6 +167,9 @@ class BaseLLMProvider(ABC):
         return str(model)
 
     def preflight_check(self, request: LLMRequest) -> Optional[str]:
+        return None
+
+    def model_preflight_check(self, request: LLMRequest, model: Any) -> Optional[str]:
         return None
 
     def classify_error(self, err: Exception, known_secrets: Iterable[str] = ()) -> LLMErrorInfo:
