@@ -7,6 +7,7 @@ export const EMAIL_GENERATIONS_QUERY_KEY = ["emailGenerations"] as const;
 
 export interface GenerateEmailInput {
   rawInput?: string;
+  clientRequestId?: string;
 }
 
 export async function fetchEmailGenerations(): Promise<EmailGeneration[]> {
@@ -24,8 +25,31 @@ export async function generateEmailRequest(
   return res.data.email;
 }
 
+export async function retryEmailGenerationRequest(payload: {
+  id: string;
+  rawInput?: string;
+}): Promise<EmailGeneration> {
+  const res = await api.post<{ email: EmailGeneration }>(
+    ENDPOINTS.EMAIL_GENERATION_RETRY(payload.id),
+    { rawInput: payload.rawInput }
+  );
+  return res.data.email;
+}
+
 export async function deleteEmailGenerationRequest(id: string): Promise<void> {
   await api.delete(ENDPOINTS.EMAIL_GENERATION(id));
+}
+
+function upsertEmail(
+  list: EmailGeneration[] | undefined,
+  incoming: EmailGeneration
+): EmailGeneration[] {
+  const existing = list || [];
+  const exists = existing.some((item) => item.id === incoming.id);
+  if (!exists) {
+    return [incoming, ...existing];
+  }
+  return existing.map((item) => (item.id === incoming.id ? incoming : item));
 }
 
 export function useEmailGenerations() {
@@ -34,15 +58,26 @@ export function useEmailGenerations() {
   const query = useQuery<EmailGeneration[], Error>({
     queryKey: EMAIL_GENERATIONS_QUERY_KEY,
     queryFn: fetchEmailGenerations,
+    refetchInterval: (q) =>
+      (q.state.data || []).some((item) => item.status === "generating") ? 1500 : false,
+    refetchIntervalInBackground: false,
   });
 
   const generateMutation = useMutation({
     mutationFn: generateEmailRequest,
     onSuccess: (created) => {
-      queryClient.setQueryData<EmailGeneration[]>(EMAIL_GENERATIONS_QUERY_KEY, (old) => [
-        created,
-        ...(old || []).filter((item) => item.id !== created.id),
-      ]);
+      queryClient.setQueryData<EmailGeneration[]>(EMAIL_GENERATIONS_QUERY_KEY, (old) =>
+        upsertEmail(old, created)
+      );
+    },
+  });
+
+  const retryMutation = useMutation({
+    mutationFn: retryEmailGenerationRequest,
+    onSuccess: (updated) => {
+      queryClient.setQueryData<EmailGeneration[]>(EMAIL_GENERATIONS_QUERY_KEY, (old) =>
+        upsertEmail(old, updated)
+      );
     },
   });
 
@@ -60,9 +95,12 @@ export function useEmailGenerations() {
     isLoading: query.isLoading,
     error: query.error,
     generateEmail: generateMutation.mutateAsync,
-    isGenerating: generateMutation.isPending,
+    isCreatingSession: generateMutation.isPending,
     generateError: generateMutation.error,
     resetGenerateError: generateMutation.reset,
+    retryEmail: retryMutation.mutateAsync,
+    isRetrying: retryMutation.isPending,
+    retryingId: retryMutation.variables?.id,
     deleteEmail: deleteMutation.mutateAsync,
     isDeleting: deleteMutation.isPending,
     deletingId: deleteMutation.variables,

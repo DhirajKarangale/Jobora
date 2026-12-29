@@ -218,6 +218,8 @@ export interface SuggestedResume {
   reason: string;
 }
 
+export type EmailGenerationStatus = "generating" | "completed" | "failed";
+
 export interface EmailGeneration {
   id: string;
   title: string;
@@ -230,6 +232,8 @@ export interface EmailGeneration {
   subject: string;
   body: string;
   suggestedResume: SuggestedResume | null;
+  status: EmailGenerationStatus;
+  errorMessage: string | null;
   provider: string | null;
   model: string | null;
   createdAt: string | null;

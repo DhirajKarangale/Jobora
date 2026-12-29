@@ -7,7 +7,8 @@ interface EmailComposerProps {
   onChange: (value: string) => void;
   onSubmit: () => void;
   onClear: () => void;
-  isGenerating: boolean;
+  isSubmitting: boolean;
+  isSessionGenerating: boolean;
   error: string | null;
 }
 
@@ -16,16 +17,18 @@ export function EmailComposer({
   onChange,
   onSubmit,
   onClear,
-  isGenerating,
+  isSubmitting,
+  isSessionGenerating,
   error,
 }: EmailComposerProps) {
   const hasInput = value.trim().length > 0;
+  const busy = isSubmitting || isSessionGenerating;
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit();
+        if (!busy) onSubmit();
       }}
       className="bg-card border border-border rounded-xl shadow-sm p-4 space-y-3"
     >
@@ -37,13 +40,13 @@ export function EmailComposer({
           </p>
         </div>
 
-        {hasInput && (
+        {hasInput && !isSessionGenerating && (
           <Button
             type="button"
             variant="ghost"
             size="sm"
             onClick={onClear}
-            disabled={isGenerating}
+            disabled={isSubmitting}
             className="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
           >
             Clear
@@ -55,14 +58,14 @@ export function EmailComposer({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+          if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !busy) {
             e.preventDefault();
             onSubmit();
           }
         }}
         placeholder="Paste a Job Description, recruiter message, LinkedIn post, company name, role, recruiter name, or any notes..."
         className="min-h-[190px] max-h-[380px] resize-y text-sm leading-relaxed bg-background"
-        disabled={isGenerating}
+        disabled={busy}
       />
 
       {error && (
@@ -74,20 +77,27 @@ export function EmailComposer({
 
       <div className="flex items-center justify-between gap-2 pt-0.5">
         <span className="text-[11px] text-muted-foreground tabular-nums">
-          {hasInput
-            ? `${value.trim().length.toLocaleString()} chars · Ctrl+Enter to generate`
-            : "Optional · Leave empty for a general outreach email"}
+          {isSessionGenerating
+            ? "Session saved · You can switch sessions or click New Email"
+            : hasInput
+              ? `${value.trim().length.toLocaleString()} chars · Ctrl+Enter to generate`
+              : "Optional · Leave empty for a general outreach email"}
         </span>
 
         <Button
           type="submit"
-          disabled={isGenerating}
+          disabled={busy}
           className="h-9 px-5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer shrink-0"
         >
-          {isGenerating ? (
+          {isSubmitting ? (
             <>
               <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-              Generating Email...
+              Creating Session...
+            </>
+          ) : isSessionGenerating ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+              Generating...
             </>
           ) : (
             <>

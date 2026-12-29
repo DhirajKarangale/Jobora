@@ -32,6 +32,7 @@ import {
   generateEmailHandler,
   getEmailGenerationHandler,
   listEmailGenerationsHandler,
+  retryEmailSessionHandler,
 } from "./emailGenerator.ts";
 
 const router = Router();
@@ -83,6 +84,7 @@ router.delete("/qa/sessions/:sessionId/messages/:messageId", deleteQAMessageHand
 router.get("/email/generations", listEmailGenerationsHandler);
 router.post("/email/generations", generateEmailHandler);
 router.get("/email/generations/:id", getEmailGenerationHandler);
+router.post("/email/generations/:id/retry", retryEmailSessionHandler);
 router.delete("/email/generations/:id", deleteEmailGenerationHandler);
 
 export default router;

@@ -131,43 +131,6 @@ function AnswerCard({
           </Button>
         </div>
       </div>
-      <ConfirmDialog
-        open={clearAllOpen}
-        onOpenChange={setClearAllOpen}
-        variant="destructive"
-        title="Delete all messages?"
-        description="This will permanently delete all questions and answers in this session. Your session and submitted job description will be kept."
-        details={
-          session && (
-            <div className="space-y-1">
-              <p className="font-semibold text-foreground break-words">
-                {session.title}
-              </p>
-              <p className="text-[11px] text-muted-foreground">
-                {session.messages.length}{" "}
-                {session.messages.length === 1 ? "Q&A pair" : "Q&A pairs"} will be removed
-              </p>
-            </div>
-          )
-        }
-        confirmLabel="Delete All Messages"
-        loadingLabel="Deleting..."
-        isLoading={isClearingMessages}
-        onConfirm={() => {
-          if (!session) return;
-          const targetKey = session.id;
-          setErrorForKey(targetKey, null);
-          return onClearMessages(targetKey).catch((err) => {
-            const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
-            setErrorForKey(
-              targetKey,
-              axiosLike?.response?.data?.error ||
-                (err instanceof Error ? err.message : "Failed to delete all messages.")
-            );
-            throw err;
-          });
-        }}
-      />
     </div>
   );
 }

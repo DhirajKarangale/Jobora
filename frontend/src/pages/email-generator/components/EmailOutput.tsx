@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Briefcase, Building2, Check, Copy, FileCheck2, Mail, User } from "lucide-react";
+import { AlertCircle, Briefcase, Building2, Check, Copy, FileCheck2, Loader2, Mail, RotateCcw, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { EmailGeneration } from "@/types";
@@ -11,7 +11,8 @@ import {
 
 interface EmailOutputProps {
   email: EmailGeneration | null;
-  isGenerating: boolean;
+  onRetry?: () => void;
+  isRetrying?: boolean;
 }
 
 function CopyButton({
@@ -154,23 +155,7 @@ function FormattedEmailBody({ body }: { body: string }) {
   );
 }
 
-export function EmailOutput({ email, isGenerating }: EmailOutputProps) {
-  if (isGenerating) {
-    return (
-      <div className="bg-card border border-border rounded-xl shadow-sm p-6 space-y-4 animate-pulse">
-        <div className="h-4 w-28 bg-muted rounded" />
-        <div className="h-10 w-full bg-muted/60 rounded-lg" />
-        <div className="h-4 w-28 bg-muted rounded mt-2" />
-        <div className="space-y-2.5 bg-muted/40 rounded-lg p-4">
-          <div className="h-3.5 w-36 bg-muted rounded" />
-          <div className="h-3.5 w-full bg-muted rounded" />
-          <div className="h-3.5 w-11/12 bg-muted rounded" />
-          <div className="h-3.5 w-3/4 bg-muted rounded" />
-        </div>
-      </div>
-    );
-  }
-
+export function EmailOutput({ email, onRetry, isRetrying }: EmailOutputProps) {
   if (!email) {
     return (
       <div className="bg-card border border-border border-dashed rounded-xl p-10 text-center text-muted-foreground space-y-2">
@@ -179,8 +164,71 @@ export function EmailOutput({ email, isGenerating }: EmailOutputProps) {
           Your generated email will appear here
         </p>
         <p className="text-xs max-w-md mx-auto">
-          Fill in any details above and click Generate Email to get a short subject line, formatted email body with clickable signature links, and a resume suggestion if you added a JD.
+          Fill in any details above and click Generate Email to create a new session with a short subject line, formatted email body with clickable signature links, and a resume suggestion if you added a JD.
         </p>
+      </div>
+    );
+  }
+
+  if (email.status === "generating") {
+    return (
+      <div className="bg-card border border-indigo-500/30 rounded-xl shadow-sm p-6 space-y-4">
+        <div className="flex items-center gap-2.5 text-sm font-medium text-indigo-600 dark:text-indigo-400">
+          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+          <span>Generating email for this session...</span>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Your submitted details are already saved. You can switch to other sessions or refresh the page without losing progress.
+        </p>
+        <div className="space-y-3 animate-pulse pt-1">
+          <div className="h-9 w-full bg-muted/60 rounded-lg" />
+          <div className="space-y-2.5 bg-muted/40 rounded-lg p-4">
+            <div className="h-3.5 w-36 bg-muted rounded" />
+            <div className="h-3.5 w-full bg-muted rounded" />
+            <div className="h-3.5 w-11/12 bg-muted rounded" />
+            <div className="h-3.5 w-3/4 bg-muted rounded" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (email.status === "failed") {
+    return (
+      <div className="bg-card border border-destructive/30 rounded-xl shadow-sm p-6 space-y-3">
+        <div className="flex items-start gap-2.5 text-destructive">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="space-y-1 min-w-0">
+            <p className="text-sm font-semibold">Email generation failed</p>
+            <p className="text-xs text-muted-foreground break-words">
+              {email.errorMessage || "Something went wrong while generating the email. Your submitted details are saved."}
+            </p>
+          </div>
+        </div>
+        {onRetry && (
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onRetry}
+              disabled={isRetrying}
+              className="h-8 px-3 text-xs font-semibold cursor-pointer"
+            >
+              {isRetrying ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                  Retrying...
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+                  Retry Generation
+                </>
+              )}
+            </Button>
+          </div>
+        )}
       </div>
     );
   }

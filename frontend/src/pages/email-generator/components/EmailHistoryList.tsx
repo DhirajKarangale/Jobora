@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FileText, Loader2, Mail, Plus, Trash2 } from "lucide-react";
+import { AlertCircle, FileText, Loader2, Mail, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -47,7 +47,7 @@ export function EmailHistoryList({
     <div className="bg-card border border-border rounded-xl shadow-sm flex flex-col h-full min-h-[280px] overflow-hidden">
       <div className="p-3.5 border-b border-border/60 flex items-center justify-between gap-2 shrink-0">
         <h2 className="text-sm font-bold tracking-tight truncate">
-          History
+          Sessions
           <span className="ml-1.5 text-xs font-medium text-muted-foreground">
             ({emails.length})
           </span>
@@ -68,13 +68,21 @@ export function EmailHistoryList({
         {emails.length === 0 ? (
           <div className="p-8 text-center text-muted-foreground space-y-2">
             <Mail className="w-8 h-8 mx-auto text-indigo-500/30" />
-            <p className="text-sm font-medium">No emails yet</p>
-            <p className="text-xs">Generated emails will appear here.</p>
+            <p className="text-sm font-medium">No sessions yet</p>
+            <p className="text-xs">Generated email sessions will appear here.</p>
           </div>
         ) : (
           emails.map((email) => {
             const isSelected = email.id === selectedId;
             const isRowDeleting = isDeleting && deletingId === email.id;
+            const isRowGenerating = email.status === "generating";
+            const isRowFailed = email.status === "failed";
+
+            const previewText = isRowGenerating
+              ? "Generating email..."
+              : isRowFailed
+                ? email.errorMessage || "Generation failed"
+                : email.subject;
 
             return (
               <div
@@ -103,11 +111,39 @@ export function EmailHistoryList({
                     </span>
                   </div>
 
-                  <p className="text-xs text-muted-foreground truncate" title={email.subject}>
-                    {email.subject}
+                  <p
+                    className={cn(
+                      "text-xs truncate",
+                      isRowGenerating
+                        ? "text-indigo-600 dark:text-indigo-400 font-medium"
+                        : isRowFailed
+                          ? "text-destructive"
+                          : "text-muted-foreground"
+                    )}
+                    title={previewText}
+                  >
+                    {previewText}
                   </p>
 
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    {isRowGenerating && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] h-4.5 px-1.5 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25"
+                      >
+                        <Loader2 className="w-2.5 h-2.5 mr-1 animate-spin" />
+                        Generating
+                      </Badge>
+                    )}
+                    {isRowFailed && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] h-4.5 px-1.5 bg-destructive/10 text-destructive border-destructive/25"
+                      >
+                        <AlertCircle className="w-2.5 h-2.5 mr-1" />
+                        Failed
+                      </Badge>
+                    )}
                     {email.hasJd && (
                       <Badge
                         variant="outline"
@@ -137,7 +173,7 @@ export function EmailHistoryList({
                       setPendingDelete(email);
                       setDeleteOpen(true);
                     }}
-                    title="Delete email"
+                    title="Delete session"
                     className="p-1.5 rounded-lg text-muted-foreground/70 hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-45"
                   >
                     {isRowDeleting ? (
@@ -157,21 +193,23 @@ export function EmailHistoryList({
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         variant="destructive"
-        title="Delete generated email?"
-        description="This will permanently delete this generated email from your history."
+        title="Delete email session?"
+        description="This will permanently delete this session and its saved data."
         details={
           pendingDelete && (
             <div className="space-y-1">
               <p className="font-semibold text-foreground break-words">
                 {pendingDelete.title}
               </p>
-              <p className="text-[11px] text-muted-foreground break-words">
-                {pendingDelete.subject}
-              </p>
+              {pendingDelete.subject && (
+                <p className="text-[11px] text-muted-foreground break-words">
+                  {pendingDelete.subject}
+                </p>
+              )}
             </div>
           )
         }
-        confirmLabel="Delete Email"
+        confirmLabel="Delete Session"
         loadingLabel="Deleting..."
         isLoading={
           isDeleting && Boolean(pendingDelete) && deletingId === pendingDelete?.id

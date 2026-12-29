@@ -33,6 +33,7 @@ export const ENDPOINTS = {
     `/api/qa/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}`,
   EMAIL_GENERATIONS: "/api/email/generations",
   EMAIL_GENERATION: (id: string) => `/api/email/generations/${encodeURIComponent(id)}`,
+  EMAIL_GENERATION_RETRY: (id: string) => `/api/email/generations/${encodeURIComponent(id)}/retry`,
 };
 
 export const getApiUrl = (endpoint: string) => `${BASE_URL}${endpoint}`;

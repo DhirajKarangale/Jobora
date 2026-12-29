@@ -1,11 +1,76 @@
 import { type Request, type Response } from "express";
 import {
-  createEmailGeneration,
+  completeEmailSession,
+  createEmailSession,
   deleteEmailGeneration,
+  failEmailSession,
   getEmailGenerationById,
   listEmailGenerations,
+  markEmailSessionGenerating,
 } from "../cloud/db/emailGenerator.ts";
 import { dispatchGenerateEmail } from "../utils/externalResumeServiceManager.ts";
+
+// Prevents duplicate concurrent AI calls for the same session ID.
+const inFlightSessions = new Set<string>();
+
+function runBackgroundEmailGeneration(
+  sessionId: string,
+  payload: {
+    rawInput: string;
+    jdText: string;
+    company: string;
+    role: string;
+    recruiterName: string;
+    extraDetails: string;
+  }
+): void {
+  if (inFlightSessions.has(sessionId)) {
+    return;
+  }
+  inFlightSessions.add(sessionId);
+
+  void (async () => {
+    try {
+      const aiResult = await dispatchGenerateEmail({
+        rawInput: payload.rawInput,
+        jdText: payload.jdText,
+        company: payload.company,
+        role: payload.role,
+        recruiterName: payload.recruiterName,
+        extraDetails: payload.extraDetails,
+      });
+
+      const effectiveJdText = payload.rawInput.trim()
+        ? aiResult.hasJd
+          ? payload.rawInput
+          : ""
+        : payload.jdText;
+
+      await completeEmailSession(sessionId, {
+        company: aiResult.company ?? (payload.company || null),
+        role: aiResult.role ?? (payload.role || null),
+        recruiterName: aiResult.recruiterName ?? (payload.recruiterName || null),
+        jdText: effectiveJdText,
+        subject: aiResult.subject,
+        body: aiResult.body,
+        suggestedResume: aiResult.suggestedResume ?? null,
+        provider: aiResult.provider ?? null,
+        model: aiResult.model ?? null,
+        rawInput: payload.rawInput || payload.extraDetails || payload.jdText,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to generate email";
+      console.error(`Failed to generate email for session ${sessionId}:`, error);
+      try {
+        await failEmailSession(sessionId, message);
+      } catch (dbErr) {
+        console.error(`Failed to persist failure state for session ${sessionId}:`, dbErr);
+      }
+    } finally {
+      inFlightSessions.delete(sessionId);
+    }
+  })();
+}
 
 export async function listEmailGenerationsHandler(_req: Request, res: Response): Promise<void> {
   try {
@@ -22,7 +87,7 @@ export async function getEmailGenerationHandler(req: Request, res: Response): Pr
     const id = String(req.params.id || "").trim();
     const email = await getEmailGenerationById(id);
     if (!email) {
-      res.status(404).json({ error: "Email not found" });
+      res.status(404).json({ error: "Email session not found" });
       return;
     }
     res.json({ email });
@@ -32,6 +97,11 @@ export async function getEmailGenerationHandler(req: Request, res: Response): Pr
   }
 }
 
+/**
+ * Immediately creates a persisted session (`status: 'generating'`), saves the submitted data,
+ * starts AI generation asynchronously, and returns the session right away so the UI updates instantly.
+ * Idempotent per `clientRequestId` so a single generation request never creates duplicate sessions.
+ */
 export async function generateEmailHandler(req: Request, res: Response): Promise<void> {
   try {
     const rawInput = typeof req.body?.rawInput === "string" ? req.body.rawInput : "";
@@ -42,6 +112,8 @@ export async function generateEmailHandler(req: Request, res: Response): Promise
       typeof req.body?.recruiterName === "string" ? req.body.recruiterName : "";
     const extraDetails =
       typeof req.body?.extraDetails === "string" ? req.body.extraDetails : "";
+    const clientRequestId =
+      typeof req.body?.clientRequestId === "string" ? req.body.clientRequestId : undefined;
 
     if (rawInput.length > 35000) {
       res.status(400).json({ error: "Input is too long (max 35,000 characters)." });
@@ -56,39 +128,79 @@ export async function generateEmailHandler(req: Request, res: Response): Promise
       return;
     }
 
-    const aiResult = await dispatchGenerateEmail({
+    const { session, created } = await createEmailSession({
       rawInput,
       jdText,
       company,
       role,
       recruiterName,
       extraDetails,
+      clientRequestId,
     });
 
-    const effectiveJdText = rawInput.trim()
-      ? aiResult.hasJd
-        ? rawInput
-        : ""
-      : jdText;
+    if (created || (session.status === "generating" && !inFlightSessions.has(session.id))) {
+      runBackgroundEmailGeneration(session.id, {
+        rawInput,
+        jdText,
+        company,
+        role,
+        recruiterName,
+        extraDetails,
+      });
+    }
 
-    const saved = await createEmailGeneration({
-      company: aiResult.company ?? (company || null),
-      role: aiResult.role ?? (role || null),
-      recruiterName: aiResult.recruiterName ?? (recruiterName || null),
-      extraDetails: rawInput.trim() ? rawInput : extraDetails,
-      jdText: effectiveJdText,
-      subject: aiResult.subject,
-      body: aiResult.body,
-      suggestedResume: aiResult.suggestedResume ?? null,
-      provider: aiResult.provider ?? null,
-      model: aiResult.model ?? null,
-    });
-
-    res.status(201).json({ email: saved });
+    res.status(created ? 201 : 200).json({ email: session });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to generate email";
-    console.error("Failed to generate email:", error);
-    res.status(502).json({ error: message });
+    console.error("Failed to create email session:", error);
+    res.status(500).json({ error: "Failed to create email session" });
+  }
+}
+
+/**
+ * Re-run generation on an existing failed session without creating a duplicate session.
+ */
+export async function retryEmailSessionHandler(req: Request, res: Response): Promise<void> {
+  try {
+    const id = String(req.params.id || "").trim();
+    const overrideRawInput =
+      typeof req.body?.rawInput === "string" ? req.body.rawInput : undefined;
+
+    if (overrideRawInput !== undefined && overrideRawInput.length > 35000) {
+      res.status(400).json({ error: "Input is too long (max 35,000 characters)." });
+      return;
+    }
+
+    const existing = await getEmailGenerationById(id);
+    if (!existing) {
+      res.status(404).json({ error: "Email session not found" });
+      return;
+    }
+
+    if (inFlightSessions.has(existing.id) || existing.status === "generating") {
+      res.json({ email: existing });
+      return;
+    }
+
+    const updated = await markEmailSessionGenerating(id, overrideRawInput);
+    if (!updated) {
+      res.status(404).json({ error: "Email session not found" });
+      return;
+    }
+
+    const activeRaw = updated.extraDetails || updated.jdText || "";
+    runBackgroundEmailGeneration(updated.id, {
+      rawInput: activeRaw,
+      jdText: updated.jdText || "",
+      company: updated.company || "",
+      role: updated.role || "",
+      recruiterName: updated.recruiterName || "",
+      extraDetails: updated.extraDetails || "",
+    });
+
+    res.status(202).json({ email: updated });
+  } catch (error) {
+    console.error("Failed to retry email generation:", error);
+    res.status(500).json({ error: "Failed to retry email generation" });
   }
 }
 
@@ -97,12 +209,13 @@ export async function deleteEmailGenerationHandler(req: Request, res: Response):
     const id = String(req.params.id || "").trim();
     const deleted = await deleteEmailGeneration(id);
     if (!deleted) {
-      res.status(404).json({ error: "Email not found" });
+      res.status(404).json({ error: "Email session not found" });
       return;
     }
+    inFlightSessions.delete(id);
     res.json({ success: true, id });
   } catch (error) {
     console.error("Failed to delete generated email:", error);
-    res.status(500).json({ error: "Failed to delete email" });
+    res.status(500).json({ error: "Failed to delete email session" });
   }
 }
