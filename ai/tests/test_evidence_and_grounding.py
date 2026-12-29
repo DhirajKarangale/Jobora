@@ -59,6 +59,15 @@ class TestEvidenceLibraryAndGrounding(unittest.TestCase):
         for expected in ("kafka", "tensorflow", "terraform", "artifactory", "vdi"):
             self.assertIn(expected, found_low, f"Expected allowlist to catch '{expected}', got {rep.unowned_tech_found}")
 
+        # Real-world synonym phrases from live PDFs must NOT false-positive
+        valid_phrases = (
+            ai_text
+            + "\n- Built Core Java (Java 17/21) multi-threaded services with automated testing, "
+            "React 18/19 UI, Data Structures and Algorithms, agentic systems, and VLMs."
+        )
+        valid_unowned = find_unowned_tech_tokens(valid_phrases, str(parse_candidate_profile().get("profile_text") or ""))
+        self.assertEqual(valid_unowned, [], f"False-positive synonyms flagged: {valid_unowned}")
+
     def test_metric_anchor_warning_triggers_when_proof_stripped(self):
         ai_latex = load_resume_latex("AI")
         stripped = (

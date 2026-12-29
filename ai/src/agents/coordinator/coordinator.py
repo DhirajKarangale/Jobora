@@ -978,10 +978,13 @@ class AgentCoordinator:
                         })
                         continue
 
+                    is_grounded = not (
+                        bool(opt_res.error) and "grounding verification failed" in str(opt_res.error).lower()
+                    )
                     if not opt_res.is_valid_one_page_pdf:
                         attempt_notes.append(
-                            f"Attempt {attempt} PDF failed ({opt_res.page_count} page(s): {str(opt_res.error or 'overflow')[:140]}). "
-                            "Use 2 projects (4 bullets each) or 3 concise projects (3 bullets each) and shorter 88-105 char bullets."
+                            f"Attempt {attempt} rejected ({opt_res.page_count} page(s): {str(opt_res.error or 'overflow')[:220]}). "
+                            "Remove ANY unverified tool/metric not in Dhiraj_Karangale_Profile.md and keep bullets concise 88-115 chars."
                         )
 
                     ctx.emit_event({
@@ -1015,6 +1018,7 @@ class AgentCoordinator:
                         plain_text=opt_res.plain_text,
                         evaluation=reassessed_res.evaluation,
                         pdf_result=opt_res.pdf_result,
+                        is_grounded=is_grounded,
                     )
 
                     logger.info(

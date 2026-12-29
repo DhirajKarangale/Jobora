@@ -138,11 +138,13 @@ class ResumeCandidate:
     plain_text: str
     evaluation: ResumeMatchEvaluation
     pdf_result: Optional[PdfBuildResult] = None
+    is_grounded: bool = True
 
     @property
     def is_valid_one_page_pdf(self) -> bool:
         return bool(
-            self.pdf_result
+            self.is_grounded
+            and self.pdf_result
             and self.pdf_result.success
             and self.pdf_result.page_count == 1
             and self.pdf_result.pdf_bytes

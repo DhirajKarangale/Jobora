@@ -206,6 +206,29 @@ def _token_present_strict(text_low: str, text_raw: str, tok: str) -> bool:
     return _contains_token(text_low, tok)
 
 
+# Strict non-leaky phrasing/plural variants ONLY (never collapses distinct tools like Kafka vs Redis Streams)
+_SAFE_PHRASE_EQUIV: dict[str, tuple[str, ...]] = {
+    "core java": ("java", "java (17", "java 17"),
+    "multi-threaded": ("multithreading", "multi-threading", "concurrency"),
+    "multi-thread": ("multithreading", "multi-threading", "concurrency"),
+    "vlms": ("vlm", "vision-language model", "vision-language models"),
+    "agentic systems": ("agentic ai", "agentic workflows", "multi-agent"),
+    "data structures and algorithms": ("data structures & algorithms", "dsa"),
+    "automated testing": ("junit", "mockito", "jest", "react testing library"),
+}
+
+
+def _is_safe_phrase_owned(tok: str, src_low: str) -> bool:
+    equivs = _SAFE_PHRASE_EQUIV.get(tok)
+    if equivs and any(_contains_token(src_low, eq) for eq in equivs):
+        return True
+    # Handle versioned/slash compound labels like "java 17/21", "react 18/19" when exact base tech is owned.
+    ver_base = re.match(r"^([a-z]+)\s+\d+(?:\s*/\s*\d+)*$", tok)
+    if ver_base and _contains_token(src_low, ver_base.group(1)):
+        return True
+    return False
+
+
 def find_unowned_tech_tokens(
     cand_text: str,
     source_corpus: str,
@@ -221,6 +244,8 @@ def find_unowned_tech_tokens(
         if not _token_present_strict(cand_low, cand_text, tok):
             continue
         if _token_present_strict(src_low, source_corpus, tok):
+            continue
+        if _is_safe_phrase_owned(tok, src_low):
             continue
         # Double-check hyphen/dot spacing variants (e.g. "vue.js" vs "vuejs", "scikit-learn" vs "scikit learn")
         compact = tok.replace(".", "").replace("-", "").replace(" ", "")

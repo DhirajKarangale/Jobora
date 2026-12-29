@@ -647,6 +647,8 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
     for p_idx, new_proj in enumerate(content.projects):
         orig_proj = template.projects[p_idx] if p_idx < len(template.projects) else template.projects[-1]
         header_prefix = str(new_proj.get("header_prefix") or orig_proj.header_prefix).strip()
+        if header_prefix.endswith("-"):
+            header_prefix = header_prefix + " "
         new_tech = str(new_proj.get("tech_stack") or orig_proj.tech_stack).strip()
         new_summary = str(new_proj.get("summary") or orig_proj.summary or "").strip()
         new_bullets = list(new_proj.get("bullets") or [])
