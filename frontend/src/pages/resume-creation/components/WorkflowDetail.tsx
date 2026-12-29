@@ -7,7 +7,6 @@ import {
   ChevronUp,
   Clock,
   Cpu,
-  Download,
   Eye,
   FileText,
   Gauge,
@@ -21,7 +20,11 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getWorkflowResumeDownloadUrl } from "@/api/resumeCreation";
+import {
+  downloadWorkflowResume,
+  getWorkflowResumeDownloadUrl,
+} from "@/api/resumeCreation";
+import { DownloadResumeButton } from "@/components/DownloadResumeButton";
 import { JOB_STATUS_CONFIG } from "@/components/jobStatusMeta";
 import type { JobStatus, ResumeCreationWorkflow } from "@/types";
 import { WorkflowJobStatusControl } from "./WorkflowJobStatusControl";
@@ -97,7 +100,6 @@ export function WorkflowDetail({
   const displaySelection =
     workflow.finalSelectionProbability ?? workflow.baselineSelectionProbability;
 
-  const downloadUrl = getWorkflowResumeDownloadUrl(workflow.id, false);
   const previewUrl = getWorkflowResumeDownloadUrl(workflow.id, true);
 
   return (
@@ -445,16 +447,11 @@ export function WorkflowDetail({
                       <Eye className="w-3.5 h-3.5 mr-1.5" />
                       {showPreview ? "Hide Preview" : "Preview PDF"}
                     </Button>
-                    <a href={downloadUrl} download="DhirajKarangale.pdf">
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="h-9 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5 mr-1.5" />
-                        Download Resume
-                      </Button>
-                    </a>
+                    <DownloadResumeButton
+                      jobId={workflow.id}
+                      resumePath={workflow.resumePath}
+                      downloadFn={downloadWorkflowResume}
+                    />
                   </div>
                 </div>
               </CardHeader>

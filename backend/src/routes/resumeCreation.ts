@@ -1,15 +1,15 @@
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { type Request, type Response } from "express";
 import {
   createResumeWorkflow,
   deleteResumeWorkflow,
   deleteResumeWorkflowsByCategory,
   getResumeWorkflowById,
+  isResumePathReferenced,
   listResumeWorkflows,
   markWorkflowFailed,
+  removeResumeEmbeddingByPath,
   saveWorkflowJobStatus,
   submitWorkflowApprovalDecision,
   type ResumeCreationWorkflowDTO,
@@ -21,11 +21,12 @@ import {
   dispatchStartWorkflow,
   ensureExternalResumeService,
 } from "../utils/externalResumeServiceManager.ts";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const REPO_ROOT = path.resolve(__dirname, "../../..");
-const AI_DIR = path.resolve(REPO_ROOT, "ai");
+import {
+  DOWNLOAD_FILE_NAME,
+  resolveSafeResumePath,
+  saveResumeToDownloads,
+  verifyReadableResumeFile,
+} from "../utils/resumeDownload.ts";
 
 const workflowEvents = new EventEmitter();
 workflowEvents.setMaxListeners(100);
@@ -34,20 +35,15 @@ function broadcastWorkflowEvent(event: string, workflow: ResumeCreationWorkflowD
   workflowEvents.emit("sse", { event, workflow });
 }
 
-function resolveSafeResumePath(storedPath: string): string | null {
-  const trimmed = storedPath.trim();
-  if (!trimmed) return null;
+async function cleanupUnreferencedResumeFile(resumePath: string): Promise<void> {
+  const safePath = resolveSafeResumePath(resumePath);
+  if (!safePath) return;
 
-  const resolved = path.isAbsolute(trimmed)
-    ? path.resolve(trimmed)
-    : path.resolve(REPO_ROOT, trimmed);
+  const stillReferenced = await isResumePathReferenced(resumePath).catch(() => true);
+  if (stillReferenced) return;
 
-  const relativeToAi = path.relative(AI_DIR, resolved);
-  if (relativeToAi.startsWith("..") || path.isAbsolute(relativeToAi)) {
-    return null;
-  }
-
-  return resolved;
+  await fs.promises.unlink(safePath).catch(() => undefined);
+  await removeResumeEmbeddingByPath(safePath);
 }
 
 export async function listWorkflowsHandler(_req: Request, res: Response): Promise<void> {
@@ -146,6 +142,42 @@ export async function submitWorkflowDecisionHandler(req: Request, res: Response)
   }
 }
 
+export async function saveWorkflowResumeToDownloadsHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  try {
+    const workflowId = String(req.params.workflowId || "").trim();
+    if (!workflowId) {
+      res.status(400).json({ success: false, error: "Missing workflowId" });
+      return;
+    }
+
+    const workflow = await getResumeWorkflowById(workflowId);
+    if (!workflow || !workflow.resumePath) {
+      res.status(404).json({ success: false, error: "Resume not available" });
+      return;
+    }
+
+    const safeSourcePath = await verifyReadableResumeFile(workflow.resumePath);
+    if (!safeSourcePath) {
+      res.status(404).json({ success: false, error: "Resume not available" });
+      return;
+    }
+
+    const { fileName, savedPath } = await saveResumeToDownloads(safeSourcePath);
+
+    res.json({
+      success: true,
+      fileName,
+      savedPath,
+    });
+  } catch (error) {
+    console.error("Failed to download workflow resume:", error);
+    res.status(500).json({ success: false, error: "Failed to download resume" });
+  }
+}
+
 export async function downloadWorkflowResumeHandler(req: Request, res: Response): Promise<void> {
   try {
     const workflowId = String(req.params.workflowId || "").trim();
@@ -155,31 +187,17 @@ export async function downloadWorkflowResumeHandler(req: Request, res: Response)
       return;
     }
 
-    const safePath = resolveSafeResumePath(workflow.resumePath);
+    const safePath = await verifyReadableResumeFile(workflow.resumePath);
     if (!safePath) {
-      res.status(404).json({ error: "Generated resume not available" });
-      return;
-    }
-
-    let stats: fs.Stats;
-    try {
-      stats = await fs.promises.stat(safePath);
-    } catch {
       res.status(404).json({ error: "Generated resume file not found on disk" });
       return;
     }
 
-    if (!stats.isFile()) {
-      res.status(404).json({ error: "Generated resume not available" });
-      return;
-    }
-
     const inline = req.query.inline === "1" || req.query.inline === "true";
-    const fileName = "DhirajKarangale.pdf";
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader(
       "Content-Disposition",
-      `${inline ? "inline" : "attachment"}; filename="${fileName}"`
+      `${inline ? "inline" : "attachment"}; filename="${DOWNLOAD_FILE_NAME}"`
     );
     res.sendFile(safePath);
   } catch (error) {
@@ -198,10 +216,7 @@ export async function deleteWorkflowHandler(req: Request, res: Response): Promis
     }
 
     if (resumePath) {
-      const safePath = resolveSafeResumePath(resumePath);
-      if (safePath && safePath.includes(`${path.sep}external${path.sep}`)) {
-        await fs.promises.unlink(safePath).catch(() => undefined);
-      }
+      await cleanupUnreferencedResumeFile(resumePath);
     }
 
     workflowEvents.emit("sse", { event: "workflow_deleted", workflowId });
@@ -231,10 +246,7 @@ export async function deleteWorkflowsByCategoryHandler(req: Request, res: Respon
     const { deletedIds, resumePaths } = await deleteResumeWorkflowsByCategory(rawCategory);
 
     for (const resumePath of resumePaths) {
-      const safePath = resolveSafeResumePath(resumePath);
-      if (safePath && safePath.includes(`${path.sep}external${path.sep}`)) {
-        await fs.promises.unlink(safePath).catch(() => undefined);
-      }
+      await cleanupUnreferencedResumeFile(resumePath);
     }
 
     if (deletedIds.length > 0) {

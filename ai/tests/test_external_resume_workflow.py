@@ -276,8 +276,8 @@ class TestExternalResumeWorkflow(unittest.TestCase):
         pushed: list[tuple[str, str]] = []
 
         with tempfile.TemporaryDirectory() as tmpdir, patch(
-            "external_resume.workflow_runner.EXTERNAL_RESUMES_DIR", tmpdir
-        ):
+            "agents.resume_optimization.storage.DEFAULT_GENERATED_RESUMES_DIR", tmpdir
+        ), patch.dict(os.environ, {"GENERATED_RESUMES_DIR": "", "REUSE_EXISTING_RESUMES": "false"}):
             runner = ExternalResumeWorkflowRunner(repo, coordinator=coord)
             runner._push_sse = lambda name, row: pushed.append((name, row["status"]))  # type: ignore[method-assign]
 
@@ -296,6 +296,14 @@ class TestExternalResumeWorkflow(unittest.TestCase):
             self.assertEqual(final["final_selection_probability"], 81.5)
             self.assertEqual(final["baseline_match_score"], 74.0)
             self.assertTrue(final["resume_path"] and os.path.exists(final["resume_path"]))
+            self.assertEqual(
+                os.path.dirname(os.path.abspath(final["resume_path"])),
+                os.path.abspath(tmpdir),
+            )
+            self.assertRegex(
+                os.path.basename(final["resume_path"]),
+                rf"^resume_acme_ai_ai_engineer_{wf_id[:8]}\.pdf$",
+            )
             self.assertGreater(final["active_processing_ms"], 0)
             self.assertGreaterEqual(final["total_duration_ms"], final["active_processing_ms"])
             self.assertEqual(len(final["attempt_history"]), 3)
@@ -312,8 +320,8 @@ class TestExternalResumeWorkflow(unittest.TestCase):
         coord = self._make_mocked_coordinator(eligible=False, suitable=False)
 
         with tempfile.TemporaryDirectory() as tmpdir, patch(
-            "external_resume.workflow_runner.EXTERNAL_RESUMES_DIR", tmpdir
-        ):
+            "agents.resume_optimization.storage.DEFAULT_GENERATED_RESUMES_DIR", tmpdir
+        ), patch.dict(os.environ, {"GENERATED_RESUMES_DIR": "", "REUSE_EXISTING_RESUMES": "false"}):
             runner = ExternalResumeWorkflowRunner(repo, coordinator=coord)
             runner.run_start_workflow(wf_id, time.monotonic() - 0.03)
 
@@ -360,8 +368,8 @@ class TestExternalResumeWorkflow(unittest.TestCase):
             )
 
         with tempfile.TemporaryDirectory() as tmpdir, patch(
-            "external_resume.workflow_runner.EXTERNAL_RESUMES_DIR", tmpdir
-        ):
+            "agents.resume_optimization.storage.DEFAULT_GENERATED_RESUMES_DIR", tmpdir
+        ), patch.dict(os.environ, {"GENERATED_RESUMES_DIR": "", "REUSE_EXISTING_RESUMES": "false"}):
             runner = ExternalResumeWorkflowRunner(repo, coordinator=coord)
             enq = time.monotonic()
             with ThreadPoolExecutor(max_workers=4) as pool:

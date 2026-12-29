@@ -2,17 +2,20 @@ import React, { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { downloadResume } from "@/api/queries";
+import type { DownloadResumeResponse } from "@/types";
 
 interface DownloadResumeButtonProps {
   jobId: string;
   resumePath?: string | null;
   variant?: "button" | "inline" | "icon";
+  downloadFn?: (id: string) => Promise<DownloadResumeResponse>;
 }
 
 export function DownloadResumeButton({
   jobId,
   resumePath,
   variant = "button",
+  downloadFn = downloadResume,
 }: DownloadResumeButtonProps) {
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [message, setMessage] = useState<string>("");
@@ -44,7 +47,7 @@ export function DownloadResumeButton({
     setStatus("loading");
     setMessage("");
     try {
-      const res = await downloadResume(jobId);
+      const res = await downloadFn(jobId);
       if (!res.success) {
         setStatus("error");
         setMessage(res.error || "Resume not available");

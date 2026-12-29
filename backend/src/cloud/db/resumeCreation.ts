@@ -449,6 +449,32 @@ export async function markWorkflowFailed(
   return rows[0] ? mapWorkflowRow(rows[0]) : null;
 }
 
+export async function isResumePathReferenced(resumePath: string): Promise<boolean> {
+  const trimmed = resumePath.trim();
+  if (!trimmed) return false;
+  await ensureResumeCreationTable();
+
+  const { rows } = await pool.query<{ exists: boolean }>(
+    `
+    SELECT EXISTS (
+      SELECT 1 FROM resume_creation_workflows WHERE resume_path = $1
+      UNION ALL
+      SELECT 1 FROM jobs WHERE resume_path = $1
+    ) AS exists;
+    `,
+    [trimmed]
+  );
+  return Boolean(rows[0]?.exists);
+}
+
+export async function removeResumeEmbeddingByPath(resumePath: string): Promise<void> {
+  const trimmed = resumePath.trim();
+  if (!trimmed) return;
+  await pool
+    .query(`DELETE FROM resume_embeddings WHERE resume_path = $1;`, [trimmed])
+    .catch(() => undefined);
+}
+
 export async function deleteResumeWorkflow(id: string): Promise<{ deleted: boolean; resumePath: string | null }> {
   if (!id || !isUuid(id)) return { deleted: false, resumePath: null };
   await ensureResumeCreationTable();

@@ -11,6 +11,7 @@ import {
   getWorkflowHandler,
   internalWorkflowEventHandler,
   listWorkflowsHandler,
+  saveWorkflowResumeToDownloadsHandler,
   streamWorkflowsHandler,
   submitWorkflowDecisionHandler,
   updateWorkflowJobStatusHandler,
@@ -45,6 +46,7 @@ router.get("/resume-creation/workflows/:workflowId", getWorkflowHandler);
 router.post("/resume-creation/workflows/:workflowId/decision", submitWorkflowDecisionHandler);
 router.patch("/resume-creation/workflows/:workflowId/job-status", updateWorkflowJobStatusHandler);
 router.get("/resume-creation/workflows/:workflowId/download", downloadWorkflowResumeHandler);
+router.post("/resume-creation/workflows/:workflowId/download", saveWorkflowResumeToDownloadsHandler);
 router.delete("/resume-creation/workflows/:workflowId", deleteWorkflowHandler);
 router.post("/resume-creation/internal/events", internalWorkflowEventHandler);
 

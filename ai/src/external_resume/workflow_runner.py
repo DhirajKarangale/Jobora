@@ -12,14 +12,11 @@ import urllib.request
 
 from agents.coordinator.coordinator import AgentCoordinator, get_default_coordinator
 from agents.core.messages import ResumeCreationRequest
-from agents.resume_optimization.storage import AI_ROOT_DIR
 from llm import AllTokensExhaustedException
 from shared.job_parsing import VALID_RESUMES
 from shared.resume_models import MAX_OPTIMIZATION_ATTEMPTS, ResumeCreationResult
 
 logger = logging.getLogger(__name__)
-
-EXTERNAL_RESUMES_DIR = os.path.join(AI_ROOT_DIR, "resumes", "external")
 
 _AGENT_MESSAGE_LABELS: Dict[Tuple[str, str, str], Tuple[str, str]] = {
     ("coordinator", "eligibility", "eligibility.check"): (
@@ -345,12 +342,11 @@ class ExternalResumeWorkflowRunner:
             profile_name=profile_name,
             structured_data=structured_data,
             cleaned_text=cleaned_description,
-            output_dir=EXTERNAL_RESUMES_DIR,
             max_attempts=MAX_OPTIMIZATION_ATTEMPTS,
             conn=None,
             persist_path=False,
             require_direct_link=False,
-            reuse_existing=False,
+            reuse_existing=None,
         )
 
         payload = self._coordinator.run_iterative_resume_workflow(req, context=ctx)

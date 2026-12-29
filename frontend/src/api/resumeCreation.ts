@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./queries";
 import { ENDPOINTS, getApiUrl } from "./constants";
-import type { JobStatus, ResumeCreationWorkflow } from "@/types";
+import type { DownloadResumeResponse, JobStatus, ResumeCreationWorkflow } from "@/types";
 
 export const RESUME_WORKFLOWS_QUERY_KEY = ["resumeCreationWorkflows"] as const;
 
@@ -76,6 +76,22 @@ export async function updateWorkflowJobStatusRequest(payload: {
 export function getWorkflowResumeDownloadUrl(workflowId: string, inline = false): string {
   const base = getApiUrl(ENDPOINTS.RESUME_CREATION_DOWNLOAD(workflowId));
   return inline ? `${base}?inline=1` : base;
+}
+
+export async function downloadWorkflowResume(workflowId: string): Promise<DownloadResumeResponse> {
+  try {
+    const response = await api.post<DownloadResumeResponse>(
+      ENDPOINTS.RESUME_CREATION_DOWNLOAD(workflowId)
+    );
+    return response.data;
+  } catch (err: unknown) {
+    const axiosErr = err as { response?: { status?: number; data?: { error?: string } } };
+    const message =
+      axiosErr?.response?.status === 404
+        ? "Resume not available"
+        : axiosErr?.response?.data?.error || "Resume not available";
+    throw new Error(message);
+  }
 }
 
 function upsertWorkflow(
