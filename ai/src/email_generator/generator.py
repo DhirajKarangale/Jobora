@@ -7,7 +7,11 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from email_generator.profile_context import build_email_profile_context, trim_jd_for_prompt
+from email_generator.profile_context import (
+    build_email_profile_context,
+    get_disallowed_tech_terms,
+    trim_jd_for_prompt,
+)
 from email_generator.resume_suggester import suggest_resume_for_jd
 from llm.manager import complete_llm
 from llm.models import LLMRequest
@@ -49,28 +53,35 @@ RULES FOR SUBJECT:
 2. Include the role and/or "Dhiraj Karangale" when helpful. No clickbait, no emojis, no exclamation marks.
 
 RULES FOR BODY:
-1. Keep it short and to the point: 2 to 3 brief paragraphs (about 65 to 105 words before the signature).
-2. Use simple, everyday English and natural, human-like wording. Prefer contractions ("I'm", "I've", "I'd") where natural.
-3. Sound like a real engineer writing a quick email — NOT a resume summary or template.
+1. Keep it short, engaging, and to the point: 2 to 3 brief paragraphs (about 65 to 100 words before the signature).
+2. STRICT JD RELEVANCE:
+   - Start from the JD / target role first. Mention ONLY skills, technologies, experience, and achievements that directly match what the JD asks for.
+   - Do NOT list everything from the profile. Do NOT mention unrelated technologies or projects (if the JD is for an AI role, never add Java, Spring Boot, etc.; if it's for a Java role, never add LangGraph, MCP, etc.).
+   - Include only points that genuinely strengthen the application for this specific role.
+3. MAKE IT STAND OUT NATURALLY (no bragging, no fluff):
+   - Prioritize concrete, meaningful accomplishments over generic statements (use real impact numbers from the profile like time saved, latency cut, cost reduction, or scale when relevant).
+   - If an achievement or certification from "Optional Relevant Achievements" directly strengthens fit for this role, weave in AT MOST 1 naturally in a calm, matter-of-fact way (or skip it if it doesn't add real value).
+   - Never sound boastful, promotional, or salesy. Never use words like "elite", "award-winning", "world-class", "rockstar", "top-tier", "impressive", "proud to share", "standout", "proven track record", or exclamation marks.
+4. Use simple, everyday English and natural, human-like wording. Prefer contractions ("I'm", "I've", "I'd") where natural.
+5. Sound like a real engineer writing a quick email — NOT a resume summary or template.
    - BANNED phrases (never use): "production-grade", "enterprise-grade", "architected", "engineered", "heterogeneous", "leveraged", "utilized", "spearheaded", "synergy", "dynamic environment", "cutting-edge", "robust", "seamlessly", "delve", "testament", "deep expertise", "unique blend", "proven track record", "thrilled", "passionate", "furthermore", "additionally", "in conclusion", "I hope this email finds you well", "I am writing to express my keen interest", "I'm excited about your focus", "I'd welcome the chance to discuss how my experience aligns", "multi-agent orchestration pipelines", "AI-driven document intelligence platforms", "LLM-powered applications", "natural-language-to-SQL analytics engines".
    - Say things plainly: "AI agents" instead of "autonomous agentic systems", "a document extraction tool" instead of "AI-driven document intelligence platforms", "a text-to-SQL tool" instead of "natural-language-to-SQL analytics engines", "AI apps" instead of "LLM-powered applications".
-4. Stay strictly relevant to the target role. Do NOT mention unrelated tech stacks (for example, do not mention Java Spring Boot when applying for an AI Engineer role, and do not mention LangGraph/MCP when applying for a pure Java role).
-5. Greeting:
+6. Greeting:
    - If a recruiter/recipient name was found, start with "Hi <Recruiter Name>,"
    - Otherwise, if a company name was found, start with "Hi <Company> Team,"
    - Otherwise, start with "Hi Hiring Team,"
-6. Structure with blank lines (\\n\\n) between paragraphs:
+7. Structure with blank lines (\\n\\n) between paragraphs:
    - Greeting line
-   - 1–2 short sentences saying I'm reaching out about the role (simple, no fluff)
-   - 1 short paragraph with 1 or 2 concrete, plain-English things I built at Infosys or in projects that match the role
-   - 1 short, natural closing sentence (e.g., "I've attached my resume and would be happy to chat if this looks like a fit.")
-7. Selective bold formatting (use **keyword** sparingly):
-   - Only bold a keyword or very short phrase (1 to 4 words) if it truly deserves the reader's quick focus — for example, a core matching skill, a standout result/metric, or the target role.
+   - 1 short sentence stating which role I'm applying for / reaching out about
+   - 1 short paragraph (2–3 concise sentences max) pairing the most relevant work/metrics from the profile with, if genuinely relevant, 1 achievement or certification stated calmly
+   - 1 short, natural closing sentence (e.g., "I've attached my resume and would be glad to chat if this looks like a fit.")
+8. Selective bold formatting (use **keyword** sparingly):
+   - Only bold a keyword, short phrase, or key result (1 to 4 words) if it truly deserves the reader's quick focus — for example, a core matching skill, a concrete impact metric, a relevant credential, or the target role.
    - Use at most 2 to 4 bold phrases across the entire email body. If nothing truly needs emphasis, use less or none.
    - Never bold full sentences, never bold the greeting, never bold filler words, and never bold my name.
-8. Stay strictly factual using only the provided candidate profile and pasted text. Never invent numbers, technologies, projects, or claims.
-9. Do NOT include any sign-off or signature in the JSON "body" field (no "Best regards,", no phone number, no links). The application appends the exact signature automatically.
-10. Avoid unnecessary information, lengthy explanations, and additional suggestions. No em dashes, no bullet lists."""
+9. Stay strictly factual using only the provided candidate profile and pasted text. Never invent numbers, technologies, projects, or claims.
+10. Do NOT include any sign-off or signature in the JSON "body" field (no "Best regards,", no phone number, no links). The application appends the exact signature automatically.
+11. Avoid generic content, unnecessary explanations, exaggerated claims, and extra paragraphs. No em dashes, no bullet lists."""
 
 _SIGN_OFF_RE = re.compile(
     r"(?:\n+|\A)(?:best regards|warm regards|kind regards|regards|sincerely|best|thanks(?:\s*(?:and|&)\s*regards)?|thank you|cheers|yours truly|yours sincerely)\s*[,!]?\s*(?:\n[\s\S]*)?$",
@@ -84,6 +95,11 @@ _TRAILING_SIG_BLOCK_RE = re.compile(
 
 _JD_HINT_RE = re.compile(
     r"\b(?:responsibilities|requirements|qualifications|what you(?:'ll| will) do|who you are|about the role|must have|nice to have|years of experience|job description|apply now|key skills|we are looking for|you will build|tech stack)\b",
+    re.IGNORECASE,
+)
+
+_SHORT_TRACK_HINT_RE = re.compile(
+    r"\b(?:ai engineer|agentic|genai|gen ai|llm|rag|langgraph|langchain|mcp|ml engineer|java developer|java backend|spring boot|mern|full[- ]?stack|react developer|next\.?js|node\.?js|express\.?js|nestjs)\b",
     re.IGNORECASE,
 )
 
@@ -280,13 +296,31 @@ def generate_email(
     )
     trimmed_input = trim_jd_for_prompt(combined_input)
 
+    # Pre-detect target track from pasted JD/role note so we filter the profile BEFORE prompting the LLM.
+    pre_track: Optional[str] = None
+    if combined_input and (_detect_jd_heuristic(combined_input) or _SHORT_TRACK_HINT_RE.search(combined_input)):
+        pre_suggestion = suggest_resume_for_jd(combined_input, role=(role or "").strip())
+        pre_track = pre_suggestion["track"] if pre_suggestion else None
+
     profile_context = build_email_profile_context(
         jd_text=trimmed_input,
         role=(role or "").strip(),
         extra_details=(extra_details or "").strip(),
+        track=pre_track,
     )
 
-    sections: List[str] = [f"CANDIDATE PROFILE:\n{profile_context}"]
+    disallowed_terms = get_disallowed_tech_terms(trimmed_input, track=pre_track) if trimmed_input else []
+
+    sections: List[str] = [f"RELEVANT CANDIDATE PROFILE (pre-filtered for this role):\n{profile_context}"]
+
+    if pre_track:
+        sections.append(f"TARGET ROLE TRACK: {pre_track}")
+
+    if disallowed_terms:
+        sections.append(
+            "DO NOT MENTION (not requested in the JD — leave these out completely):\n- "
+            + "\n- ".join(disallowed_terms)
+        )
 
     if trimmed_input:
         sections.append(f"RAW INPUT (extract company, role, recruiter name, and JD details from this):\n{trimmed_input}")
@@ -296,7 +330,7 @@ def generate_email(
         )
 
     sections.append(
-        'Extract available details and write the short, natural, human-like email as JSON with keys "company", "role", "recruiter_name", "has_jd", "subject", and "body" (no sign-off in body).'
+        'Extract available details and write a short, natural, human-like email focused strictly on the target job as JSON with keys "company", "role", "recruiter_name", "has_jd", "subject", and "body" (no sign-off in body).'
     )
 
     prompt = "\n\n---\n\n".join(sections)
