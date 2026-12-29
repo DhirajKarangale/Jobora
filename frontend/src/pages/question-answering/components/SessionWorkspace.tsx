@@ -20,19 +20,24 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import type { QAMessage, QASessionDetail } from "@/types";
 
+const DRAFT_SESSION_KEY = "__draft__";
+
 interface SessionWorkspaceProps {
   session: QASessionDetail | null;
+  activeSessionId: string | null;
   isLoadingSession: boolean;
-  isAsking: boolean;
-  askError: Error | null;
-  onResetAskError: () => void;
   onAsk: (payload: { sessionId: string; question: string; jdText?: string }) => Promise<unknown>;
-  onCreateAndAsk: (payload: {
-    question: string;
-    jdText?: string;
-    company?: string;
-    role?: string;
-  }) => Promise<unknown>;
+  onCreateAndAsk: (
+    payload: {
+      question: string;
+      jdText?: string;
+      company?: string;
+      role?: string;
+    },
+    options?: {
+      onSessionCreated?: (sessionId: string) => void;
+    }
+  ) => Promise<unknown>;
   onUpdateSession: (payload: {
     sessionId: string;
     title?: string;
@@ -121,10 +126,8 @@ function AnswerCard({
 
 export function SessionWorkspace({
   session,
+  activeSessionId,
   isLoadingSession,
-  isAsking,
-  askError,
-  onResetAskError,
   onAsk,
   onCreateAndAsk,
   onUpdateSession,
@@ -133,9 +136,54 @@ export function SessionWorkspace({
   isDeletingMessage,
   deletingMessageId,
 }: SessionWorkspaceProps) {
-  const [question, setQuestion] = useState("");
-  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const activeKey = activeSessionId ?? DRAFT_SESSION_KEY;
+
+  // Scope composer drafts, in-flight questions, and errors per session so asking in one
+  // session never bleeds into other sessions when switching tabs.
+  const [questionBySession, setQuestionBySession] = useState<Record<string, string>>({});
+  const [pendingBySession, setPendingBySession] = useState<Record<string, string>>({});
+  const [errorBySession, setErrorBySession] = useState<Record<string, string>>({});
+
+  const question = questionBySession[activeKey] ?? "";
+  const pendingQuestion = pendingBySession[activeKey] ?? null;
+  const activeError = errorBySession[activeKey] ?? null;
+  const isAskingActive = Boolean(pendingQuestion);
+
+  const setQuestionForKey = (key: string, value: string) => {
+    setQuestionBySession((prev) => {
+      if (!value) {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return { ...prev, [key]: value };
+    });
+  };
+
+  const setPendingForKey = (key: string, value: string | null) => {
+    setPendingBySession((prev) => {
+      if (value === null) {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return { ...prev, [key]: value };
+    });
+  };
+
+  const setErrorForKey = (key: string, value: string | null) => {
+    setErrorBySession((prev) => {
+      if (!value) {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return { ...prev, [key]: value };
+    });
+  };
 
   const [jdExpanded, setJdExpanded] = useState(false);
   const [jdDraft, setJdDraft] = useState("");
@@ -152,6 +200,7 @@ export function SessionWorkspace({
 
   // Sync drafts when switching sessions
   useEffect(() => {
+    if (isLoadingSession && !session) return;
     const nextId = session?.id ?? null;
     if (nextId !== prevSessionIdRef.current) {
       prevSessionIdRef.current = nextId;
@@ -161,13 +210,12 @@ export function SessionWorkspace({
       setTitleDraft(session?.title || "");
       setEditingTitle(false);
       setJdExpanded(!session);
-      setLocalError(null);
       setJdSavedFlash(false);
       prevMsgCountRef.current = session?.messages.length ?? 0;
     }
-  }, [session]);
+  }, [session, isLoadingSession]);
 
-  // Auto-scroll when a new answer arrives
+  // Auto-scroll when a new answer arrives in the active session
   useEffect(() => {
     const count = session?.messages.length ?? 0;
     if (count > prevMsgCountRef.current || pendingQuestion) {
@@ -184,10 +232,11 @@ export function SessionWorkspace({
 
   const handleSaveContext = async () => {
     if (!session) return;
-    setLocalError(null);
+    const targetKey = session.id;
+    setErrorForKey(targetKey, null);
     try {
       await onUpdateSession({
-        sessionId: session.id,
+        sessionId: targetKey,
         jdText: jdDraft.trim(),
         role: roleDraft.trim() || null,
         company: companyDraft.trim() || null,
@@ -195,25 +244,33 @@ export function SessionWorkspace({
       setJdSavedFlash(true);
       setTimeout(() => setJdSavedFlash(false), 1800);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : "Failed to save job description.");
+      setErrorForKey(
+        targetKey,
+        err instanceof Error ? err.message : "Failed to save job description."
+      );
     }
   };
 
   const handleClearJd = async () => {
     setJdDraft("");
     if (!session) return;
+    const targetKey = session.id;
     try {
       await onUpdateSession({
-        sessionId: session.id,
+        sessionId: targetKey,
         jdText: "",
       });
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : "Failed to clear job description.");
+      setErrorForKey(
+        targetKey,
+        err instanceof Error ? err.message : "Failed to clear job description."
+      );
     }
   };
 
   const handleSaveTitle = async () => {
     if (!session) return;
+    const targetKey = session.id;
     const clean = titleDraft.trim();
     if (!clean) {
       setTitleDraft(session.title);
@@ -225,56 +282,67 @@ export function SessionWorkspace({
       return;
     }
     try {
-      await onUpdateSession({ sessionId: session.id, title: clean });
+      await onUpdateSession({ sessionId: targetKey, title: clean });
       setEditingTitle(false);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : "Failed to rename session.");
+      setErrorForKey(
+        targetKey,
+        err instanceof Error ? err.message : "Failed to rename session."
+      );
     }
   };
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const cleanQuestion = question.trim();
-    if (!cleanQuestion || isAsking) return;
+    const initialKey = activeKey;
+    if (!cleanQuestion || pendingBySession[initialKey]) return;
 
-    setLocalError(null);
-    onResetAskError();
-    setPendingQuestion(cleanQuestion);
-    setQuestion("");
+    let targetKey = initialKey;
+    setErrorForKey(initialKey, null);
+    setPendingForKey(initialKey, cleanQuestion);
+    setQuestionForKey(initialKey, "");
 
     try {
       if (session) {
+        targetKey = session.id;
         await onAsk({
-          sessionId: session.id,
+          sessionId: targetKey,
           question: cleanQuestion,
           jdText: hasUnsavedJdChanges ? jdDraft : undefined,
         });
       } else {
-        await onCreateAndAsk({
-          question: cleanQuestion,
-          jdText: jdDraft.trim() || undefined,
-          role: roleDraft.trim() || undefined,
-          company: companyDraft.trim() || undefined,
-        });
+        await onCreateAndAsk(
+          {
+            question: cleanQuestion,
+            jdText: jdDraft.trim() || undefined,
+            role: roleDraft.trim() || undefined,
+            company: companyDraft.trim() || undefined,
+          },
+          {
+            onSessionCreated: (createdId) => {
+              targetKey = createdId;
+              setPendingBySession((prev) => {
+                const next = { ...prev };
+                delete next[initialKey];
+                next[createdId] = cleanQuestion;
+                return next;
+              });
+            },
+          }
+        );
       }
     } catch (err) {
-      setQuestion(cleanQuestion);
+      setQuestionForKey(targetKey, cleanQuestion);
       const axiosLike = err as { response?: { data?: { error?: string } }; message?: string };
       const msg =
         axiosLike?.response?.data?.error ||
         (err instanceof Error ? err.message : "Failed to generate answer.");
-      setLocalError(msg);
+      setErrorForKey(targetKey, msg);
     } finally {
-      setPendingQuestion(null);
+      setPendingForKey(targetKey, null);
     }
   };
-
-  const activeError =
-    localError ||
-    (askError
-      ? ((askError as { response?: { data?: { error?: string } } })?.response?.data?.error ||
-          askError.message)
-      : null);
 
   const jdIsActive = session ? jdDraft.trim().length > 0 : jdDraft.trim().length > 0;
 
@@ -516,8 +584,8 @@ export function SessionWorkspace({
           <Textarea
             value={question}
             onChange={(e) => {
-              setQuestion(e.target.value);
-              if (localError) setLocalError(null);
+              setQuestionForKey(activeKey, e.target.value);
+              if (activeError) setErrorForKey(activeKey, null);
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
@@ -527,14 +595,14 @@ export function SessionWorkspace({
             }}
             placeholder="Ask a question (e.g. 'Why do you want to join us?' or 'Tell me about a project you built')..."
             className="min-h-[48px] max-h-[140px] resize-y text-sm bg-background flex-1"
-            disabled={isAsking}
+            disabled={isAskingActive}
           />
           <Button
             type="submit"
-            disabled={!question.trim() || isAsking}
+            disabled={!question.trim() || isAskingActive}
             className="h-12 px-5 font-semibold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer shrink-0"
           >
-            {isAsking ? (
+            {isAskingActive ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <>

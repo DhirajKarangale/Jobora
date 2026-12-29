@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, MessageSquareText } from "lucide-react";
 import { useQASessionDetail, useQASessions } from "@/api/questionAnswering";
 import { SessionList } from "./components/SessionList";
@@ -30,13 +30,15 @@ export function QuestionAnswering() {
     return sessions[0]?.id ?? null;
   }, [draftMode, selectedId, sessions]);
 
+  const activeSessionIdRef = useRef<string | null>(effectiveSelectedId);
+  useEffect(() => {
+    activeSessionIdRef.current = effectiveSelectedId;
+  }, [effectiveSelectedId]);
+
   const {
     session: activeSession,
     isLoading: isLoadingDetail,
     askQuestion,
-    isAsking,
-    askError,
-    resetAskError,
     deleteMessage,
     isDeletingMessage,
     deletingMessageId,
@@ -45,28 +47,35 @@ export function QuestionAnswering() {
   const handleSelectSession = (id: string) => {
     setDraftMode(false);
     setSelectedId(id);
-    resetAskError();
   };
 
   const handleStartNewSession = () => {
     setDraftMode(true);
     setSelectedId(null);
-    resetAskError();
   };
 
-  const handleCreateAndAsk = async (payload: {
-    question: string;
-    jdText?: string;
-    company?: string;
-    role?: string;
-  }) => {
+  const handleCreateAndAsk = async (
+    payload: {
+      question: string;
+      jdText?: string;
+      company?: string;
+      role?: string;
+    },
+    options?: {
+      onSessionCreated?: (sessionId: string) => void;
+    }
+  ) => {
     const created = await createSession({
       jdText: payload.jdText,
       company: payload.company,
       role: payload.role,
     });
-    setDraftMode(false);
-    setSelectedId(created.id);
+    options?.onSessionCreated?.(created.id);
+    // Only navigate to the newly created session if the user is still on the draft view.
+    if (activeSessionIdRef.current === null) {
+      setDraftMode(false);
+      setSelectedId(created.id);
+    }
     await askQuestion({
       sessionId: created.id,
       question: payload.question,
@@ -122,10 +131,8 @@ export function QuestionAnswering() {
         <div className="lg:col-span-8 h-full min-h-0">
           <SessionWorkspace
             session={activeSession}
+            activeSessionId={effectiveSelectedId}
             isLoadingSession={isLoadingDetail}
-            isAsking={isAsking || isCreating}
-            askError={askError}
-            onResetAskError={resetAskError}
             onAsk={askQuestion}
             onCreateAndAsk={handleCreateAndAsk}
             onUpdateSession={updateSession}

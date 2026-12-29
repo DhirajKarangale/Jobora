@@ -156,7 +156,13 @@ export function useQASessionDetail(sessionId: string | null) {
         qaSessionDetailQueryKey(session.id),
         (old) =>
           old
-            ? { ...old, ...session, messages: [...old.messages, message] }
+            ? {
+                ...old,
+                ...session,
+                messages: old.messages.some((m) => m.id === message.id)
+                  ? old.messages
+                  : [...old.messages, message],
+              }
             : { ...session, messages: [message] }
       );
     },
