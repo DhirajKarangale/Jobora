@@ -518,54 +518,6 @@
           "max_output_tokens": 2048
         }
       ]
-    },
-    "siliconflow": {
-      "adapter": "openai_compat",
-      "base_url": "https://api.siliconflow.com/v1",
-      "enabled": false,
-      "api_key_env": "SILICONFLOW_API_KEY",
-      "max_temperature": 0.1,
-      "thinking_min_output_tokens": 2048,
-      "supports_json_object": true,
-      "supports_json_schema": false,
-      "disabled_reason": "Global api.siliconflow.com has zero verified free general-purpose chat models (free Qwen3-8B, Qwen3.5-4B, Qwen2.5-7B-Instruct are only listed as free on siliconflow.cn). Kept disabled to prevent paid charges.",
-      "cn_free_models_reference": [
-        {
-          "model_id": "Qwen/Qwen3-8B",
-          "context_length": 131000,
-          "max_output_tokens": 131000,
-          "extra_body": {
-            "enable_thinking": true,
-            "thinking_budget": 4096
-          }
-        },
-        {
-          "model_id": "Qwen/Qwen3.5-4B",
-          "context_length": 262144,
-          "max_output_tokens": 65536,
-          "extra_body": {
-            "enable_thinking": true,
-            "thinking_budget": 4096
-          }
-        },
-        {
-          "model_id": "Qwen/Qwen2.5-7B-Instruct",
-          "context_length": 33000,
-          "max_output_tokens": 4000
-        }
-      ],
-      "models": []
-    },
-    "powertokens": {
-      "adapter": "openai_compat",
-      "base_url": "https://api.powertokens.ai/v1",
-      "enabled": false,
-      "api_key_env": "PowerTokens_API_KEY",
-      "max_temperature": 0.1,
-      "supports_json_object": true,
-      "supports_json_schema": false,
-      "disabled_reason": "Pay-as-you-go platform with temporary signup welcome credits only; zero verified permanently free models.",
-      "models": []
     }
   }
 }

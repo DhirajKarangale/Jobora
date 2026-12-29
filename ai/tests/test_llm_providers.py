@@ -38,12 +38,11 @@ def _make_completion(content: str, model: str = "m", prompt_tokens: int = 10, co
 
 
 class TestLLMConfigAndProviders(unittest.TestCase):
-    def test_all_13_new_providers_loaded_and_existing_preserved(self):
+    def test_all_11_new_providers_loaded_and_existing_preserved(self):
         cfg = load_llm_manager_config()
         expected_existing = {"gemini", "groq", "huggingface", "anthropic"}
         expected_new = {
             "vaaya",
-            "siliconflow",
             "clod",
             "openrouter",
             "kenari",
@@ -52,7 +51,6 @@ class TestLLMConfigAndProviders(unittest.TestCase):
             "bazaarlink",
             "nararouter",
             "sealion",
-            "powertokens",
             "tokenreply",
             "horde",
         }
@@ -65,7 +63,6 @@ class TestLLMConfigAndProviders(unittest.TestCase):
         # Exact env var names match ai/.env (case-sensitive for Linux compatibility)
         expected_envs = {
             "vaaya": "VAAYA_API_KEY",
-            "siliconflow": "SILICONFLOW_API_KEY",
             "clod": "CLOD_API_KEY",
             "openrouter": "OPENROUTER_API_KEY",
             "kenari": "KENARI_API_KEY",
@@ -74,7 +71,6 @@ class TestLLMConfigAndProviders(unittest.TestCase):
             "bazaarlink": "BAZAARLINK_API_KEY",
             "nararouter": "NaraRouter_API_KEY",
             "sealion": "SeaLion_API_KEY",
-            "powertokens": "PowerTokens_API_KEY",
             "tokenreply": "TokenReply_API_KEY",
             "horde": "Horde_API_KEY",
         }
@@ -87,7 +83,7 @@ class TestLLMConfigAndProviders(unittest.TestCase):
             )
 
         # Providers without verified permanent free models remain disabled and excluded from routing
-        for disabled_name in ("siliconflow", "powertokens", "anthropic"):
+        for disabled_name in ("anthropic",):
             self.assertFalse(cfg.providers[disabled_name].enabled)
             self.assertNotIn(disabled_name, cfg.provider_priority)
             for tier_name, tier_list in cfg.task_tiers.items():
