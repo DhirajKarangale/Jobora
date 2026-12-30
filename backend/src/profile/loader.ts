@@ -302,6 +302,11 @@ export function getPublicProfileSnapshot(bundle?: ProfileBundle): PublicProfileS
   const signoffPrefix = sigTemplate.split(/\r?\n/)[0]?.replace(/[,!:\s]+$/g, "").trim() || "Best regards";
   const bounds = b.resume_layout_rules.bounds ?? {};
   const rc = b.workflow_policies.resume_creation;
+  const orderedTracks = getTracksOrdered(b);
+  const masterRel =
+    b.resume_layout_rules.master_template ||
+    b.manifest.files.templates?.master_template ||
+    "templates/resume/master_template.tex";
   return {
     display_name: b.identity.display_name,
     preferred_first_name: b.identity.preferred_first_name,
@@ -310,13 +315,15 @@ export function getPublicProfileSnapshot(bundle?: ProfileBundle): PublicProfileS
     resume_download_filename: b.identity.resume_download_filename,
     employment_types: [...b.preferences.employment_types],
     links,
-    tracks: getTracksOrdered(b).map((t) => ({
+    tracks: orderedTracks.map((t) => ({
       id: t.id,
       display_name: t.display_name,
       priority: t.priority,
       is_fallback: t.id === b.tracks.fallback_track,
     })),
     fallback_track: b.tracks.fallback_track,
+    resume_count: orderedTracks.length,
+    master_template: path.basename(masterRel),
     portals,
     target_pages: Number(bounds.target_pages ?? 1),
     max_optimization_attempts: Number(rc.max_optimization_attempts ?? 3),

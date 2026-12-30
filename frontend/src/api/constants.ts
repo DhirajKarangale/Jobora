@@ -37,6 +37,15 @@ export const ENDPOINTS = {
   PROFILE_PUBLIC: "/api/profile/public",
   PROFILE_TRACKS: "/api/profile/tracks",
   PROFILE_HEALTH: "/api/profile/health",
+  PROFILE_MANAGE_OVERVIEW: "/api/profile/manage/overview",
+  PROFILE_MANAGE_FILE: "/api/profile/manage/file",
+  PROFILE_MANAGE_TEMPLATES: "/api/profile/manage/templates",
+  PROFILE_MANAGE_TEMPLATE: (filename: string) => `/api/profile/manage/templates/${encodeURIComponent(filename)}`,
+  PROFILE_MANAGE_VALIDATE: "/api/profile/manage/validate",
+  PROFILE_MANAGE_EXPORT_SUMMARY: "/api/profile/manage/export-summary",
+  PROFILE_MANAGE_RESUMES: "/api/profile/manage/resumes",
+  PROFILE_MANAGE_RESUME_FILE: "/api/profile/manage/resumes/file",
+  PROFILE_MANAGE_RESUME_DOWNLOAD: "/api/profile/manage/resumes/download",
 };
 
 export const getApiUrl = (endpoint: string) => `${BASE_URL}${endpoint}`;

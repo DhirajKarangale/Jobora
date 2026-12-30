@@ -652,9 +652,32 @@ def classify_job_role(
     # 3. Compute semantic track scores using live weights from profile/rules/job_rules.json -> classifier_rules.score_weights
     _w = _JR.classifier_rules.score_weights or {}
     _guards = _JR.classifier_rules.override_guards or {}
-    _tie_order = list(_JR.classifier_rules.tie_break_order or sorted(_RC_BUNDLE.tracks.tracks.keys(), key=lambda k: _RC_BUNDLE.tracks.tracks[k].priority))
-    scores: Dict[str, float] = {k: 0.0 for k in ("AI", "MERN", "Java")}
+    _all_track_ids = list(_RC_BUNDLE.tracks.tracks.keys())
+    _tie_order = list(_JR.classifier_rules.tie_break_order or sorted(_all_track_ids, key=lambda k: _RC_BUNDLE.tracks.tracks[k].priority))
+    scores: Dict[str, float] = {k: 0.0 for k in dict.fromkeys([*_all_track_ids, "AI", "MERN", "Java"])}
     signals: List[str] = []
+
+    # Score any custom tracks added to tracks.json beyond the built-in AI/MERN/Java heuristic rules
+    _custom_tracks = [tid for tid in _all_track_ids if tid not in ("AI", "MERN", "Java")]
+    for _ctid in _custom_tracks:
+        _cspec = _RC_BUNDLE.tracks.tracks[_ctid]
+        _csig = _cspec.signals or {}
+        _ctitle_re = _csig.get("title_regex")
+        _cresp_re = _csig.get("resp_regex")
+        _ccore = tuple(str(x).lower() for x in (_csig.get("core_keywords") or _csig.get("deep_keywords") or _cspec.tech_family_keywords or []))
+        if _ctitle_re and re.search(_ctitle_re, raw_title, re.IGNORECASE):
+            scores[_ctid] += float(_w.get("mern_title", 4.5))
+            signals.append(f"title:{_ctid.lower()}")
+        if _cspec.display_name and _cspec.display_name.lower() in domain_clean:
+            scores[_ctid] += float(_w.get("mern_domain", 3.0))
+            signals.append(f"domain:{_ctid.lower()}")
+        _ccore_hits = sum(1 for kw in _ccore if kw and _contains_token(req_text, kw))
+        if _ccore_hits:
+            scores[_ctid] += min(_ccore_hits, 6) * float(_w.get("mern_req_core", 2.2))
+            signals.append(f"req_{_ctid.lower()}:{_ccore_hits}")
+        if _cresp_re and re.search(_cresp_re, resp_text, re.IGNORECASE):
+            scores[_ctid] += 2.5
+            signals.append(f"resp:{_ctid.lower()}")
 
     if title_is_ai:
         scores["AI"] += float(_w.get("ai_title", 6.0))
@@ -781,6 +804,11 @@ def classify_job_role(
         category = "Java"
         confidence = "MEDIUM" if has_or_java_python else "HIGH"
         reason = "Classified as Java (Priority 3) based on Java/Spring requirements or Java-compatible backend track."
+    elif _custom_tracks and max((scores.get(k, 0.0) for k in _custom_tracks), default=0.0) >= 4.0:
+        best_custom = max(_custom_tracks, key=lambda k: (scores.get(k, 0.0), -_RC_BUNDLE.tracks.tracks[k].priority))
+        category = best_custom
+        confidence = "HIGH" if scores.get(best_custom, 0.0) >= 6.0 else "MEDIUM"
+        reason = f"Classified as {best_custom} based on custom track signals configured in tracks.json."
     elif extraction_incomplete and max(scores.values()) > 0:
         best_track = max(_tie_order, key=lambda k: (scores.get(k, 0.0), -_tie_order.index(k)))
         category = best_track

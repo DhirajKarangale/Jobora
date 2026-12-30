@@ -9,6 +9,7 @@ import { JobFinder } from "@/pages/job-finder";
 import { ResumeCreation } from "@/pages/resume-creation";
 import { QuestionAnswering } from "@/pages/question-answering";
 import { EmailGenerator } from "@/pages/email-generator";
+import { ProfileManagement } from "@/pages/profile";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -41,6 +42,7 @@ function App() {
                     <Route path="/question-answering" element={<QuestionAnswering />} />
                     <Route path="/email-generator" element={<EmailGenerator />} />
                     <Route path="/analytics" element={<Analytics />} />
+                    <Route path="/profile" element={<ProfileManagement />} />
                   </Routes>
                 </div>
                 <Footer />

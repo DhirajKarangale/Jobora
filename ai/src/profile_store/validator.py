@@ -124,6 +124,15 @@ def validate_profile(as_of: datetime.date | None = None) -> Dict[str, Any]:
         for mk in ach.metric_refs:
             if mk not in metric_keys:
                 errors.append(f"Achievement '{ach.id}' references unknown metric '{mk}'.")
+            else:
+                tokens = bundle.achievements.metrics[mk].anchor_tokens or []
+                if tokens and not any(
+                    re.search(rf"(?<![0-9a-z,]){re.escape(tok.lower())}(?![0-9a-z,])", ach.text.lower())
+                    for tok in tokens
+                ):
+                    errors.append(
+                        f"Achievement '{ach.id}' metric_ref '{mk}' (tokens={tokens}) not found in achievement text."
+                    )
 
     for role in bundle.experience.roles:
         for sys_item in role.systems:

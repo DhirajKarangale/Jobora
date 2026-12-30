@@ -5,6 +5,19 @@ import { getAnalytics, getFilterOptionsHandler } from "./analytics.ts";
 import { downloadResume } from "./resume.ts";
 import { getProfileHealthHandler, getProfileTracksHandler, getPublicProfileHandler } from "./profile.ts";
 import {
+  createResumeTemplateHandler,
+  deleteCreatedResumeHandler,
+  deleteResumeTemplateHandler,
+  downloadCreatedResumeToDiskHandler,
+  exportProfileSummaryHandler,
+  getProfileFileHandler,
+  getProfileOverviewHandler,
+  listCreatedResumesHandler,
+  saveProfileFileHandler,
+  validateProfileHandler,
+  viewCreatedResumeHandler,
+} from "./profileManagement.ts";
+import {
   createWorkflowHandler,
   deleteWorkflowHandler,
   deleteWorkflowsByCategoryHandler,
@@ -43,6 +56,19 @@ const router = Router();
 router.get("/profile/public", getPublicProfileHandler);
 router.get("/profile/tracks", getProfileTracksHandler);
 router.get("/profile/health", getProfileHealthHandler);
+
+// Profile Management Module
+router.get("/profile/manage/overview", getProfileOverviewHandler);
+router.get("/profile/manage/file", getProfileFileHandler);
+router.put("/profile/manage/file", saveProfileFileHandler);
+router.post("/profile/manage/templates", createResumeTemplateHandler);
+router.delete("/profile/manage/templates/:filename", deleteResumeTemplateHandler);
+router.post("/profile/manage/validate", validateProfileHandler);
+router.post("/profile/manage/export-summary", exportProfileSummaryHandler);
+router.get("/profile/manage/resumes", listCreatedResumesHandler);
+router.get("/profile/manage/resumes/file", viewCreatedResumeHandler);
+router.post("/profile/manage/resumes/download", downloadCreatedResumeToDiskHandler);
+router.delete("/profile/manage/resumes", deleteCreatedResumeHandler);
 
 router.get("/automation/stream", streamAutomationStatus);
 router.get("/automation/status", getAutomationStatus);

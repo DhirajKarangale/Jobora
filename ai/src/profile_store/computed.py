@@ -341,3 +341,91 @@ def compute_tech_stack_summary(bundle: Optional[ProfileBundle] = None) -> Dict[s
     top18 = ", ".join(uniq[:18])
     top10 = ", ".join(uniq[:10])
     return {"summary": f"Tech Stack: {top18}.", "short": top10, "top": uniq[0]}
+
+
+def compute_skill_evidence_graph(bundle: Optional[ProfileBundle] = None) -> Dict[str, Any]:
+    """Build a derived, read-only relational index connecting skills, experience, projects, metrics, and achievements.
+
+    Avoids duplicating state into a separate persistent graph DB while giving Q&A, matching,
+    resume selection, and validation exact reverse-lookup queries from the single source of truth.
+    """
+    b = bundle or load_profile_bundle()
+    by_skill: Dict[str, Dict[str, Any]] = {}
+    for sk in b.skills.owned_skills:
+        by_skill[sk.id] = {
+            "id": sk.id,
+            "canonical": sk.canonical,
+            "category": sk.category,
+            "declared_evidence_level": sk.evidence_level,
+            "derived_evidence_level": "listed_only",
+            "experience_systems": [],
+            "experience_bullets": [],
+            "projects": [],
+            "project_highlights": [],
+            "metrics": [],
+        }
+
+    by_metric: Dict[str, Dict[str, List[str]]] = {
+        mk: {
+            "experience_bullets": [],
+            "evidence_blocks": [],
+            "projects": [],
+            "achievements": [],
+        }
+        for mk in b.achievements.metrics
+    }
+
+    def _add_unique(target: List[str], value: str) -> None:
+        if value not in target:
+            target.append(value)
+
+    for role in b.experience.roles:
+        for sys_item in role.systems:
+            for sid in sys_item.skill_ids:
+                if sid in by_skill:
+                    _add_unique(by_skill[sid]["experience_systems"], sys_item.id)
+            for bl in sys_item.bullets:
+                for sid in bl.skill_ids:
+                    if sid in by_skill:
+                        _add_unique(by_skill[sid]["experience_bullets"], bl.id)
+                        for mk in bl.metric_refs:
+                            _add_unique(by_skill[sid]["metrics"], mk)
+                for mk in bl.metric_refs:
+                    if mk in by_metric:
+                        _add_unique(by_metric[mk]["experience_bullets"], bl.id)
+            for eb in sys_item.evidence_blocks:
+                for mk in eb.metric_refs:
+                    if mk in by_metric:
+                        _add_unique(by_metric[mk]["evidence_blocks"], eb.id)
+
+    for proj in b.projects.projects:
+        for sid in proj.skill_ids:
+            if sid in by_skill:
+                _add_unique(by_skill[sid]["projects"], proj.id)
+                for mk in proj.metric_refs:
+                    _add_unique(by_skill[sid]["metrics"], mk)
+        for mk in proj.metric_refs:
+            if mk in by_metric:
+                _add_unique(by_metric[mk]["projects"], proj.id)
+        for h in proj.highlights:
+            for sid in h.skill_ids:
+                if sid in by_skill:
+                    _add_unique(by_skill[sid]["project_highlights"], h.id)
+                    for mk in h.metric_refs:
+                        _add_unique(by_skill[sid]["metrics"], mk)
+
+    for ach in b.achievements.items:
+        for mk in ach.metric_refs:
+            if mk in by_metric:
+                _add_unique(by_metric[mk]["achievements"], ach.id)
+
+    for node in by_skill.values():
+        if node["experience_systems"] or node["experience_bullets"]:
+            node["derived_evidence_level"] = "production"
+        elif node["projects"] or node["project_highlights"]:
+            node["derived_evidence_level"] = "project"
+
+    return {
+        "by_skill": by_skill,
+        "by_metric": by_metric,
+    }

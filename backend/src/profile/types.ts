@@ -419,6 +419,8 @@ export interface PublicProfileSnapshot {
   links: Record<string, { url: string; display: string; label: string }>;
   tracks: Array<{ id: string; display_name: string; priority: number; is_fallback: boolean }>;
   fallback_track: string;
+  resume_count: number;
+  master_template: string;
   portals: Array<{ key: string; display_name: string; job_url_prefix: string | null }>;
   target_pages: number;
   max_optimization_attempts: number;

@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { AlertTriangle, XCircle } from "lucide-react";
 import { useProfileHealth } from "@/api/profile";
 
@@ -45,10 +46,16 @@ export function ProfileHealthBanner() {
       ) : (
         <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
       )}
-      <p className="leading-snug">
+      <p className="leading-snug flex-1">
         <span className="font-semibold">{hasErrors ? "Profile error:" : "Profile health notice:"}</span>{" "}
         {parts.join(" — ")}
       </p>
+      <Link
+        to="/profile"
+        className="shrink-0 font-semibold underline underline-offset-2 hover:opacity-80"
+      >
+        Manage Profile
+      </Link>
     </div>
   );
 }
