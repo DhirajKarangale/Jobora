@@ -362,27 +362,31 @@ def _build_weighted_query(
             jd_req_canon |= jd_canon_text
         jd_tokens |= _tokenize(jd_text)
 
-    # Strong track inference from JD (used only as a tie-breaker / boost when JD focuses on a clear stack).
+    # Dynamic track inference from profile/rules/tracks.json (supports any number of tracks).
     primary_canon = jd_req_canon | jd_role_canon
-    is_java_jd = "java" in primary_canon or "spring boot" in primary_canon
-    is_ai_jd = bool(
-        primary_canon & {"langgraph", "langchain", "rag", "llm", "genai", "agentic ai", "mcp", "nl2sql", "idp", "vlm", "pytorch"}
-    )
-    is_mern_jd = bool(
-        primary_canon & {"express.js", "nestjs", "node.js", "next.js", "react", "redux", "zustand", "mfe"}
-    )
+    bundle_tracks = sorted(_load_profile_bundle().tracks.tracks.values(), key=lambda t: t.priority)
+    track_scores: Dict[str, Tuple[int, int, int]] = {}
+    for spec in bundle_tracks:
+        sig = spec.signals or {}
+        core_kws = {
+            str(x).strip().lower()
+            for x in [
+                *(sig.get("deep_keywords") or []),
+                *(sig.get("core_keywords") or []),
+                *(spec.tech_family_keywords or []),
+            ]
+            if str(x).strip()
+        }
+        role_hit = 1 if (
+            any(tok in jd_role_canon for tok in core_kws)
+            or spec.id.lower() in jd_role_canon
+        ) else 0
+        primary_hits = sum(1 for tok in core_kws if tok in primary_canon)
+        if role_hit or primary_hits:
+            track_scores[spec.id] = (role_hit, primary_hits, -spec.priority)
 
-    # Avoid mislabeling "Java" JD with a tiny incidental "React" requirement as MERN.
-    if "java" in jd_role_canon or "spring boot" in jd_role_canon:
-        jd_track = "java"
-    elif primary_canon & {"langgraph", "langchain", "rag", "agentic ai", "mcp"} or (
-        is_ai_jd and not is_java_jd
-    ):
-        jd_track = "ai"
-    elif is_java_jd and not is_ai_jd:
-        jd_track = "java"
-    elif is_mern_jd and not is_java_jd and not is_ai_jd:
-        jd_track = "mern"
+    if track_scores:
+        jd_track = max(track_scores.keys(), key=lambda tid: track_scores[tid])
     else:
         jd_track = ""
 
@@ -492,29 +496,28 @@ def _score_entry(
             tok_bonus += 0.4
     score += min(tok_bonus, 10.0)
 
-    # 7. Track alignment boost when JD has a clear primary track and the question isn't targeting a different stack.
+    # 7. Dynamic track alignment boost using configured tracks in profile/rules/tracks.json.
     jd_track = query["jd_track"]
     q_overrides_track = bool(query["q_canon"]) and not (query["q_canon"] & (query["jd_req_canon"] | query["jd_role_canon"]))
     if jd_track and not q_overrides_track:
-        if jd_track == "java":
-            has_java = _term_in_text(full_low, "java")
-            has_spring = _term_in_text(full_low, "spring boot") or _term_in_text(full_low, "spring security") or _term_in_text(full_low, "spring data jpa")
-            if has_java and has_spring:
-                score += 28.0 if is_project else 24.0
-            elif has_java:
-                score += 14.0
-        elif jd_track == "ai":
-            ai_hits = sum(
-                1 for k in ("langgraph", "langchain", "rag", "agentic ai", "mcp", "nl2sql", "idp", "vlm")
-                if _term_in_text(tech_low or full_low, k)
+        spec = _load_profile_bundle().tracks.tracks.get(jd_track)
+        if spec is not None:
+            sig = spec.signals or {}
+            boost_kws = list(
+                dict.fromkeys(
+                    str(x).strip().lower()
+                    for x in [
+                        *(sig.get("deep_keywords") or []),
+                        *(sig.get("core_keywords") or []),
+                        *(spec.tech_family_keywords or []),
+                    ]
+                    if str(x).strip()
+                )
             )
-            score += min(ai_hits * 3.5, 14.0)
-        elif jd_track == "mern":
-            mern_hits = sum(
-                1 for k in ("node.js", "express.js", "react", "typescript", "redux", "zustand", "websockets", "mfe")
-                if _term_in_text(tech_low or full_low, k)
-            )
-            score += min(mern_hits * 2.5, 12.0)
+            hits = sum(1 for k in boost_kws if _term_in_text(tech_low or full_low, k))
+            if hits > 0:
+                cap = 28.0 if is_project else 24.0
+                score += min(hits * 3.5, cap)
 
     matched_labels = [k for k, _p in sorted(matched_priority.items(), key=lambda kv: (kv[1], kv[0]))]
     return score, matched_labels[:8]

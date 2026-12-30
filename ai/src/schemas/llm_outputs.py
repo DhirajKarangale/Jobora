@@ -29,7 +29,7 @@ class StructuredJobOutput(_BaseSchema):
 
 
 class EligibilityOutput(_BaseSchema):
-    role_category: Literal["AI", "MERN", "Java", "OTHER"] = "OTHER"
+    role_category: str = "OTHER"
     role_domain: str = ""
     role_domain_match: bool = False
     core_skills_required: List[str] = Field(default_factory=list)

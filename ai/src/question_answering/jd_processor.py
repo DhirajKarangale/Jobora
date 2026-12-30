@@ -139,25 +139,58 @@ def _infer_domain_from_skills(role: str, skills: List[str], text_low: str) -> st
     combined_low = f"{role} {' '.join(skills)}".lower()
     skill_low = {s.lower() for s in skills}
 
-    has_java = _contains_token(combined_low, "java") or _contains_token(combined_low, "spring boot")
-    has_ai = any(
-        _contains_token(combined_low, tok)
-        for tok in ("langgraph", "langchain", "rag", "llm", "llms", "genai", "generative ai", "agentic ai", "ai agents", "mcp", "nlp")
-    )
-    has_react = _contains_token(combined_low, "react") or _contains_token(combined_low, "next.js") or _contains_token(combined_low, "angular") or _contains_token(combined_low, "vue.js")
-    has_node = _contains_token(combined_low, "node.js") or _contains_token(combined_low, "express.js") or _contains_token(combined_low, "nestjs") or "mern" in combined_low
-    has_python = _contains_token(combined_low, "python") or _contains_token(combined_low, "fastapi") or _contains_token(combined_low, "django")
+    # Score every track dynamically from profile/rules/tracks.json (zero hardcoded track count/names).
+    bundle = _load_profile_bundle()
+    tracks_ordered = sorted(bundle.tracks.tracks.values(), key=lambda t: t.priority)
+    track_hits: Dict[str, int] = {}
+    for spec in tracks_ordered:
+        kws = list(spec.tech_family_keywords or [])
+        sig = spec.signals or {}
+        for kfield in ("deep_keywords", "core_keywords", "light_keywords"):
+            kws.extend(str(x) for x in (sig.get(kfield) or []))
+        seen_kw: set[str] = set()
+        hits = 0
+        for kw in kws:
+            kl = str(kw or "").strip().lower()
+            if not kl or kl in seen_kw:
+                continue
+            seen_kw.add(kl)
+            if _contains_token(combined_low, kl):
+                hits += 1
+        if spec.id.lower() in combined_low and _contains_token(combined_low, spec.id.lower()):
+            hits += 2
+        if hits > 0:
+            track_hits[spec.id] = hits
 
-    if has_ai and (has_react or has_node):
-        return "Full-Stack AI"
-    if has_ai:
-        return "AI / GenAI"
-    if has_java and has_react:
-        return "Full-Stack Java"
-    if has_java:
-        return "Java Backend"
-    if has_node and has_react:
-        return "Full-Stack MERN"
+    has_react = any(_contains_token(combined_low, t) for t in ("react", "next.js", "angular", "vue.js"))
+    has_node = any(_contains_token(combined_low, t) for t in ("node.js", "express.js", "nestjs", "mern"))
+    has_python = any(_contains_token(combined_low, t) for t in ("python", "fastapi", "django"))
+
+    # Check dynamic track matches first (highest hit count, breaking ties by track priority)
+    if track_hits:
+        best_spec = max(
+            (t for t in tracks_ordered if t.id in track_hits),
+            key=lambda t: (track_hits[t.id], -t.priority),
+        )
+        bid = best_spec.id
+        if bid == "AI" and (has_react or has_node):
+            return "Full-Stack AI"
+        if bid == "AI":
+            return "AI / GenAI"
+        if bid == "Java" and has_react:
+            return "Full-Stack Java"
+        if bid == "Java":
+            return best_spec.display_name
+        if bid == "MERN" and has_node and has_react:
+            return "Full-Stack MERN"
+        if bid == "MERN" and has_react and not has_python and not has_node:
+            return "Frontend React"
+        if bid == "MERN" and has_node and not has_react:
+            return "Node.js Backend"
+        if has_react and has_node:
+            return f"Full-Stack {best_spec.display_name}"
+        return best_spec.display_name
+
     if has_react and not has_python and not has_node:
         return "Frontend React"
     if has_python and not has_react:

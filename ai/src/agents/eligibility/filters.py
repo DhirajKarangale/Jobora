@@ -399,7 +399,7 @@ def apply_hard_filters(
         raw_text=raw_text,
         rules_config=rules_config,
     )
-    if location_check["status"] == "REJECT" and role_category in ("MERN", "Java"):
+    if location_check["status"] == "REJECT" and role_category not in ("AI", "OTHER"):
         return {
             "override": True,
             "eligible": "NO",
@@ -782,8 +782,8 @@ def validate_llm_eligibility(
     if llm_says_no:
         hard_rejection_reasons.append("LLM evaluation determined candidate is not eligible.")
 
-    # Enforce location policy for final resolved category (catches LLM flipping OTHER/AI -> MERN/Java!)
-    if final_category in ("MERN", "Java"):
+    # Enforce location policy for final resolved category (catches LLM flipping OTHER/AI -> MERN/Java or custom track!)
+    if final_category not in ("AI", "OTHER"):
         loc_eval = location_check
         if loc_eval is None or loc_eval.get("_evaluated_for") != final_category:
             sd = structured_data or {}

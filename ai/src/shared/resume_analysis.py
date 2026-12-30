@@ -708,11 +708,8 @@ def _derive_default_matched_role(profile_name: str, job_info: Dict[str, Any]) ->
     role_lower = raw_role.lower()
     if raw_role and role_lower not in ("software engineer", "software developer", "sde", "engineer", "developer"):
         return raw_role[:80]
-    track_label = {
-        "AI": "AI Engineer",
-        "MERN": "MERN / Full-Stack Engineer",
-        "Java": "Java Backend Developer",
-    }.get(profile_name, profile_name)
+    spec = _load_profile_bundle().tracks.tracks.get(profile_name)
+    track_label = (spec.display_name if spec else profile_name)
     if raw_role:
         return f"{raw_role} ({track_label})"[:80]
     return track_label

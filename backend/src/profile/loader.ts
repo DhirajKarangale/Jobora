@@ -31,17 +31,39 @@ function readJson<T>(filePath: string): T {
 }
 
 function getTrackedPaths(root: string, manifest: ProfileBundle["manifest"]): Array<{ rel: string; abs: string }> {
-  const entries: Array<{ rel: string; abs: string }> = [
-    { rel: "manifest.json", abs: path.join(root, "manifest.json") },
-  ];
-  for (const rel of Object.values(manifest.files.core)) {
-    entries.push({ rel: rel.replace(/\\/g, "/"), abs: path.join(root, rel) });
+  const seen = new Set<string>();
+  const entries: Array<{ rel: string; abs: string }> = [];
+  const add = (rawRel: string) => {
+    const rel = rawRel.replace(/\\/g, "/");
+    if (!rel || seen.has(rel)) return;
+    seen.add(rel);
+    entries.push({ rel, abs: path.join(root, rel) });
+  };
+  add("manifest.json");
+  for (const rel of Object.values(manifest.files.core)) add(rel);
+  for (const rel of Object.values(manifest.files.rules)) add(rel);
+  if (manifest.files.templates?.master_template) {
+    add(manifest.files.templates.master_template);
   }
-  for (const rel of Object.values(manifest.files.rules)) {
-    entries.push({ rel: rel.replace(/\\/g, "/"), abs: path.join(root, rel) });
-  }
-  for (const rel of Object.values(manifest.files.templates?.resume ?? {})) {
-    entries.push({ rel: rel.replace(/\\/g, "/"), abs: path.join(root, rel) });
+  for (const rel of Object.values(manifest.files.templates?.resume ?? {})) add(rel);
+  // Dynamically discover all track templates from rules/tracks.json (single source of truth).
+  const tracksRel = manifest.files.rules.tracks;
+  if (tracksRel) {
+    const tracksAbs = path.join(root, tracksRel);
+    if (fs.existsSync(tracksAbs)) {
+      try {
+        const tracksJson = JSON.parse(fs.readFileSync(tracksAbs, "utf-8")) as {
+          tracks?: Record<string, { resume_template?: string }>;
+        };
+        for (const spec of Object.values(tracksJson.tracks ?? {})) {
+          if (typeof spec?.resume_template === "string" && spec.resume_template.trim()) {
+            add(spec.resume_template);
+          }
+        }
+      } catch {
+        // Invalid tracks.json will be surfaced cleanly by loadProfileBundle/getProfileHealth.
+      }
+    }
   }
   return entries.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 }
@@ -102,6 +124,15 @@ export function loadProfileBundle(forceReload = false): ProfileBundle {
   cachedSig = sig;
   cachedBundle = bundle;
   return bundle;
+}
+
+export function getMasterResumeTemplatePath(bundle?: ProfileBundle): string {
+  const b = bundle ?? loadProfileBundle();
+  const rel =
+    b.resume_layout_rules.master_template ||
+    b.manifest.files.templates?.master_template ||
+    "templates/resume/master_template.tex";
+  return path.join(b.root, rel);
 }
 
 export function getTracksOrdered(bundle?: ProfileBundle): TrackSpec[] {
@@ -333,6 +364,16 @@ export function getProfileHealth(bundle?: ProfileBundle): {
       errors.push(`Missing resume template for track '${k}': ${rel}`);
     }
   }
+  const masterAbs = getMasterResumeTemplatePath(b);
+  if (!fs.existsSync(masterAbs)) {
+    errors.push(`Missing master resume template: ${masterAbs}`);
+  }
+  for (const spec of getTracksOrdered(b)) {
+    const abs = path.join(b.root, spec.resume_template);
+    if (!fs.existsSync(abs)) {
+      errors.push(`Missing resume template for track '${spec.id}': ${spec.resume_template}`);
+    }
+  }
 
   const maxAgeDays = b.workflow_policies.staleness_thresholds.max_verified_age_days;
   const now = Date.now();
@@ -445,10 +486,30 @@ export function getProfileHealth(bundle?: ProfileBundle): {
   const summaryMax = layoutBounds.summary_max_chars;
   const techMax = layoutBounds.tech_stack_max_chars;
   const achMax = layoutBounds.achievement_max_chars;
-  for (const [, rel] of Object.entries(b.manifest.files.templates?.resume ?? {})) {
+  const templateRelsToCheck = Array.from(
+    new Set([
+      ...(fs.existsSync(masterAbs) ? [path.relative(b.root, masterAbs).replace(/\\/g, "/")] : []),
+      ...getTracksOrdered(b).map((t) => t.resume_template),
+    ]),
+  );
+  const masterTex = fs.existsSync(masterAbs) ? fs.readFileSync(masterAbs, "utf-8") : "";
+  const extractFormattingSkeleton = (tex: string) => {
+    const pre = tex.split("\\begin{document}")[0] || "";
+    return pre
+      .replace(/pdftitle=\{[^}]*\}/g, "pdftitle={}")
+      .replace(/pdfauthor=\{[^}]*\}/g, "pdfauthor={}")
+      .replace(/^%.*$/gm, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  };
+  const masterSkel = masterTex ? extractFormattingSkeleton(masterTex) : "";
+  for (const rel of templateRelsToCheck) {
     const abs = path.join(b.root, rel);
     if (!fs.existsSync(abs)) continue;
     const tex = fs.readFileSync(abs, "utf-8");
+    if (masterSkel && abs !== masterAbs && extractFormattingSkeleton(tex) !== masterSkel) {
+      errors.push(`Template ${rel} formatting/preamble differs from master resume template.`);
+    }
     for (const stale of staleMetrics) {
       if (tex.includes(stale)) errors.push(`Stale metric '${stale}' found in template ${rel}.`);
     }

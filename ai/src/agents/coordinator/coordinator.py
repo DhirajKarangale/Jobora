@@ -45,7 +45,11 @@ from agents.resume_selection.agent import ResumeSelectionAgent
 from agents.selection_probability.agent import SelectionProbabilityAgent
 from llm import AllTokensExhaustedException
 from llm.usage_logger import llm_usage_scope
-from shared.job_parsing import ROLE_CATEGORY_PRIORITY, VALID_RESUMES, VALID_ROLE_CATEGORIES
+from shared.job_parsing import (
+    get_role_category_priority,
+    get_valid_resumes,
+    get_valid_role_categories,
+)
 from shared.resume_analysis import (
     extract_resume_text_for_matching,
     fetch_job_information,
@@ -508,9 +512,10 @@ class AgentCoordinator:
         """
         job = request.job
         profile_name = request.profile_name
-        if profile_name not in VALID_RESUMES:
+        valid_resumes = get_valid_resumes()
+        if profile_name not in valid_resumes:
             raise ValueError(
-                f"Resume creation requires a valid shortlisted profile ({', '.join(VALID_RESUMES)}), got '{profile_name}'."
+                f"Resume creation requires a valid shortlisted profile ({', '.join(valid_resumes)}), got '{profile_name}'."
             )
 
         company = str(job.get("company") or "company").strip()
@@ -1256,7 +1261,7 @@ class AgentCoordinator:
                 assessment.structured_data,
                 job_role=job_role,
                 raw_text=assessment.cleaned_description or raw_text,
-                role_category=assessment.role_category if assessment.role_category in VALID_RESUMES else None,
+                role_category=assessment.role_category if assessment.role_category in get_valid_resumes() else None,
                 is_eligible=True,
                 context=ctx,
             )
@@ -1311,10 +1316,14 @@ class AgentCoordinator:
         elif not is_eligible:
             match_tier = "NO"
 
+        valid_resumes = get_valid_resumes()
+        valid_cats = get_valid_role_categories()
+        prios = get_role_category_priority()
+        other_prio = prios.get("OTHER", len(valid_resumes) + 1)
         role_category = str(assessment.role_category or ("OTHER" if not is_eligible else "")).strip()
-        if role_category not in VALID_ROLE_CATEGORIES:
+        if role_category not in valid_cats:
             role_category = "OTHER"
-        role_priority = int(assessment.role_priority or ROLE_CATEGORY_PRIORITY.get(role_category, 4))
+        role_priority = int(assessment.role_priority or prios.get(role_category, other_prio))
 
         structured_data["match_tier"] = match_tier
         structured_data["role_category"] = role_category
@@ -1331,7 +1340,7 @@ class AgentCoordinator:
                 structured_data,
                 job_role=str(job.get("role") or ""),
                 raw_text=assessment.cleaned_description or str(job.get("description") or ""),
-                role_category=role_category if role_category in VALID_RESUMES else None,
+                role_category=role_category if role_category in valid_resumes else None,
                 is_eligible=True,
                 context=ctx,
             )
@@ -1344,19 +1353,19 @@ class AgentCoordinator:
                     + (f" - {selection.reasoning}" if selection.reasoning else "")
                 ).strip(" |")
 
-            if fit_resume not in VALID_RESUMES:
+            if fit_resume not in valid_resumes:
                 fb_sel = self.select_fallback_resume(
                     structured_data,
                     job_role=str(job.get("role") or ""),
                     raw_text=str(job.get("description") or ""),
-                    role_category=role_category if role_category in VALID_RESUMES else None,
+                    role_category=role_category if role_category in valid_resumes else None,
                     context=ctx,
                 )
                 fit_resume = fb_sel.fit_resume
                 if not secondary_resume and fb_sel.secondary_resume and fb_sel.secondary_resume != fit_resume:
                     secondary_resume = fb_sel.secondary_resume
 
-            if secondary_resume in VALID_RESUMES and secondary_resume != fit_resume:
+            if secondary_resume in valid_resumes and secondary_resume != fit_resume:
                 structured_data["secondary_resume"] = secondary_resume
             else:
                 structured_data.pop("secondary_resume", None)
@@ -1428,7 +1437,7 @@ class AgentCoordinator:
                 job.get("role"),
                 ignored_link_reason,
             )
-        elif is_eligible and fit_resume in VALID_RESUMES:
+        elif is_eligible and fit_resume in valid_resumes:
             enable_resume_creation = _resolve_workflow_flag("ENABLE_RESUME_CREATION", "enable_resume_creation")
             require_direct_link = _resolve_workflow_flag("REQUIRE_DIRECT_APPLY_LINK", "require_direct_apply_link")
             reuse_existing = _resolve_workflow_flag("REUSE_EXISTING_RESUMES", "reuse_existing_resumes")
@@ -1502,7 +1511,7 @@ class AgentCoordinator:
                 structured_data,
                 job_role=str(job.get("role") or ""),
                 raw_text=str(job.get("description") or ""),
-                role_category=role_category if role_category in VALID_RESUMES else None,
+                role_category=role_category if role_category in valid_resumes else None,
                 context=ctx,
             )
             chosen_fb = fb_sel.fit_resume or load_profile_bundle().tracks.fallback_track

@@ -58,10 +58,34 @@ def _compute_manifest_paths(root: Path, manifest: Dict[str, Any]) -> List[Path]:
         for rel in group.values():
             if isinstance(rel, str):
                 paths.append(root / rel)
-    tpls = (files.get("templates") or {}).get("resume") or {}
-    for rel in tpls.values():
+    tpls = files.get("templates") or {}
+    master_rel = tpls.get("master_template")
+    if isinstance(master_rel, str) and master_rel.strip():
+        paths.append(root / master_rel)
+    resume_map = tpls.get("resume") or {}
+    seen: set[Path] = set(paths)
+    for rel in resume_map.values():
         if isinstance(rel, str):
-            paths.append(root / rel)
+            p = root / rel
+            if p not in seen:
+                seen.add(p)
+                paths.append(p)
+    # Dynamically discover every track template from rules/tracks.json (single source of truth).
+    tracks_rel = (files.get("rules") or {}).get("tracks")
+    if isinstance(tracks_rel, str):
+        tracks_path = root / tracks_rel
+        if tracks_path.is_file():
+            try:
+                tracks_data = json.loads(tracks_path.read_text(encoding="utf-8"))
+                for spec in (tracks_data.get("tracks") or {}).values():
+                    rel = spec.get("resume_template") if isinstance(spec, dict) else None
+                    if isinstance(rel, str) and rel.strip():
+                        p = root / rel
+                        if p not in seen:
+                            seen.add(p)
+                            paths.append(p)
+            except Exception:
+                pass
     return paths
 
 
@@ -144,6 +168,16 @@ def reload_profile() -> ProfileBundle:
 
 def get_profile_hash() -> str:
     return load_profile_bundle().profile_hash
+
+
+def get_master_resume_template_path(bundle: Optional[ProfileBundle] = None) -> Path:
+    b = bundle or load_profile_bundle()
+    rel = (
+        b.resume_layout_rules.master_template
+        or (b.manifest.get("files", {}).get("templates") or {}).get("master_template")
+        or "templates/resume/master_template.tex"
+    )
+    return Path(b.root) / rel
 
 
 def get_resume_template_path(track: str, bundle: Optional[ProfileBundle] = None) -> Path:

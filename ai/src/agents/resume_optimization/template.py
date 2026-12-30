@@ -237,6 +237,110 @@ def _plain_length(text: str) -> int:
     return len(re.sub(r"\*\*", "", text).strip())
 
 
+def load_master_resume_template() -> str:
+    """Load the standard reference LaTeX template from `profile/templates/resume/master_template.tex`."""
+    from profile_store import get_master_resume_template_path
+
+    master_path = get_master_resume_template_path()
+    if not master_path.is_file():
+        raise FileNotFoundError(f"Standard master resume template not found: {master_path}")
+    return master_path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def extract_master_template_shell(master_latex: Optional[str] = None) -> Dict[str, str]:
+    """Extract canonical preamble, header shell, contact block, locked education, and section headers."""
+    raw = (master_latex if master_latex is not None else load_master_resume_template()).replace("\r\n", "\n").replace("\r", "\n")
+    parsed = parse_resume_template("MASTER", raw)
+    return {
+        "preamble": parsed.preamble,
+        "headline_prefix": parsed.headline_prefix,
+        "headline_suffix": parsed.headline_suffix,
+        "contact_block": parsed.contact_block,
+        "skills_header": parsed.skills_header,
+        "skills_open": parsed.skills_open,
+        "skills_close": parsed.skills_close,
+        "experience_header": parsed.experience_header,
+        "education_block": parsed.education_block,
+        "achievements_header": parsed.achievements_header,
+        "projects_header": parsed.projects_header,
+        "trailing": parsed.trailing,
+        "exp_summary_suffix": parsed.experiences[0].summary_suffix if parsed.experiences else r"}\par\vspace{\ExpSummaryGap}",
+        "proj_summary_suffix": parsed.projects[0].summary_suffix if parsed.projects else r"}\par\vspace{\ProjSummaryGap}",
+    }
+
+
+def apply_master_template_shell(latex_source: str, master_latex: Optional[str] = None) -> str:
+    """Normalize any LaTeX resume onto the standard master template structure and formatting."""
+    template = parse_resume_template("Resume", latex_source)
+    if master_latex is not None:
+        # Render directly against the provided master shell.
+        return _render_template_latex_with_shell(
+            template,
+            ResumeContentSlots(
+                headline=template.headline,
+                skills=[(s.label, s.value.rstrip(".")) for s in template.skills],
+                experiences=[list(e.bullets) for e in template.experiences],
+                projects=[
+                    {
+                        "header_prefix": p.header_prefix,
+                        "tech_stack": p.tech_stack,
+                        "summary": p.summary,
+                        "summary_prefix": p.summary_prefix,
+                        "summary_suffix": p.summary_suffix,
+                        "bullets": list(p.bullets),
+                        "inline_links": dict(p.inline_links),
+                    }
+                    for p in template.projects
+                ],
+                experience_summaries=[e.summary for e in template.experiences],
+                experience_roles=[e.role_title for e in template.experiences],
+                experience_headers=[
+                    {
+                        "header_date_suffix": e.header_date_suffix,
+                        "header_line": e.header_line,
+                        "company_line": e.company_line,
+                    }
+                    for e in template.experiences
+                ],
+                achievements=list(template.achievement_plain_items) if template.achievement_plain_items else None,
+                section_order=list(template.section_order),
+            ),
+            extract_master_template_shell(master_latex),
+        )
+    return render_template_latex(
+        template,
+        ResumeContentSlots(
+            headline=template.headline,
+            skills=[(s.label, s.value.rstrip(".")) for s in template.skills],
+            experiences=[list(e.bullets) for e in template.experiences],
+            projects=[
+                {
+                    "header_prefix": p.header_prefix,
+                    "tech_stack": p.tech_stack,
+                    "summary": p.summary,
+                    "summary_prefix": p.summary_prefix,
+                    "summary_suffix": p.summary_suffix,
+                    "bullets": list(p.bullets),
+                    "inline_links": dict(p.inline_links),
+                }
+                for p in template.projects
+            ],
+            experience_summaries=[e.summary for e in template.experiences],
+            experience_roles=[e.role_title for e in template.experiences],
+            experience_headers=[
+                {
+                    "header_date_suffix": e.header_date_suffix,
+                    "header_line": e.header_line,
+                    "company_line": e.company_line,
+                }
+                for e in template.experiences
+            ],
+            achievements=list(template.achievement_plain_items) if template.achievement_plain_items else None,
+            section_order=list(template.section_order),
+        ),
+    )
+
+
 def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
     """Parse a base LaTeX resume following `profile/rules/resume_creation_rules.md` into strict structural slots."""
     raw_latex = raw_latex.replace("\r\n", "\n").replace("\r", "\n")
@@ -524,8 +628,12 @@ def _pdftitle_core_from_headline(headline_plain: str) -> str:
     return base
 
 
-def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots) -> str:
-    """Render updated text slots in clean LuaLaTeX keeping verified layout & factual structure."""
+def _render_template_latex_with_shell(
+    template: ResumeTemplate,
+    content: ResumeContentSlots,
+    master_shell: Optional[Dict[str, str]],
+) -> str:
+    """Render updated text slots using the standard master template preamble, header, and formatting."""
     from profile_store import load_profile_bundle
 
     bundle = load_profile_bundle()
@@ -548,20 +656,33 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
     headline_tex = markdown_inline_to_latex(headline_plain, allow_bold=False, allow_pipe=True)
 
     display_name = bundle.identity.display_name
-    # Sync pdftitle in preamble with role headline (using ASCII '-' separators, guaranteed <= 85 chars)
+    base_preamble = master_shell["preamble"] if master_shell else template.preamble
+    # Sync pdftitle & pdfauthor in master preamble with role headline (guaranteed <= pdftitle_max_chars)
     title_core_tex = markdown_inline_to_latex(_pdftitle_core_from_headline(headline_plain), allow_bold=False)
     expected_pdftitle = f"{display_name} - {title_core_tex} Resume"
     preamble = re.sub(
         r"pdftitle=\{[^}]*\}",
         lambda _: f"pdftitle={{{expected_pdftitle}}}",
-        template.preamble,
+        base_preamble,
+        count=1,
+    )
+    preamble = re.sub(
+        r"pdfauthor=\{[^}]*\}",
+        lambda _: f"pdfauthor={{{markdown_inline_to_latex(display_name, allow_bold=False)}}}",
+        preamble,
         count=1,
     )
 
-    header_part = f"{template.headline_prefix}{headline_tex}{template.headline_suffix}{template.contact_block}"
+    hl_prefix = master_shell["headline_prefix"] if master_shell else template.headline_prefix
+    hl_suffix = master_shell["headline_suffix"] if master_shell else template.headline_suffix
+    contact_block = master_shell["contact_block"] if master_shell else template.contact_block
+    header_part = f"{hl_prefix}{headline_tex}{hl_suffix}{contact_block}"
 
     # SKILLS (category labels and skill items both editable, 3-6 rows, no trailing period)
-    skill_lines = [template.skills_header, template.skills_open]
+    skills_header = master_shell["skills_header"] if master_shell else template.skills_header
+    skills_open = master_shell["skills_open"] if master_shell else template.skills_open
+    skills_close = master_shell["skills_close"] if master_shell else template.skills_close
+    skill_lines = [skills_header, skills_open]
     for idx, (new_label, new_val) in enumerate(content.skills):
         orig_slot = template.skills[idx] if idx < len(template.skills) else template.skills[-1]
         label_clean = (new_label or orig_slot.label or "").strip()
@@ -578,16 +699,21 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
             skill_lines.append(f"    \\item \\textbf{{{label_tex}}} {val_tex}")
         else:
             skill_lines.append(f"    \\item {val_tex}")
-    skill_lines.append(template.skills_close)
+    skill_lines.append(skills_close)
     skills_part = "\n".join(skill_lines)
 
     # WORK EXPERIENCE (primary role + optional internship; companies & dates preserved)
-    exp_lines = [template.experience_header]
+    exp_header = master_shell["experience_header"] if master_shell else template.experience_header
+    exp_lines = [exp_header]
     exp_summaries = content.experience_summaries or []
     exp_roles = content.experience_roles or []
     exp_headers = content.experience_headers or []
     default_sum_prefix = template.experiences[0].summary_prefix if template.experiences else r"\noindent{\small "
-    default_sum_suffix = template.experiences[0].summary_suffix if template.experiences else r"}\par\vspace{\ExpSummaryGap}"
+    default_sum_suffix = (
+        master_shell["exp_summary_suffix"]
+        if master_shell
+        else (template.experiences[0].summary_suffix if template.experiences else r"}\par\vspace{\ExpSummaryGap}")
+    )
     for e_idx, new_bullets in enumerate(content.experiences):
         orig_exp = template.experiences[e_idx] if e_idx < len(template.experiences) else None
         meta_hdr = exp_headers[e_idx] if e_idx < len(exp_headers) else {}
@@ -621,7 +747,7 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
             sum_tex = _normalize_summary_latex(new_sum)
             if sum_tex:
                 sp = orig_exp.summary_prefix if orig_exp else default_sum_prefix
-                ss = orig_exp.summary_suffix if orig_exp else default_sum_suffix
+                ss = default_sum_suffix if master_shell else (orig_exp.summary_suffix if orig_exp else default_sum_suffix)
                 exp_lines.append(f"{sp}{sum_tex}{ss}")
         exp_lines.append(r"\begin{itemize}")
         for b in new_bullets:
@@ -630,8 +756,9 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
     exp_part = "\n".join(exp_lines)
 
     # ACHIEVEMENTS (editable wording, count 3-6, & order, preserving verified inline \href links)
+    achievements_header = master_shell["achievements_header"] if master_shell else template.achievements_header
     if content.achievements and (3 <= len(content.achievements) <= 6):
-        ach_lines = [template.achievements_header, r"\begin{itemize}"]
+        ach_lines = [achievements_header, r"\begin{itemize}"]
         for ach_text in content.achievements:
             ach_lines.append(
                 f"    \\item {markdown_inline_to_latex(ach_text, restore_links=template.achievement_links, allow_bold=True)}"
@@ -644,7 +771,7 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
         and len(content.achievements_order) == len(template.achievement_items)
         and set(content.achievements_order) == set(range(len(template.achievement_items)))
     ):
-        ach_lines = [template.achievements_header, r"\begin{itemize}"]
+        ach_lines = [achievements_header, r"\begin{itemize}"]
         for idx in content.achievements_order:
             ach_lines.append(f"    \\item {template.achievement_items[idx]}")
         ach_lines.append(r"\end{itemize}")
@@ -653,9 +780,14 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
         achievements_part = template.achievements_block
 
     # PROJECTS (2-4 distinct projects, 2-6 bullets each)
-    proj_lines = [template.projects_header]
+    projects_header = master_shell["projects_header"] if master_shell else template.projects_header
+    proj_lines = [projects_header]
     default_sum_prefix = template.projects[0].summary_prefix if template.projects else r"\noindent{\small "
-    default_sum_suffix = template.projects[0].summary_suffix if template.projects else r"}\par\vspace{\ProjSummaryGap}"
+    default_sum_suffix = (
+        master_shell["proj_summary_suffix"]
+        if master_shell
+        else (template.projects[0].summary_suffix if template.projects else r"}\par\vspace{\ProjSummaryGap}")
+    )
     for p_idx, new_proj in enumerate(content.projects):
         orig_proj = template.projects[p_idx] if p_idx < len(template.projects) else template.projects[-1]
         header_prefix = str(new_proj.get("header_prefix") or orig_proj.header_prefix).strip()
@@ -665,7 +797,7 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
         new_summary = str(new_proj.get("summary") or orig_proj.summary or "").strip()
         new_bullets = list(new_proj.get("bullets") or [])
         sum_prefix = str(new_proj.get("summary_prefix") or default_sum_prefix)
-        sum_suffix = str(new_proj.get("summary_suffix") or default_sum_suffix)
+        sum_suffix = default_sum_suffix if master_shell else str(new_proj.get("summary_suffix") or default_sum_suffix)
         inline_links = (
             dict(new_proj["inline_links"])
             if "inline_links" in new_proj and isinstance(new_proj["inline_links"], dict)
@@ -693,10 +825,15 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
         proj_lines.append(r"\end{itemize}")
     proj_part = "\n".join(proj_lines)
 
+    education_block = (
+        master_shell["education_block"]
+        if (master_shell and master_shell.get("education_block"))
+        else template.education_block
+    )
     section_blocks = {
         "SKILLS": skills_part,
         "WORK EXPERIENCE": f"% --- WORK EXPERIENCE ---\n{exp_part}",
-        "EDUCATION": f"% --- EDUCATION ---\n{template.education_block}",
+        "EDUCATION": f"% --- EDUCATION ---\n{education_block}",
         "ACHIEVEMENTS": f"% --- ACHIEVEMENTS ---\n{achievements_part}",
         "PROJECTS": f"% --- PROJECTS ---\n{proj_part}",
     }
@@ -704,13 +841,24 @@ def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots)
     if set(ordered_names) != set(section_blocks.keys()) or len(ordered_names) != len(section_blocks):
         ordered_names = list(section_blocks.keys())
 
+    trailing = master_shell["trailing"] if master_shell else template.trailing
     sections_joined = "\n\n".join(section_blocks[name] for name in ordered_names)
     return (
         f"{preamble}\n"
         f"{header_part}"
         f"{sections_joined}\n\n"
-        f"{template.trailing}"
+        f"{trailing}"
     )
+
+
+def render_template_latex(template: ResumeTemplate, content: ResumeContentSlots) -> str:
+    """Render updated text slots in clean LuaLaTeX inheriting the standard master template."""
+    from profile_store import get_master_resume_template_path
+
+    master_shell: Optional[Dict[str, str]] = None
+    if get_master_resume_template_path().is_file():
+        master_shell = extract_master_template_shell()
+    return _render_template_latex_with_shell(template, content, master_shell)
 
 
 def template_to_prompt_payload(template: ResumeTemplate) -> Dict[str, object]:

@@ -5,7 +5,7 @@ from typing import Iterable, List, Optional, Set, Tuple, Union
 
 from pypdf import PdfReader
 
-from profile_store import get_rules_dir, load_profile_bundle
+from profile_store import get_master_resume_template_path, get_rules_dir, load_profile_bundle
 
 RESUME_RULES_PATH = str(get_rules_dir() / "resume_creation_rules.md")
 
@@ -297,6 +297,15 @@ def _validate_summary_text(sum_vis: str, label: str) -> List[str]:
     return issues
 
 
+def extract_formatting_skeleton(latex_source: str) -> str:
+    """Normalize a LaTeX document preamble for exact formatting parity against `master_template.tex`."""
+    pre = (latex_source or "").replace("\r\n", "\n").replace("\r", "\n").split(r"\begin{document}")[0]
+    pre = re.sub(r"pdftitle=\{[^}]*\}", "pdftitle={}", pre)
+    pre = re.sub(r"pdfauthor=\{[^}]*\}", "pdfauthor={}", pre)
+    pre = re.sub(r"^%.*$", "", pre, flags=re.MULTILINE)
+    return re.sub(r"\s+", " ", pre).strip()
+
+
 def _has_required_margins(preamble: str, *, allow_layout_override: bool = False) -> bool:
     if allow_layout_override and r"\geometry" in preamble:
         return True
@@ -412,6 +421,28 @@ def validate_latex_against_rules(
         issues.append("Preamble missing required margins.")
     if not _has_required_list_spacing(preamble, allow_layout_override=layout_override_used):
         issues.append("Preamble missing required list spacing.")
+
+    # Enforce parity with the standard master resume template (allowing spacing overrides only when
+    # progressive 1-page tightening is active via JOBORA_COMPACT_START).
+    master_path = get_master_resume_template_path()
+    if master_path.is_file():
+        master_src = master_path.read_text(encoding="utf-8")
+        if not layout_override_used:
+            if extract_formatting_skeleton(preamble) != extract_formatting_skeleton(master_src):
+                issues.append(
+                    f"Preamble/formatting deviates from standard master template '{master_path.name}'."
+                )
+        else:
+            for invariant, desc in (
+                (r"\setmainfont{TeX Gyre Termes}", "TeX Gyre Termes font"),
+                (r"\newlist{skillslist}{itemize}{1}", "skillslist environment definition"),
+                (r"\titleformat{\section}", "section title format"),
+                (r"\titleformat{\subsection}", "subsection title format"),
+                (r"\PageMarginX", "\\PageMarginX layout variable"),
+                (r"\ListItemSep", "\\ListItemSep layout variable"),
+            ):
+                if invariant in master_src and invariant not in preamble:
+                    issues.append(f"Tightened preamble dropped master template invariant: {desc}.")
 
     # Section presence (allow LLM reordering across all 5 core sections)
     req_sections = get_required_section_order()

@@ -17,12 +17,12 @@ from agents.eligibility.triage import pre_llm_triage
 from shared.experience import _normalize_structured_data
 from shared.job_parsing import (
     ELIGIBILITY_MODELS,
-    ROLE_CATEGORY_PRIORITY,
     STRUCTURING_MODELS,
-    VALID_RESUMES,
-    VALID_ROLE_CATEGORIES,
     _clean_portal_role,
     _deterministic_clean_jd,
+    get_role_category_priority,
+    get_valid_resumes,
+    get_valid_role_categories,
     is_eligible_flag,
 )
 from shared.role_classifier import classify_job_role
@@ -132,6 +132,7 @@ class JobEligibilityAgent(BaseAgent[EligibilityRequest, EligibilityAssessment]):
         ) = self._normalize_request(request)
 
         if not raw_text and not pre_structured:
+            prios = get_role_category_priority()
             assessment = EligibilityAssessment(
                 id=jid,
                 source_job_id=sjid,
@@ -139,7 +140,7 @@ class JobEligibilityAgent(BaseAgent[EligibilityRequest, EligibilityAssessment]):
                 is_eligible=False,
                 match_tier="NO",
                 role_category="OTHER",
-                role_priority=ROLE_CATEGORY_PRIORITY["OTHER"],
+                role_priority=prios["OTHER"],
                 reasoning="Empty job description.",
             )
             if context is not None:
@@ -154,6 +155,7 @@ class JobEligibilityAgent(BaseAgent[EligibilityRequest, EligibilityAssessment]):
             if triage_hit is not None:
                 triage_cat, triage_reason = triage_hit
                 logger.info("[PreLLMTriage] Skipped job %s (%s): %s", jid, job_role, triage_reason)
+                prios = get_role_category_priority()
                 assessment = EligibilityAssessment(
                     id=jid,
                     source_job_id=sjid,
@@ -161,14 +163,14 @@ class JobEligibilityAgent(BaseAgent[EligibilityRequest, EligibilityAssessment]):
                     is_eligible=False,
                     match_tier="NO",
                     role_category=triage_cat,
-                    role_priority=ROLE_CATEGORY_PRIORITY.get(triage_cat, 4),
+                    role_priority=prios.get(triage_cat, prios["OTHER"]),
                     reasoning=triage_reason,
                     cleaned_description=cleaned_text,
                     structured_data={
                         "role": job_role or "Not provided",
                         "match_tier": "NO",
                         "role_category": triage_cat,
-                        "role_priority": ROLE_CATEGORY_PRIORITY.get(triage_cat, 4),
+                        "role_priority": prios.get(triage_cat, prios["OTHER"]),
                         "eligibility_reason": triage_reason[: int(self.config.get("max_reasoning_chars", 1200))],
                     },
                     validation_flags=["pre_llm_triage"],
@@ -203,10 +205,12 @@ class JobEligibilityAgent(BaseAgent[EligibilityRequest, EligibilityAssessment]):
             company=company,
         )
         if hard_filter_result.get("override"):
+            valid_cats = get_valid_role_categories()
+            prios = get_role_category_priority()
             rej_cat = hard_filter_result.get("role_category", role_info.get("category", "OTHER"))
-            if rej_cat not in VALID_ROLE_CATEGORIES:
+            if rej_cat not in valid_cats:
                 rej_cat = "OTHER"
-            rej_prio = int(hard_filter_result.get("role_priority") or ROLE_CATEGORY_PRIORITY.get(rej_cat, 4))
+            rej_prio = int(hard_filter_result.get("role_priority") or prios.get(rej_cat, prios["OTHER"]))
             rej_reason = str(hard_filter_result.get("reason") or "Ineligible based on hard filter.")
             structured_out = dict(structured_data)
             structured_out["match_tier"] = "NO"
@@ -237,8 +241,11 @@ class JobEligibilityAgent(BaseAgent[EligibilityRequest, EligibilityAssessment]):
         rules_config = parsed_profile.get("rules_config", {})
         allowed_skills = parsed_profile.get("allowed_skills", set())
 
+        valid_resumes = get_valid_resumes()
+        valid_cats = get_valid_role_categories()
+        prios = get_role_category_priority()
         role_category = hard_filter_result.get("role_category", role_info.get("category", "OTHER"))
-        role_priority = int(hard_filter_result.get("role_priority") or ROLE_CATEGORY_PRIORITY.get(role_category, 4))
+        role_priority = int(hard_filter_result.get("role_priority") or prios.get(role_category, prios["OTHER"]))
         location_check = hard_filter_result.get("location_check")
         if isinstance(location_check, dict):
             location_check = dict(location_check)
@@ -250,13 +257,13 @@ class JobEligibilityAgent(BaseAgent[EligibilityRequest, EligibilityAssessment]):
             allowed_skills,
             rules_config=rules_config,
             raw_text=effective_text,
-            role_category=role_category if role_category in VALID_RESUMES else None,
+            role_category=role_category if role_category in valid_resumes else None,
         )
         if skill_check.get("override"):
             rej_reason = str(skill_check.get("reason") or "Ineligible: core skill mismatch.")
             structured_out = dict(structured_data)
             structured_out["match_tier"] = "NO"
-            structured_out["role_category"] = role_category if role_category in VALID_ROLE_CATEGORIES else "OTHER"
+            structured_out["role_category"] = role_category if role_category in valid_cats else "OTHER"
             structured_out["role_priority"] = role_priority
             if rej_reason:
                 structured_out["eligibility_reason"] = rej_reason[: int(self.config.get("max_reasoning_chars", 1200))]
@@ -337,9 +344,9 @@ class JobEligibilityAgent(BaseAgent[EligibilityRequest, EligibilityAssessment]):
             match_tier = "NO"
 
         final_cat = str(final_result.get("role_category") or ("OTHER" if not is_elig else role_category)).strip()
-        if final_cat not in VALID_ROLE_CATEGORIES:
+        if final_cat not in valid_cats:
             final_cat = "OTHER"
-        final_prio = int(final_result.get("role_priority") or ROLE_CATEGORY_PRIORITY.get(final_cat, 4))
+        final_prio = int(final_result.get("role_priority") or prios.get(final_cat, prios["OTHER"]))
         reasoning = str(final_result.get("Reasoning") or "").strip()
 
         structured_out = dict(structured_data)

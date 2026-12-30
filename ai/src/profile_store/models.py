@@ -630,6 +630,7 @@ class InternshipInclusionPolicy(_StrictModel):
 class ResumeLayoutRulesProfile(_StrictModel):
     meta: ProvenanceMeta
     template_style: str
+    master_template: Optional[str] = None
     required_section_order: List[str]
     recommended_section_order: List[str]
     bounds: ResumeBounds

@@ -882,7 +882,8 @@ def _score_resume_track_alignment(
     full_raw: str,
     target_category: str,
 ) -> float:
-    if target_category not in CANONICAL_RESUME_TRACKS:
+    live_tracks = get_canonical_resume_tracks()
+    if target_category not in live_tracks:
         return 0.80
 
     hl_low = sections.get("headline", "").lower()
@@ -1370,13 +1371,16 @@ def find_matching_existing_resume(
             raise ValueError("Either job_info or job must be provided to find_matching_existing_resume.")
         job_info = fetch_job_information(job, structured_data=structured_data, cleaned_text=cleaned_text)
 
+    live_tracks = get_canonical_resume_tracks()
+    fb_track = load_profile_bundle().tracks.fallback_track
     extracted_jd = extract_jd_keywords(job_info)
-    if profile_name in CANONICAL_RESUME_TRACKS:
+    if profile_name in live_tracks:
         effective_profile = profile_name
-    elif extracted_jd.role_category in CANONICAL_RESUME_TRACKS:
+    elif extracted_jd.role_category in live_tracks:
         effective_profile = extracted_jd.role_category
     else:
-        effective_profile = str(job_info.get("fit_resume") or "MERN")
+        raw_fit = str(job_info.get("fit_resume") or "")
+        effective_profile = raw_fit if raw_fit in live_tracks else fb_track
 
     # Fast path: query indexed pgvector / JSONB resume embeddings first (avoids scanning 460+ PDFs on disk).
     resume_records: List[Dict[str, Any]] = []

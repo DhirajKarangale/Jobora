@@ -20,6 +20,7 @@ from profile_store.grounding import verify_text_grounding
 from profile_store.loader import (
     clear_profile_cache,
     get_all_resume_template_paths,
+    get_master_resume_template_path,
     get_profile_hash,
     get_resume_template_path,
     load_profile_bundle,
@@ -64,6 +65,7 @@ __all__ = [
     "get_core_dir",
     "get_generated_dir",
     "get_manifest_path",
+    "get_master_resume_template_path",
     "get_profile_hash",
     "get_profile_root",
     "get_repo_root",

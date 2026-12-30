@@ -236,13 +236,45 @@ def validate_profile(as_of: datetime.date | None = None) -> Dict[str, Any]:
     if bundle.identity.phone.display_hyphenated != f"{bundle.identity.phone.country_code}-{bundle.identity.phone.national}":
         errors.append("identity.phone.display_hyphenated does not match country_code-national.")
 
-    # 9. Resume template parity & A8 bounds check
+    # 9. Master template + track resume template parity & A8 bounds check
+    from profile_store.loader import get_master_resume_template_path
+
+    def _preamble_skeleton(tex_src: str) -> str:
+        pre = tex_src.split(r"\begin{document}")[0]
+        pre = re.sub(r"pdftitle=\{[^}]*\}", "pdftitle={}", pre)
+        pre = re.sub(r"pdfauthor=\{[^}]*\}", "pdfauthor={}", pre)
+        pre = re.sub(r"^%.*$", "", pre, flags=re.MULTILINE)
+        return re.sub(r"\s+", " ", pre).strip()
+
     bounds = bundle.resume_layout_rules.bounds
     edu0 = bundle.education.entries[0]
+    master_tpl_path = get_master_resume_template_path(bundle)
+    master_skel = ""
+    if not master_tpl_path.is_file():
+        errors.append(f"Master resume template missing: {master_tpl_path}")
+    else:
+        master_tex = master_tpl_path.read_text(encoding="utf-8")
+        master_skel = _preamble_skeleton(master_tex)
+        if bundle.identity.phone.display_hyphenated not in master_tex:
+            errors.append(f"Master template {master_tpl_path.name} missing canonical phone.")
+        if bundle.identity.email not in master_tex:
+            errors.append(f"Master template {master_tpl_path.name} missing canonical email.")
+        if edu0.degree_full not in master_tex:
+            errors.append(f"Master template {master_tpl_path.name} missing canonical degree.")
+        if edu0.grade.display not in master_tex:
+            errors.append(f"Master template {master_tpl_path.name} missing canonical grade.")
+        for dkey, dval in (bundle.resume_layout_rules.default_lengths or {}).items():
+            if f"\\{dkey}" not in master_tex or dval not in master_tex:
+                errors.append(f"Master template {master_tpl_path.name} missing default length \\{dkey}={dval}.")
+
     for tid, tpl_path in get_all_resume_template_paths(bundle).items():
         if not tpl_path.is_file():
             continue
         tex = tpl_path.read_text(encoding="utf-8")
+        if master_skel and _preamble_skeleton(tex) != master_skel:
+            errors.append(
+                f"Template {tpl_path.name} (track '{tid}') preamble/formatting differs from master template {master_tpl_path.name}."
+            )
         for stale in stale_metrics:
             if stale in tex:
                 errors.append(f"Stale metric '{stale}' found in template {tpl_path.name}.")

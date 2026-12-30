@@ -359,7 +359,10 @@ export interface ProfileBundle {
     files: {
       core: Record<string, string>;
       rules: Record<string, string>;
-      templates: { resume: Record<string, string> };
+      templates: {
+        master_template?: string;
+        resume?: Record<string, string>;
+      };
     };
   };
   identity: IdentityProfile;
@@ -381,6 +384,7 @@ export interface ProfileBundle {
   } & Record<string, unknown>;
   resume_layout_rules: {
     meta: ProvenanceMeta;
+    master_template?: string;
     bounds?: Record<string, number>;
   } & Record<string, unknown>;
   workflow_policies: WorkflowPoliciesProfile;

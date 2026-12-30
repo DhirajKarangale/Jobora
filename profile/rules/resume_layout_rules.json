@@ -6,6 +6,7 @@
     "source": "Resume_Creation_Rules.md + rules_validator.py + latex_to_pdf.py + Phase 0 A8"
   },
   "template_style": "focused_curated_v2",
+  "master_template": "templates/resume/master_template.tex",
   "required_section_order": [
     "SKILLS",
     "WORK EXPERIENCE",

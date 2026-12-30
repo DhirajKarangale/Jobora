@@ -32,21 +32,22 @@ def _sync_classifier_profile() -> None:
     global _PREFERRED_INDIA_CITIES_RE, _OTHER_INDIA_LOC_RE
     _RC_BUNDLE = bundle
     _JR = bundle.job_rules
-    _AI_SIG = bundle.tracks.tracks["AI"].signals
-    _MERN_SIG = bundle.tracks.tracks["MERN"].signals
-    _JAVA_SIG = bundle.tracks.tracks["Java"].signals
-    _AI_TITLE_STRONG_RE = re.compile(_AI_SIG["title_regex"], re.IGNORECASE)
-    _AI_TEAM_ONLY_TITLE_RE = re.compile(_AI_SIG["team_only_title_regex"], re.IGNORECASE)
-    _DEEP_AI_KW = tuple(_AI_SIG["deep_keywords"])
-    _LIGHT_AI_KW = tuple(_AI_SIG["light_keywords"])
-    _AI_RESP_RE = re.compile(_AI_SIG["resp_regex"], re.IGNORECASE)
-    _MERN_TITLE_RE = re.compile(_MERN_SIG["title_regex"], re.IGNORECASE)
-    _MERN_CORE_KW = tuple(_MERN_SIG["core_keywords"])
-    _MERN_SUPPORT_KW = tuple(_MERN_SIG["support_keywords"])
-    _MERN_RESP_RE = re.compile(_MERN_SIG["resp_regex"], re.IGNORECASE)
-    _JAVA_TITLE_RE = re.compile(_JAVA_SIG["title_regex"], re.IGNORECASE)
-    _JAVA_CORE_KW = tuple(_JAVA_SIG["core_keywords"])
-    _JAVA_RESP_RE = re.compile(_JAVA_SIG["resp_regex"], re.IGNORECASE)
+    _tracks_map = bundle.tracks.tracks
+    _AI_SIG = _tracks_map["AI"].signals if "AI" in _tracks_map else {}
+    _MERN_SIG = _tracks_map["MERN"].signals if "MERN" in _tracks_map else {}
+    _JAVA_SIG = _tracks_map["Java"].signals if "Java" in _tracks_map else {}
+    _AI_TITLE_STRONG_RE = re.compile(_AI_SIG["title_regex"], re.IGNORECASE) if _AI_SIG.get("title_regex") else re.compile(r"$^")
+    _AI_TEAM_ONLY_TITLE_RE = re.compile(_AI_SIG["team_only_title_regex"], re.IGNORECASE) if _AI_SIG.get("team_only_title_regex") else re.compile(r"$^")
+    _DEEP_AI_KW = tuple(_AI_SIG.get("deep_keywords") or ())
+    _LIGHT_AI_KW = tuple(_AI_SIG.get("light_keywords") or ())
+    _AI_RESP_RE = re.compile(_AI_SIG["resp_regex"], re.IGNORECASE) if _AI_SIG.get("resp_regex") else re.compile(r"$^")
+    _MERN_TITLE_RE = re.compile(_MERN_SIG["title_regex"], re.IGNORECASE) if _MERN_SIG.get("title_regex") else re.compile(r"$^")
+    _MERN_CORE_KW = tuple(_MERN_SIG.get("core_keywords") or ())
+    _MERN_SUPPORT_KW = tuple(_MERN_SIG.get("support_keywords") or ())
+    _MERN_RESP_RE = re.compile(_MERN_SIG["resp_regex"], re.IGNORECASE) if _MERN_SIG.get("resp_regex") else re.compile(r"$^")
+    _JAVA_TITLE_RE = re.compile(_JAVA_SIG["title_regex"], re.IGNORECASE) if _JAVA_SIG.get("title_regex") else re.compile(r"$^")
+    _JAVA_CORE_KW = tuple(_JAVA_SIG.get("core_keywords") or ())
+    _JAVA_RESP_RE = re.compile(_JAVA_SIG["resp_regex"], re.IGNORECASE) if _JAVA_SIG.get("resp_regex") else re.compile(r"$^")
     _NON_TARGET_TITLE_PATTERNS = tuple(
         (p.label, p.pattern) for p in _JR.classifier_rules.non_target_title_patterns
     )
@@ -821,9 +822,12 @@ def classify_job_role(
         elif req_react or req_mern_core_cnt > 0 or title_is_mern:
             secondary = "MERN"
 
+    _RC_BUNDLE_ORDER = sorted(_RC_BUNDLE.tracks.tracks.values(), key=lambda t: t.priority)
+    _prios_live = {t.id: int(t.priority) for t in _RC_BUNDLE_ORDER}
+    _prios_live["OTHER"] = max(_prios_live.values(), default=0) + 1
     return {
         "category": category,
-        "priority": ROLE_CATEGORY_PRIORITY[category],
+        "priority": _prios_live.get(category, _prios_live["OTHER"]),
         "secondary_category": secondary,
         "confidence": confidence,
         "signals": signals,
@@ -848,23 +852,31 @@ def req_java_cnt_check(req_text: str) -> bool:
 def normalize_role_category(raw: Any) -> Optional[str]:
     if not raw:
         return None
+    _sync_classifier_profile()
     norm = re.sub(r"[\s_\-/().,:]+", "", str(raw).strip().upper())
     if not norm:
         return None
     if norm in ("OTHER", "NONE", "IGNORE", "IGNORED", "UNRELATED", "NO", "INELIGIBLE", "NA", "NULL"):
         return "OTHER"
-    if norm in ("AI", "AIML", "GENAI", "GENERATIVEAI", "LLM", "ML", "AGENTIC", "AGENTICAI", "FDE", "APPLIEDAI", "FORWARDDEPLOYED"):
+    # 1. Dynamically match any configured track ID or display name from tracks.json first
+    for tid, spec in sorted(_RC_BUNDLE.tracks.tracks.items(), key=lambda kv: kv[1].priority):
+        tid_n = re.sub(r"[\s_\-/().,:]+", "", tid.upper())
+        disp_n = re.sub(r"[\s_\-/().,:]+", "", spec.display_name.upper())
+        if norm == tid_n or norm == disp_n:
+            return tid
+    # 2. Match common compound track synonyms against tracks actually configured in tracks.json
+    tracks_map = _RC_BUNDLE.tracks.tracks
+    if "AI" in tracks_map and (norm in ("AIML", "GENAI", "GENERATIVEAI", "LLM", "ML", "AGENTIC", "AGENTICAI", "FDE", "APPLIEDAI", "FORWARDDEPLOYED") or re.search(r"(?:^|[^A-Z])AI(?:[^A-Z]|$)", str(raw).upper()) or "LLM" in norm or "AGENTIC" in norm or "GENAI" in norm):
         return "AI"
-    if norm in ("MERN", "MERNSTACK", "FULLSTACK", "FRONTEND", "NODE", "NODEJS", "REACT", "WEB", "JAVASCRIPT", "TYPESCRIPT"):
-        return "MERN"
-    if norm in ("JAVA", "JAVABACKEND", "JAVAFULLSTACK", "SPRING", "SPRINGBOOT", "BACKEND"):
+    if "Java" in tracks_map and (norm in ("JAVABACKEND", "JAVAFULLSTACK", "SPRING", "SPRINGBOOT", "BACKEND") or "JAVA" in norm or "SPRING" in norm):
         return "Java"
-    if "JAVA" in norm or "SPRING" in norm:
-        return "Java"
-    if "MERN" in norm or "FULLSTACK" in norm or "FRONTEND" in norm or "NODE" in norm or "REACT" in norm:
+    if "MERN" in tracks_map and (norm in ("MERNSTACK", "FULLSTACK", "FRONTEND", "NODE", "NODEJS", "REACT", "WEB", "JAVASCRIPT", "TYPESCRIPT") or "MERN" in norm or "FULLSTACK" in norm or "FRONTEND" in norm or "NODE" in norm or "REACT" in norm):
         return "MERN"
-    if re.search(r"(?:^|[^A-Z])AI(?:[^A-Z]|$)", str(raw).upper()) or "LLM" in norm or "AGENTIC" in norm or "GENAI" in norm:
-        return "AI"
+    # 3. Substring match on any additional custom track ID (>= 3 chars)
+    for tid in sorted(tracks_map.keys(), key=lambda k: tracks_map[k].priority):
+        tid_n = re.sub(r"[\s_\-/().,:]+", "", tid.upper())
+        if len(tid_n) >= 3 and tid_n in norm:
+            return tid
     return None
 
 
@@ -876,7 +888,8 @@ def resolve_final_role_category(
 
     Returns (final_category, override_note_or_None).
     """
-    det_cat = role_info.get("category") if role_info.get("category") in VALID_ROLE_CATEGORIES else "OTHER"
+    from shared.job_parsing import get_valid_role_categories
+    det_cat = role_info.get("category") if role_info.get("category") in get_valid_role_categories() else "OTHER"
     det_conf = role_info.get("confidence", "LOW")
     signals = set(role_info.get("signals") or [])
     llm_cat = normalize_role_category(llm_result.get("role_category"))

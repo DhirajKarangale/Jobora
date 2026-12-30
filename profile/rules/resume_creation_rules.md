@@ -4,6 +4,11 @@ This file defines **formatting, layout, and prose rules only**. Personal facts, 
 
 Output: **strictly 1 page** (`letterpaper`, `10pt` base template, progressively tightened only if needed for 1-page fit, compiled with LuaLaTeX).
 
+## Standard Master Template (Mandatory Reference)
+- **Canonical reference:** `profile/templates/resume/master_template.tex` (registered at `manifest.json -> files.templates.master_template` and `resume_layout_rules.json -> master_template`).
+- **Dynamic resume tracks:** The number of resume tracks, their IDs, display names, priorities, and per-track `.tex` paths are loaded dynamically from `profile/rules/tracks.json`. Never hardcode the track count or names in code.
+- **Universal formatting parity:** Every newly created or updated resume — and every track `.tex` template added to `tracks.json` — MUST use the exact preamble, fonts (`TeX Gyre Termes`, `Ligatures={NoCommon,TeXOff}`), layout variables (`\PageMarginX`..`\ProjSummaryGap`), `\geometry`, list environments (`itemize`, `skillslist`), section/subsection formatting, 3-line header structure, and locked `EDUCATION` format from `master_template.tex`.
+
 ## Global Rules
 - Active, ATS-friendly, grammatically clean prose; zero obvious keyword stuffing, redundancy, or dangling pronouns (`its`/`this`/`that`).
 - **JD-Match-First Priority:** Maximize truthful ATS/JD alignment across headline, `SKILLS`, `WORK EXPERIENCE`, `PROJECTS`, and `ACHIEVEMENTS` while preserving bold system lead-ins and real quantified metrics from verified profile evidence.

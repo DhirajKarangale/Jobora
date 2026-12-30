@@ -22,11 +22,7 @@
       "workflow_policies": "rules/workflow_policies.json"
     },
     "templates": {
-      "resume": {
-        "AI": "templates/resume/ai.tex",
-        "MERN": "templates/resume/mern.tex",
-        "Java": "templates/resume/java.tex"
-      }
+      "master_template": "templates/resume/master_template.tex"
     },
     "generated": {
       "profile_summary_md": "generated/profile_summary.md"

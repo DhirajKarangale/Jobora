@@ -115,52 +115,51 @@ def _family_present(text_low: str, family: str) -> bool:
 
 
 def _detect_excluded_families(jd_low: str, track: Optional[str]) -> set[str]:
-    """Identify technology families that are NOT mentioned in the JD and should be excluded."""
+    """Identify technology families NOT mentioned in the JD and unrelated to the selected track."""
     if not jd_low.strip():
         return set()
 
-    has_ai = _family_present(jd_low, "AI")
-    has_java = _family_present(jd_low, "JAVA")
-    has_mern = _family_present(jd_low, "MERN")
-    has_frontend = _family_present(jd_low, "FRONTEND")
-    has_py = _family_present(jd_low, "PYTHON_BACKEND")
-    has_node = _family_present(jd_low, "NODE_BACKEND")
+    tech_families = _cfg()["tech_families"]
+    present = {fam for fam in tech_families if _family_present(jd_low, fam)}
+    if not present and not track:
+        return set()
+
+    # Determine which tech families belong to the selected track dynamically from tracks.json
+    track_related: set[str] = set()
+    if track:
+        spec = _load_profile_bundle().tracks.tracks.get(track)
+        if spec is not None:
+            sig = spec.signals or {}
+            track_blob = " ".join(
+                str(x).lower()
+                for x in [
+                    spec.id,
+                    spec.display_name,
+                    *(spec.tech_family_keywords or []),
+                    *(sig.get("core_keywords") or []),
+                    *(sig.get("deep_keywords") or []),
+                ]
+            )
+            for fam, kws in tech_families.items():
+                if fam.lower() == track.lower() or any(_contains_kw(track_blob, kw) for kw in kws):
+                    track_related.add(fam)
 
     excluded: set[str] = set()
-    if track == "AI":
-        if not has_java:
-            excluded.add("JAVA")
-        if not has_mern and not has_node:
-            excluded.add("MERN")
-            excluded.add("NODE_BACKEND")
-        if not has_frontend:
-            excluded.add("FRONTEND")
-    elif track == "Java":
-        if not has_ai:
-            excluded.add("AI")
-        if not has_mern and not has_node:
-            excluded.add("MERN")
-            excluded.add("NODE_BACKEND")
-        if not has_py:
-            excluded.add("PYTHON_BACKEND")
-        if not has_frontend:
-            excluded.add("FRONTEND")
-    elif track == "MERN":
-        if not has_java:
-            excluded.add("JAVA")
-        if not has_ai:
-            excluded.add("AI")
-        if not has_py:
-            excluded.add("PYTHON_BACKEND")
-    else:
-        # Unknown track but JD text exists: still exclude clearly absent major families.
-        if has_ai and not has_java:
-            excluded.add("JAVA")
-        if has_java and not has_ai:
-            excluded.add("AI")
-        if has_java and not has_node and not has_mern:
-            excluded.add("MERN")
-            excluded.add("NODE_BACKEND")
+    for fam in tech_families:
+        if fam in present:
+            continue
+        if track and fam in track_related:
+            continue
+        # Exclude any configured tech family absent from both the JD and the active track
+        if track:
+            # Keep web frontend/node families when MERN or frontend context is mentioned in JD
+            if fam in ("NODE_BACKEND",) and "MERN" in present:
+                continue
+            excluded.add(fam)
+        else:
+            # Unknown track: exclude absent major families that match other tracks
+            if any(f in present for f in ("AI", "JAVA", "MERN")):
+                excluded.add(fam)
 
     return excluded
 
@@ -172,7 +171,7 @@ def get_disallowed_tech_terms(jd_text: str, track: Optional[str] = None) -> List
     labels: List[str] = []
     seen: set[str] = set()
     unrelated = _cfg()["unrelated_labels"]
-    for fam in ("JAVA", "AI", "MERN", "NODE_BACKEND", "PYTHON_BACKEND", "FRONTEND"):
+    for fam in _cfg()["tech_families"]:
         if fam in excluded:
             lbl = unrelated.get(fam, "")
             if lbl and lbl not in seen:

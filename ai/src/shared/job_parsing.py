@@ -31,14 +31,29 @@ ELIGIBILITY_MODELS = [
     "zephyr",
 ]
 
-VALID_RESUMES = ("AI", "MERN", "Java")
-VALID_ROLE_CATEGORIES = ("AI", "MERN", "Java", "OTHER")
-ROLE_CATEGORY_PRIORITY: Dict[str, int] = {
-    "AI": 1,
-    "MERN": 2,
-    "Java": 3,
-    "OTHER": 4,
-}
+def get_valid_resumes() -> tuple:
+    from profile_store import load_profile_bundle
+    tracks = sorted(load_profile_bundle().tracks.tracks.values(), key=lambda t: t.priority)
+    return tuple(t.id for t in tracks)
+
+
+def get_valid_role_categories() -> tuple:
+    return (*get_valid_resumes(), "OTHER")
+
+
+def get_role_category_priority() -> Dict[str, int]:
+    from profile_store import load_profile_bundle
+    tracks = sorted(load_profile_bundle().tracks.tracks.values(), key=lambda t: t.priority)
+    prios = {t.id: int(t.priority) for t in tracks}
+    prios["OTHER"] = max(prios.values(), default=0) + 1
+    return prios
+
+
+# Legacy module-level aliases kept initialized dynamically from profile/rules/tracks.json.
+# Internal callers should prefer get_valid_resumes() / get_valid_role_categories() / get_role_category_priority().
+VALID_RESUMES = get_valid_resumes()
+VALID_ROLE_CATEGORIES = get_valid_role_categories()
+ROLE_CATEGORY_PRIORITY: Dict[str, int] = get_role_category_priority()
 ELIGIBLE_VALUES = frozenset({"YES", "TRUE", "ELIGIBLE"})
 
 _PLACEHOLDER_ROLES = {

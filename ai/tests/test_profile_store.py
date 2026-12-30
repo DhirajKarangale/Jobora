@@ -447,6 +447,158 @@ class TestCentralizedProfileStore(unittest.TestCase):
                     os.environ["JOBORA_PROFILE_DIR"] = old_env
                 clear_profile_cache()
 
+    def test_master_template_enforcement_and_drift_detection(self):
+        from agents.resume_optimization.rules_validator import (
+            extract_formatting_skeleton,
+            validate_latex_against_rules,
+        )
+        from agents.resume_optimization.template import apply_master_template_shell
+        from profile_store import get_all_resume_template_paths, get_master_resume_template_path
+
+        master_path = get_master_resume_template_path()
+        self.assertTrue(master_path.is_file(), f"Missing master template: {master_path}")
+        master_tex = master_path.read_text(encoding="utf-8")
+        master_skel = extract_formatting_skeleton(master_tex)
+
+        tpl_paths = get_all_resume_template_paths()
+        self.assertGreaterEqual(len(tpl_paths), 1)
+        for tid, p in tpl_paths.items():
+            tex = p.read_text(encoding="utf-8")
+            self.assertEqual(extract_formatting_skeleton(tex), master_skel, f"Track '{tid}' preamble drifted from master_template.tex")
+            ok, issues = validate_latex_against_rules(tex)
+            self.assertTrue(ok, f"Track '{tid}' failed validation: {issues}")
+
+        # Mutate a cloned track template's margin and verify validator + rules_validator catch drift,
+        # and apply_master_template_shell() restores parity cleanly.
+        real_root = get_profile_root()
+        old_env = os.environ.get("JOBORA_PROFILE_DIR")
+        with tempfile.TemporaryDirectory() as tmp:
+            cloned = Path(tmp) / "profile"
+            shutil.copytree(real_root, cloned)
+            try:
+                os.environ["JOBORA_PROFILE_DIR"] = str(cloned)
+                clear_profile_cache()
+                first_tid, first_tpl = next(iter(get_all_resume_template_paths().items()))
+                orig_tex = first_tpl.read_text(encoding="utf-8")
+                drifted_tex = orig_tex.replace("0.35in", "0.55in", 1)
+                first_tpl.write_text(drifted_tex, encoding="utf-8")
+
+                v_res = validate_profile()
+                self.assertFalse(v_res["ok"])
+                self.assertTrue(
+                    any("master template" in e.lower() for e in v_res["errors"]),
+                    f"Expected master template drift error, got {v_res['errors']}",
+                )
+                r_ok, r_issues = validate_latex_against_rules(drifted_tex)
+                self.assertFalse(r_ok)
+                self.assertTrue(
+                    any("master template" in e.lower() for e in r_issues),
+                    f"Expected rules_validator master template error, got {r_issues}",
+                )
+
+                # Restoring via apply_master_template_shell brings it back into full parity
+                restored_tex = apply_master_template_shell(drifted_tex)
+                self.assertEqual(extract_formatting_skeleton(restored_tex), master_skel)
+                r_ok2, r_issues2 = validate_latex_against_rules(restored_tex)
+                self.assertTrue(r_ok2, f"Restored resume still failed rules: {r_issues2}")
+            finally:
+                if old_env is None:
+                    os.environ.pop("JOBORA_PROFILE_DIR", None)
+                else:
+                    os.environ["JOBORA_PROFILE_DIR"] = old_env
+                clear_profile_cache()
+
+    def test_dynamic_resume_count_and_custom_track(self):
+        from agents.resume_selection.prompts import get_resume_selection_prompt
+        from agents.resume_selection.selector import _sync_selector_profile, select_resume_deterministically
+        from profile_store import get_all_resume_template_paths, get_master_resume_template_path
+        from question_answering.jd_processor import _infer_domain_from_skills
+        from shared.job_parsing import (
+            get_role_category_priority,
+            get_valid_resumes,
+            get_valid_role_categories,
+        )
+        from shared.role_classifier import _sync_classifier_profile, classify_job_role
+
+        real_root = get_profile_root()
+        old_env = os.environ.get("JOBORA_PROFILE_DIR")
+        with tempfile.TemporaryDirectory() as tmp:
+            cloned = Path(tmp) / "profile"
+            shutil.copytree(real_root, cloned)
+            try:
+                os.environ["JOBORA_PROFILE_DIR"] = str(cloned)
+                clear_profile_cache()
+
+                # Copy an existing valid track template (which matches master_template.tex) as a 4th resume track
+                ai_tpl = cloned / "templates" / "resume" / "ai.tex"
+                py_tpl = cloned / "templates" / "resume" / "python.tex"
+                py_tpl.write_text(ai_tpl.read_text(encoding="utf-8"), encoding="utf-8")
+
+                tracks_file = cloned / "rules" / "tracks.json"
+                tdata = json.loads(tracks_file.read_text(encoding="utf-8"))
+                tdata["tracks"]["Python"] = {
+                    **json.loads(json.dumps(tdata["tracks"]["Java"])),
+                    "id": "Python",
+                    "display_name": "Python Backend",
+                    "priority": 4,
+                    "resume_template": "templates/resume/python.tex",
+                    "default_headline": "Python Backend Engineer | FastAPI | Pune, India",
+                    "target_roles": ["Python Backend Engineer", "Django Developer", "FastAPI Engineer"],
+                    "tech_family_keywords": ["python", "django", "fastapi", "celery", "sqlalchemy"],
+                    "signals": {
+                        "title_regex": "\\b(?:python|django|fastapi)\\s+(?:backend\\s+)?(?:engineer|developer)\\b",
+                        "resp_regex": "\\b(?:build|design|develop)\\s+[^.;\\n]{0,40}(?:django|fastapi|celery)\\b",
+                        "core_keywords": ["python", "django", "fastapi", "celery", "sqlalchemy"],
+                        "support_keywords": ["pytest", "pydantic"],
+                    },
+                }
+                tracks_file.write_text(json.dumps(tdata, indent=2), encoding="utf-8")
+                clear_profile_cache()
+                _sync_classifier_profile()
+                _sync_selector_profile()
+
+                self.assertTrue(get_master_resume_template_path().is_file())
+                v_res = validate_profile()
+                self.assertTrue(v_res["ok"], f"4-track profile failed validation: {v_res['errors']}")
+
+                valid_resumes = get_valid_resumes()
+                self.assertEqual(len(valid_resumes), 4)
+                self.assertIn("Python", valid_resumes)
+                self.assertIn("Python", get_valid_role_categories())
+                self.assertEqual(get_role_category_priority()["Python"], 4)
+                self.assertEqual(len(get_all_resume_template_paths()), 4)
+
+                py_jd = {
+                    "role": "Python Backend Engineer",
+                    "domain": "Python Backend",
+                    "required_core_skills": ["Python", "Django", "FastAPI", "Celery", "PostgreSQL"],
+                    "responsibilities": ["Build REST APIs with Django and FastAPI"],
+                    "location": "Pune",
+                }
+                prompt = get_resume_selection_prompt(py_jd, "Summaries", job_role="Python Backend Engineer", role_category="Python")
+                self.assertIn("4", prompt)
+                self.assertIn("Python Backend", prompt)
+                self.assertIn('"Python"', prompt)
+
+                sel_primary, sel_secondary = select_resume_deterministically(py_jd, role_category="Python")
+                self.assertEqual(sel_primary, "Python")
+                self.assertNotEqual(sel_secondary, "Python")
+
+                cls_res = classify_job_role(py_jd, job_role="Python Backend Engineer")
+                self.assertEqual(cls_res["category"], "Python")
+                self.assertIn("Python", cls_res["scores"])
+
+                inferred = _infer_domain_from_skills("Python Backend Engineer", ["Python", "Django", "Celery"], "django fastapi")
+                self.assertEqual(inferred, "Python Backend")
+            finally:
+                if old_env is None:
+                    os.environ.pop("JOBORA_PROFILE_DIR", None)
+                else:
+                    os.environ["JOBORA_PROFILE_DIR"] = old_env
+                clear_profile_cache()
+                _sync_classifier_profile()
+                _sync_selector_profile()
+
 
 if __name__ == "__main__":
     unittest.main()
