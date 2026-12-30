@@ -14,7 +14,6 @@ from profile_store import (
     build_public_profile_markdown,
     compute_experience_summary,
     compute_owned_skill_index,
-    get_generated_dir,
     get_profile_root,
     get_rules_dir,
     load_profile_bundle,
@@ -24,7 +23,6 @@ from utils.latex_cleaner import _strip_latex
 logger = logging.getLogger(__name__)
 
 PROFILE_DIR = str(get_profile_root())
-PROFILE_PATH = str(get_generated_dir() / "profile_summary.md")
 CONFIG_PATH = str(get_rules_dir() / "job_rules.json")
 
 _CACHE_LOCK = threading.RLock()

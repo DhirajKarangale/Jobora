@@ -27,6 +27,29 @@
     "accepts_unpaid": false,
     "note": ""
   },
+  "willingness": {
+    "willing_to_travel": true,
+    "comfortable_fast_paced": true,
+    "consent_background_check": true,
+    "consent_contact_references": true,
+    "consent_future_opportunities": true,
+    "english_proficiency": "Fluent",
+    "over_18": true
+  },
+  "self_ratings": {
+    "scale_1_to_5": 4,
+    "scale_1_to_10": 8,
+    "primary_area": "",
+    "secondary_area": ""
+  },
+  "portal_defaults": {
+    "application_source": "LinkedIn",
+    "company_interest": "",
+    "reason_for_change": "",
+    "why_join": "",
+    "career_goals": "",
+    "cover_letter_fallback": ""
+  },
   "likes": [],
   "dislikes": []
 }

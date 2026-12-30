@@ -16,7 +16,7 @@ The `ai/` directory houses Jobora's Python AI backend, which runs in two modes o
 - **Redis Streams:** Reliable consumer groups, `XAUTOCLAIM` abandoned-job recovery, bounded retries (`MAX_JOB_RETRIES = 3`), Dead-Letter Queue (`<stream>:dlq`), worker heartbeats, and embedding status keys.
 - **PostgreSQL (`psycopg2`) + `pgvector`:** Threaded connection pool, raw JD + JSONB `structured_data` persistence, scoring diagnostics, LLM telemetry, and HNSW semantic resume embeddings.
 - **Sentence Transformers:** Local embeddings (`Qwen/Qwen3-Embedding-0.6B`, 1024-dim cosine) via `src/matching/`.
-- **PyTinyTeX (`lualatex`) & `pypdf`:** Compiles tailored LaTeX templates to strict 1-page PDFs and validates source and extracted PDF text against [`profile/Resume_Creation_Rules.md`](./profile/Resume_Creation_Rules.md).
+- **PyTinyTeX (`lualatex`) & `pypdf`:** Compiles tailored LaTeX templates to strict 1-page PDFs and validates source and extracted PDF text against [`../profile/rules/resume_creation_rules.md`](../profile/rules/resume_creation_rules.md).
 - **Pydantic v2 / `pydantic-settings`:** Typed configuration and LLM output schemas.
 
 ## Directory Structure
@@ -106,7 +106,7 @@ ai/
    Workers read from `REDIS_CONSUMER_PROCESS` using consumer group `<stream>_group`, reclaim abandoned pending jobs idle `>= REDIS_CLAIM_MIN_IDLE_MS` (default `600000` ms) via `XAUTOCLAIM`, and publish heartbeats to `ai:worker:<id>:<pid>:state`.
 2. **Eligibility & Track Selection (`JobEligibilityAgent`, `ResumeSelectionAgent`):**
    - Runs conservative zero-token pre-LLM triage (`eligibility/triage.py`) to reject obvious non-target titles/seniority/high-YOE postings.
-   - Classifies roles in priority order `AI` > `MERN` > `Java` > `OTHER` and applies tiered hard filters from [`src/config/rules_config.json`](./src/config/rules_config.json).
+   - Classifies roles dynamically from [`../profile/rules/tracks.json`](../profile/rules/tracks.json) and applies tiered hard filters from [`../profile/rules/job_rules.json`](../profile/rules/job_rules.json).
    - Evaluates eligible candidates with an LLM and maps `fit_resume` to actual template content via [`utils/profile_parser.py`](./src/utils/profile_parser.py).
 3. **Matching, Probability & Resume Creation (`ResumeMatchingAgent`, `SelectionProbabilityAgent`, `ResumeOptimizationAgent`):**
    - Uses [`shared/scoring_config.py`](./src/shared/scoring_config.py) (`SCORING_VERSION = "v2.0"`): 7-dimension weighted JD match (`TARGET_MATCH_SCORE = 92.0`, `AUTO_ACCEPT_MATCH_SCORE = 95.0`, `MAX_OPTIMIZATION_ATTEMPTS = 3`).

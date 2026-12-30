@@ -1,22 +1,133 @@
-% Redacted example resume template (real templates in profile/templates/resume/*.tex are gitignored)
-\documentclass[10pt,a4paper]{article}
-\usepackage[hidelinks,bookmarks=false,pdfnewwindow,pdftitle={Full Name - AI Engineer Resume},pdfauthor={Full Name}]{hyperref}
+% --- PREAMBLE ---
+% Redacted example AI-track resume template (real templates in profile/templates/resume/*.tex are gitignored)
+\documentclass[letterpaper,10pt]{article}
+
+\usepackage{fontspec}
+\setmainfont{TeX Gyre Termes}[
+    Ligatures={NoCommon,TeXOff}
+]
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{lua-ul}
+\usepackage[hidelinks,bookmarks=false,pdfnewwindow,pdftitle={Your Name - AI Engineer Resume},pdfauthor={Your Name}]{hyperref}
+\usepackage[english]{babel}
+\usepackage{geometry}
+
+% --- REUSABLE LAYOUT & SPACING VARIABLES ---
+\newlength{\PageMarginX}     \setlength{\PageMarginX}{0.35in}
+\newlength{\PageMarginY}     \setlength{\PageMarginY}{0.2in}
+\newlength{\HeaderLineGap}   \setlength{\HeaderLineGap}{4pt}
+\newlength{\HeaderBottomGap} \setlength{\HeaderBottomGap}{4.5pt}
+\newlength{\ContactSep}      \setlength{\ContactSep}{6pt}
+\newlength{\ListItemSep}     \setlength{\ListItemSep}{1.6pt}
+\newlength{\ListTopSep}      \setlength{\ListTopSep}{1.4pt}
+\newlength{\SecBeforeSpace}  \setlength{\SecBeforeSpace}{5.5pt}
+\newlength{\SecAfterSpace}   \setlength{\SecAfterSpace}{2.5pt}
+\newlength{\SubBeforeSpace}  \setlength{\SubBeforeSpace}{3.5pt}
+\newlength{\SubAfterSpace}   \setlength{\SubAfterSpace}{1.2pt}
+\newlength{\CompanyGap}      \setlength{\CompanyGap}{2pt}
+\newlength{\ExpSummaryGap}   \setlength{\ExpSummaryGap}{2.2pt}
+\newlength{\ProjSummaryGap}  \setlength{\ProjSummaryGap}{1.6pt}
+
+% --- MARGINS & SPACING CONFIGURATION ---
+\geometry{
+    letterpaper,
+    left=\PageMarginX,
+    right=\PageMarginX,
+    top=\PageMarginY,
+    bottom=\PageMarginY,
+    headheight=0pt,
+    headsep=0pt
+}
+
+\pagestyle{empty}
+\raggedbottom
+\raggedright
+\urlstyle{same}
+
+% --- GLOBAL LIST VARIABLES ---
+\setlist[itemize]{
+    label={\textbullet},
+    labelsep=0.5em,
+    itemsep=\ListItemSep,
+    parsep=0pt,
+    topsep=\ListTopSep,
+    partopsep=0pt,
+    leftmargin=*
+}
+
+% Custom list for Skills
+\newlist{skillslist}{itemize}{1}
+\setlist[skillslist]{
+    label={},
+    leftmargin=0pt,
+    itemsep=\ListItemSep,
+    parsep=0pt,
+    topsep=\ListTopSep,
+    partopsep=0pt
+}
+
+% --- SECTION FORMATTING ---
+\titlespacing*{\section}{0pt}{\SecBeforeSpace}{\SecAfterSpace}
+\titleformat{\section}{
+  \bfseries\raggedright\large
+}{}{0em}{}[\color{black}\titlerule]
+
+\titlespacing*{\subsection}{0pt}{\SubBeforeSpace}{\SubAfterSpace}
+\titleformat{\subsection}{
+  \normalsize\bfseries
+}{}{0em}{}
+
+% --- DOCUMENT START ---
 \begin{document}
-{\huge\bfseries Full Name}\par
-+91-0000000000 | \href{mailto:you@example.com}{\underLine{you@example.com}} | \href{https://www.linkedin.com/in/your-handle/}{\underLine{linkedin.com/in/your-handle}} | \href{https://github.com/your-handle}{\underLine{github.com/your-handle}} | \href{https://your-portfolio.example.com}{\underLine{your-portfolio.example.com}}
+
+% --- NAME & CONTACT ---
+{\centering
+{\huge\bfseries Your Name}\par\vspace{\HeaderLineGap}
+{\fontsize{11}{13}\selectfont AI Engineer | Applied AI | City, Country}\par\vspace{\HeaderLineGap}
+{\small
++00-0000000000 | %
+\href{mailto:you@example.com}{\underLine{you@example.com}} | %
+\href{https://www.linkedin.com/in/your-handle/}{\underLine{linkedin.com/in/your-handle}} | %
+\href{https://github.com/your-handle}{\underLine{github.com/your-handle}} | %
+\href{https://example.com}{\underLine{example.com}}}\par}
+\vspace{\HeaderBottomGap}
+
+% --- SKILLS ---
 \section{SKILLS}
-\begin{itemize}
-  \item \textbf{Core Stack:} Replace with verified skills from profile/core/skills.json
-\end{itemize}
+\begin{skillslist}
+    \item \textbf{Core Stack:} Replace with verified skills from profile/core/skills.json
+\end{skillslist}
+
+% --- WORK EXPERIENCE ---
 \section{WORK EXPERIENCE}
-\subsection{Software Engineer\hfill{\normalfont\small YYYY - Present}}
-\noindent\textbf{Company Name}\hfill{\small City, State, Country}\par
+
+\subsection{Software Engineer\hfill{\normalfont\small MMM YYYY - Present}}
+\noindent\textbf{Company Name}\hfill{\small City, State, Country}\par\vspace{\CompanyGap}
+\noindent{\small Summary: Concise role summary anchored to verified work experience.}\par\vspace{\ExpSummaryGap}
+\begin{itemize}
+    \item Impact-driven verified bullet using Action, Tech, and Metric ending with a period.
+\end{itemize}
+
+% --- EDUCATION ---
 \section{EDUCATION}
-\subsection{{\normalfont\small\textbf{Degree Name}, Institution Name, CGPA: X.XX/10\hfill YYYY - YYYY}}
+
+\subsection{{\normalfont\small\textbf{Bachelor of Science in Computer Science}, Example University, CGPA: 8.00/10\hfill 2020 - 2024}}
+
+% --- ACHIEVEMENTS ---
 \section{ACHIEVEMENTS}
 \begin{itemize}
-  \item Verified achievement placeholder.
+    \item Verified achievement or certification with link and metric ending with a period.
 \end{itemize}
+
+% --- PROJECTS ---
 \section{PROJECTS}
-\subsection{\href{https://github.com/your-handle/project}{\underLine{Project Name}} \normalfont\small (YYYY) - Tech Stack}
+
+\subsection{\href{https://github.com/your-handle/project}{\underLine{Project Name}} \normalfont\small (2026) - Core Tech Stack}
+\noindent{\small Summary: Concise project summary from profile projects.}\par\vspace{\ProjSummaryGap}
+\begin{itemize}
+    \item Verified project highlight bullet ending with a period.
+\end{itemize}
+
 \end{document}

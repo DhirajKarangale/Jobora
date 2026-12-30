@@ -22,8 +22,8 @@ This directory is the **single source of truth** for all candidate personal data
   - `resume_creation_rules.md` — Human-readable LuaLaTeX formatting guide (no hardcoded personal facts).
   - `workflow_policies.json` — Candidate-driven workflow toggles & reuse/optimization thresholds.
 - `schemas/` — JSON Schema Draft 2020-12 definitions for every JSON file.
-- `templates/resume/` — Base LuaLaTeX layout skeletons (`ai.tex`, `mern.tex`, `java.tex`).
-- `generated/` — Gitignored auto-generated read-only exports (`profile_summary.md`). Never edit manually.
+- `templates/resume/` — Canonical `master_template.tex` formatting reference plus per-track LuaLaTeX skeletons referenced dynamically by `rules/tracks.json` (gitignored `*.tex`; committed `*.example.tex` templates).
+- `generated/` — Optional gitignored export directory created on demand by `npm run profile:export` (`profile_summary.md`); not required at runtime. Never edit manually.
 
 ## Quick Commands
 
@@ -35,4 +35,4 @@ npm run profile:validate
 npm run profile:export
 ```
 
-Both Python (`ai/src/profile_store/`) and Node.js (`backend/src/profile/`) hot-reload changes using file `mtime` + SHA-256 content hashes — edit a file once and updates propagate across the project with no restart required. Set `PROFILE_DIR` in `.env` to override the location.
+Both Python (`ai/src/profile_store/`) and Node.js (`backend/src/profile/`) hot-reload changes using file `mtime` + SHA-256 content hashes — edit a file once and updates propagate across the project with no restart required. Set `JOBORA_PROFILE_DIR` in `.env` to override the location.
