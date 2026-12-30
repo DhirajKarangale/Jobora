@@ -213,6 +213,35 @@ export async function stopAiWorker(): Promise<AiWorkerActionResponse> {
   return response.data;
 }
 
+export interface EmbeddingWorkerStatus {
+  isRunning: boolean;
+  isStopping: boolean;
+  pid: number | null;
+  startedAt: string | null;
+  lastExitCode: number | null;
+  lastError: string | null;
+  totalWorkers: number;
+  idleWorkers: number;
+  processingWorkers: number;
+  maxWorkers: number;
+}
+
+export type EmbeddingWorkerActionResponse = EmbeddingWorkerStatus & {
+  success: boolean;
+  message: string;
+  requiresRestart?: boolean;
+};
+
+export interface PendingEmbeddingJob {
+  messageId: string;
+  resumePath: string;
+  filename: string;
+  profileName: string | null;
+  headline: string | null;
+  jobId: string | null;
+  queuedAt: string | null;
+}
+
 export interface EmbeddingIndexStatus {
   available: boolean;
   status: "indexing" | "error" | "idle" | "unavailable";
@@ -224,10 +253,38 @@ export interface EmbeddingIndexStatus {
   lastIndexedAt: string | null;
   lastDurationMs: number | null;
   lastError: string | null;
+  streamName?: string;
+  pendingCount: number;
+  dlqCount: number;
+  pendingJobs: PendingEmbeddingJob[];
+  worker?: EmbeddingWorkerStatus;
 }
 
 export async function fetchEmbeddingIndexStatus(): Promise<EmbeddingIndexStatus> {
   const response = await api.get<EmbeddingIndexStatus>(`${ENDPOINTS.EMBEDDING_INDEX_STATUS}?t=${Date.now()}`);
+  return response.data;
+}
+
+export async function fetchEmbeddingWorkerStatus(): Promise<EmbeddingWorkerStatus> {
+  const response = await api.get<EmbeddingWorkerStatus>(`${ENDPOINTS.EMBEDDING_WORKER_STATUS}?t=${Date.now()}`);
+  return response.data;
+}
+
+export async function startEmbeddingWorker(maxWorkers?: number): Promise<EmbeddingWorkerActionResponse> {
+  const response = await api.post<EmbeddingWorkerActionResponse>(
+    ENDPOINTS.EMBEDDING_WORKER_START,
+    maxWorkers !== undefined ? { maxWorkers } : {}
+  );
+  return response.data;
+}
+
+export async function stopEmbeddingWorker(): Promise<EmbeddingWorkerActionResponse> {
+  const response = await api.post<EmbeddingWorkerActionResponse>(ENDPOINTS.EMBEDDING_WORKER_STOP);
+  return response.data;
+}
+
+export async function updateEmbeddingWorkerConfig(maxWorkers: number): Promise<EmbeddingWorkerActionResponse> {
+  const response = await api.put<EmbeddingWorkerActionResponse>(ENDPOINTS.EMBEDDING_WORKER_CONFIG, { maxWorkers });
   return response.data;
 }
 
@@ -463,7 +520,8 @@ import React from "react";
 type AutomationStreamPayload =
   | { event: "connected"; timestamp?: string }
   | { event: "automation_status"; status: AutomationStatus }
-  | { event: "ai_worker_status"; status: AiWorkerStatus };
+  | { event: "ai_worker_status"; status: AiWorkerStatus }
+  | { event: "embedding_worker_status"; status: EmbeddingWorkerStatus };
 
 interface AutomationStreamSubscriber {
   onEvent: (payload: AutomationStreamPayload) => void;
@@ -744,6 +802,19 @@ export function useAiWorkerStatus(keepPolling = false) {
   };
 }
 
+const DEFAULT_EMBEDDING_WORKER_STATUS: EmbeddingWorkerStatus = {
+  isRunning: false,
+  isStopping: false,
+  pid: null,
+  startedAt: null,
+  lastExitCode: null,
+  lastError: null,
+  totalWorkers: 0,
+  idleWorkers: 0,
+  processingWorkers: 0,
+  maxWorkers: 1,
+};
+
 const DEFAULT_EMBEDDING_INDEX_STATUS: EmbeddingIndexStatus = {
   available: false,
   status: "unavailable",
@@ -755,7 +826,138 @@ const DEFAULT_EMBEDDING_INDEX_STATUS: EmbeddingIndexStatus = {
   lastIndexedAt: null,
   lastDurationMs: null,
   lastError: null,
+  pendingCount: 0,
+  dlqCount: 0,
+  pendingJobs: [],
 };
+
+export function useEmbeddingWorkerStatus(keepPolling = false) {
+  const queryClient = useQueryClient();
+  const [sseConnected, setSseConnected] = useState(isAutomationStreamConnected);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [configNotice, setConfigNotice] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    return subscribeAutomationStream({
+      onConnectionChange: setSseConnected,
+      onEvent: (payload) => {
+        if (payload.event === "embedding_worker_status" && payload.status) {
+          queryClient.setQueryData<EmbeddingWorkerStatus>(["embeddingWorkerStatus"], payload.status);
+        }
+      },
+    });
+  }, [queryClient]);
+
+  const {
+    data: fetchedStatus,
+    isLoading,
+    isError,
+  } = useQuery({
+    queryKey: ["embeddingWorkerStatus"],
+    queryFn: fetchEmbeddingWorkerStatus,
+    refetchInterval: (query) => {
+      if (sseConnected || query.state.error) return false;
+      const data = query.state.data;
+      if (data?.isRunning && data.totalWorkers === 0) return 1000;
+      if (keepPolling || data?.isRunning || data?.isStopping) return 3000;
+      return false;
+    },
+    refetchIntervalInBackground: !sseConnected,
+    refetchOnWindowFocus: true,
+    retry: 1,
+    placeholderData: keepPreviousData,
+  });
+
+  const status = isError ? DEFAULT_EMBEDDING_WORKER_STATUS : (fetchedStatus || DEFAULT_EMBEDDING_WORKER_STATUS);
+
+  const startMutation = useMutation({
+    mutationFn: (maxWorkers?: number) => startEmbeddingWorker(maxWorkers),
+    onMutate: () => {
+      setActionError(null);
+      setConfigNotice(null);
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData<EmbeddingWorkerStatus>(["embeddingWorkerStatus"], {
+        isRunning: data.isRunning,
+        isStopping: data.isStopping,
+        pid: data.pid,
+        startedAt: data.startedAt,
+        lastExitCode: data.lastExitCode,
+        lastError: data.lastError,
+        totalWorkers: data.totalWorkers,
+        idleWorkers: data.idleWorkers,
+        processingWorkers: data.processingWorkers,
+        maxWorkers: data.maxWorkers,
+      });
+    },
+    onError: (err) => {
+      setActionError(getApiErrorMessage(err, "Failed to start embedding worker"));
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["embeddingWorkerStatus"] });
+      queryClient.invalidateQueries({ queryKey: ["embeddingIndexStatus"] });
+    },
+  });
+
+  const stopMutation = useMutation({
+    mutationFn: stopEmbeddingWorker,
+    onMutate: () => {
+      setActionError(null);
+      setConfigNotice(null);
+    },
+    onError: (err) => {
+      setActionError(getApiErrorMessage(err, "Failed to stop embedding worker"));
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["embeddingWorkerStatus"] });
+      queryClient.invalidateQueries({ queryKey: ["embeddingIndexStatus"] });
+    },
+  });
+
+  const updateConfigMutation = useMutation({
+    mutationFn: (maxWorkers: number) => updateEmbeddingWorkerConfig(maxWorkers),
+    onMutate: () => {
+      setActionError(null);
+      setConfigNotice(null);
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData<EmbeddingWorkerStatus>(["embeddingWorkerStatus"], {
+        isRunning: data.isRunning,
+        isStopping: data.isStopping,
+        pid: data.pid,
+        startedAt: data.startedAt,
+        lastExitCode: data.lastExitCode,
+        lastError: data.lastError,
+        totalWorkers: data.totalWorkers,
+        idleWorkers: data.idleWorkers,
+        processingWorkers: data.processingWorkers,
+        maxWorkers: data.maxWorkers,
+      });
+      setConfigNotice(data.message);
+    },
+    onError: (err) => {
+      setActionError(getApiErrorMessage(err, "Failed to update max embedding workers"));
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["embeddingWorkerStatus"] });
+      queryClient.invalidateQueries({ queryKey: ["embeddingIndexStatus"] });
+    },
+  });
+
+  return {
+    status,
+    isLoading,
+    isError,
+    actionError: actionError || status.lastError,
+    configNotice,
+    startEmbeddingWorker: startMutation.mutate,
+    isStarting: startMutation.isPending,
+    stopEmbeddingWorker: stopMutation.mutate,
+    isStopping: stopMutation.isPending || status.isStopping,
+    updateMaxWorkers: updateConfigMutation.mutate,
+    isUpdatingConfig: updateConfigMutation.isPending,
+  };
+}
 
 export function useEmbeddingIndexStatus(fastPoll = false) {
   const { data, isLoading, isError } = useQuery({
@@ -764,8 +966,8 @@ export function useEmbeddingIndexStatus(fastPoll = false) {
     refetchInterval: (query) => {
       if (query.state.error) return 15000;
       const current = query.state.data;
-      if (current?.status === "indexing" || fastPoll) return 2000;
-      return 10000;
+      if (current?.status === "indexing" || (current?.pendingCount ?? 0) > 0 || fastPoll) return 2000;
+      return 5000;
     },
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,

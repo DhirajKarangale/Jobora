@@ -700,57 +700,61 @@ class AgentCoordinator:
                     "type": "stage",
                     "stage": "indexing_resume",
                     "agent": "vector_index",
-                    "message": "Indexing resume into local vector search...",
+                    "message": "Queueing resume for vector embedding...",
                     "progress_percent": 97,
                 })
                 index_started = time.monotonic()
                 try:
-                    from matching.reuse_index import upsert_resume_embedding
+                    from utils.embedding_redis import enqueue_resume_embedding
 
-                    indexed_ok = upsert_resume_embedding(
-                        resume_path=saved_path,
-                        plain_text=candidate.plain_text,
+                    msg_id = enqueue_resume_embedding(
+                        saved_path,
                         profile_name=profile_name,
                         headline=candidate.evaluation.matched_role,
                         page_count=candidate.pdf_result.page_count,
+                        job_id=job_id or None,
                     )
                     index_ms = int((time.monotonic() - index_started) * 1000)
-                    if indexed_ok:
+                    if msg_id:
                         ctx.emit_event({
                             "type": "stage",
                             "stage": "indexing_resume",
                             "agent": "vector_index",
-                            "message": f"Indexed resume in vector search ({index_ms}ms).",
+                            "message": f"Queued resume for vector embedding (stream id: {msg_id}).",
                             "progress_percent": 99,
                             "data": {
-                                "vector_indexed": True,
+                                "vector_indexed": False,
+                                "vector_queued": True,
+                                "embedding_message_id": msg_id,
                                 "indexing_duration_ms": index_ms,
                             },
                         })
                     else:
-                        logger.warning("[Coordinator] Vector indexing skipped for '%s' (non-fatal).", saved_path)
+                        logger.warning("[Coordinator] Vector embedding enqueue skipped for '%s' (non-fatal).", saved_path)
                         ctx.emit_event({
                             "type": "stage",
                             "stage": "indexing_resume",
                             "agent": "vector_index",
-                            "message": "Vector indexing skipped for this resume (non-fatal).",
+                            "message": "Vector embedding queue skipped for this resume (non-fatal).",
                             "progress_percent": 99,
                             "data": {
                                 "vector_indexed": False,
+                                "vector_queued": False,
                                 "indexing_duration_ms": index_ms,
                             },
                         })
                 except Exception as emb_err:
                     index_ms = int((time.monotonic() - index_started) * 1000)
-                    logger.warning("[Coordinator] Vector indexing failed for '%s' (non-fatal): %s", saved_path, emb_err)
+                    logger.warning("[Coordinator] Vector embedding enqueue failed for '%s' (non-fatal): %s", saved_path, emb_err)
                     ctx.emit_event({
                         "type": "stage",
                         "stage": "indexing_resume",
                         "agent": "vector_index",
-                        "message": f"Vector indexing failed (non-fatal): {emb_err}",
+                        "message": f"Vector embedding enqueue failed (non-fatal): {emb_err}",
                         "progress_percent": 99,
                         "data": {
                             "vector_indexed": False,
+                            "vector_queued": False,
                             "indexing_duration_ms": index_ms,
                             "indexing_error": str(emb_err)[:240],
                         },

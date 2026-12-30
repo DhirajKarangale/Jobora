@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
-import { useAutomationStatus, useAiWorkerStatus, useEmbeddingIndexStatus, usePendingJobs } from "@/api/queries";
-import { Play, CheckCircle2, Trash2, ShieldAlert, CheckSquare, ExternalLink, ChevronLeft, ChevronRight, Globe, RotateCcw, AlertCircle, Database, Bot } from "lucide-react";
+import { useAutomationStatus, useAiWorkerStatus, useEmbeddingWorkerStatus, useEmbeddingIndexStatus, usePendingJobs } from "@/api/queries";
+import { Play, CheckCircle2, Trash2, ShieldAlert, CheckSquare, ExternalLink, ChevronLeft, ChevronRight, Globe, RotateCcw, AlertCircle, Database, Bot, Layers } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
@@ -36,9 +36,34 @@ export function JobFinder() {
   } = useAiWorkerStatus(status.isRunning || isStarting);
 
   const {
+    status: embeddingWorkerStatus,
+    isLoading: isEmbeddingWorkerLoading,
+    isError: isEmbeddingWorkerError,
+    actionError: embeddingWorkerError,
+    configNotice: embeddingConfigNotice,
+    startEmbeddingWorker,
+    isStarting: isEmbeddingWorkerStarting,
+    stopEmbeddingWorker,
+    isStopping: isEmbeddingWorkerStopping,
+    updateMaxWorkers,
+    isUpdatingConfig: isUpdatingEmbeddingConfig,
+  } = useEmbeddingWorkerStatus(aiWorkerStatus.isRunning);
+
+  const {
     status: embeddingStatus,
     isLoading: isEmbeddingLoading,
-  } = useEmbeddingIndexStatus(aiWorkerStatus.processingWorkers > 0);
+  } = useEmbeddingIndexStatus(
+    aiWorkerStatus.processingWorkers > 0 ||
+      embeddingWorkerStatus.isRunning ||
+      embeddingWorkerStatus.processingWorkers > 0
+  );
+
+  const [maxEmbWorkersInput, setMaxEmbWorkersInput] = useState<string>("");
+  const effectiveMaxEmbWorkers = maxEmbWorkersInput !== "" ? maxEmbWorkersInput : String(embeddingWorkerStatus.maxWorkers || 1);
+
+  React.useEffect(() => {
+    setMaxEmbWorkersInput(String(embeddingWorkerStatus.maxWorkers || 1));
+  }, [embeddingWorkerStatus.maxWorkers]);
 
   const {
     jobs,
@@ -93,6 +118,21 @@ export function JobFinder() {
 
   const isRunning = status.isRunning;
   const isAiWorkerRunning = aiWorkerStatus.isRunning;
+  const isEmbeddingWorkerRunning = embeddingWorkerStatus.isRunning;
+
+  const handleStartEmbeddingWorker = () => {
+    if (!isEmbeddingWorkerRunning && !isEmbeddingWorkerStarting && !isEmbeddingWorkerStopping && !isEmbeddingWorkerLoading) {
+      const parsed = Number(effectiveMaxEmbWorkers);
+      const validMax = Number.isInteger(parsed) && parsed >= 1 && parsed <= 8 ? parsed : embeddingWorkerStatus.maxWorkers;
+      startEmbeddingWorker(validMax);
+    }
+  };
+
+  const handleSaveMaxEmbWorkers = () => {
+    const parsed = Number(effectiveMaxEmbWorkers);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 8 || isUpdatingEmbeddingConfig) return;
+    updateMaxWorkers(parsed);
+  };
 
   const handleStart = () => {
     if (!isRunning && !isStarting && !isLoading) {
@@ -486,6 +526,11 @@ export function JobFinder() {
                   {embeddingStatus.totalIndexed} indexed
                 </span>
               )}
+              {embeddingStatus.pendingCount > 0 && (
+                <span className="font-semibold text-amber-500">
+                  · {embeddingStatus.pendingCount} pending
+                </span>
+              )}
               {embeddingStatus.lastDurationMs !== null && embeddingStatus.status !== "indexing" && (
                 <span>({(embeddingStatus.lastDurationMs / 1000).toFixed(1)}s last)</span>
               )}
@@ -497,6 +542,244 @@ export function JobFinder() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Resume Embedding Pipeline Card */}
+      <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-2 min-w-0">
+            <h2 className="text-xl font-bold flex items-center gap-2">
+              <Layers className="w-5 h-5 text-indigo-500" />
+              Resume Embedding Worker
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Queues newly generated resumes into Redis and builds pgvector embeddings automatically after automation and all AI work finish.
+            </p>
+            <div className="flex items-center gap-3 pt-1">
+              <div className="flex h-3 w-3 relative shrink-0">
+                {(isEmbeddingWorkerRunning || isEmbeddingWorkerStarting || isEmbeddingWorkerStopping) && (
+                  <span
+                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                      isEmbeddingWorkerStopping ? "bg-amber-400" : "bg-emerald-400"
+                    }`}
+                  ></span>
+                )}
+                <span
+                  className={`relative inline-flex rounded-full h-3 w-3 ${
+                    isEmbeddingWorkerStopping
+                      ? "bg-amber-500"
+                      : isEmbeddingWorkerRunning || isEmbeddingWorkerStarting
+                        ? "bg-emerald-500"
+                        : embeddingWorkerError
+                          ? "bg-destructive"
+                          : "bg-muted-foreground"
+                  }`}
+                ></span>
+              </div>
+              <span className="text-sm font-semibold text-muted-foreground">
+                {isEmbeddingWorkerLoading ? "Checking embedding worker..."
+                  : isEmbeddingWorkerStarting ? "Starting embedding worker..."
+                    : isEmbeddingWorkerStopping ? "Stopping embedding worker..."
+                      : isEmbeddingWorkerRunning
+                        ? "Embedding worker is running"
+                        : isEmbeddingWorkerError ? "Embedding worker status unavailable"
+                          : embeddingWorkerError ? "Embedding worker stopped with an error"
+                            : "Embedding worker is stopped"}
+              </span>
+            </div>
+            {embeddingWorkerError && !isEmbeddingWorkerRunning && !isEmbeddingWorkerStopping && (
+              <p className="text-xs text-destructive flex items-start gap-1.5 break-words">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{embeddingWorkerError}</span>
+              </p>
+            )}
+            {embeddingConfigNotice && (
+              <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                {embeddingConfigNotice}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2 bg-muted/40 border border-border rounded-xl px-3 py-2">
+              <label
+                htmlFor="embedding-max-workers"
+                className="text-xs font-semibold text-muted-foreground whitespace-nowrap"
+              >
+                Max Workers
+              </label>
+              <select
+                id="embedding-max-workers"
+                value={effectiveMaxEmbWorkers}
+                onChange={(e) => setMaxEmbWorkersInput(e.target.value)}
+                disabled={isUpdatingEmbeddingConfig}
+                className="bg-background border border-border rounded-lg px-2 py-1 text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                  <option key={n} value={String(n)}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleSaveMaxEmbWorkers}
+                disabled={
+                  isUpdatingEmbeddingConfig ||
+                  Number(effectiveMaxEmbWorkers) === embeddingWorkerStatus.maxWorkers
+                }
+              >
+                {isUpdatingEmbeddingConfig ? "Saving..." : "Apply"}
+              </Button>
+            </div>
+
+            {isEmbeddingWorkerRunning || isEmbeddingWorkerStopping ? (
+              <button
+                onClick={() => {
+                  if (!isEmbeddingWorkerStopping && !isEmbeddingWorkerLoading) stopEmbeddingWorker();
+                }}
+                disabled={isEmbeddingWorkerStopping || isEmbeddingWorkerLoading}
+                className="flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl font-bold whitespace-nowrap transition-all shadow-md bg-red-600 hover:bg-red-700 text-white shadow-red-500/25 hover:shadow-red-500/40 relative overflow-hidden shrink-0 disabled:opacity-80 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <span className="absolute inset-0 w-full h-full bg-red-500/20 animate-pulse rounded-xl"></span>
+                {isEmbeddingWorkerStopping ? (
+                  <>
+                    <Spinner size="lg" className="relative z-10" label="Stopping embedding worker" />
+                    <span className="relative z-10">Stopping...</span>
+                  </>
+                ) : (
+                  <>
+                    <div className="relative flex h-3 w-3 mr-1 z-10">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-200 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-3 w-3 bg-white"></span>
+                    </div>
+                    <span className="relative z-10">Stop Embedding</span>
+                  </>
+                )}
+              </button>
+            ) : (
+              <button
+                onClick={handleStartEmbeddingWorker}
+                disabled={isEmbeddingWorkerStarting || isEmbeddingWorkerLoading}
+                className={`flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl font-bold whitespace-nowrap transition-all shadow-md shrink-0 ${!isEmbeddingWorkerStarting && !isEmbeddingWorkerLoading
+                  ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-500/25 hover:shadow-indigo-500/40 cursor-pointer"
+                  : "bg-muted text-muted-foreground cursor-not-allowed border border-border"
+                  }`}
+              >
+                {isEmbeddingWorkerLoading ? (
+                  <>
+                    <Spinner size="lg" label="Checking embedding worker" />
+                    Checking...
+                  </>
+                ) : isEmbeddingWorkerStarting ? (
+                  <>
+                    <Spinner size="lg" label="Starting embedding worker" />
+                    Starting...
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-5 h-5" />
+                    Start Embedding
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-4 border-t border-border/50 select-none cursor-default">
+          <div className="flex flex-col">
+            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Workers</span>
+            <span className="text-xl font-black text-foreground tabular-nums">
+              {embeddingWorkerStatus.totalWorkers}
+              <span className="text-xs font-semibold text-muted-foreground ml-1">
+                / {embeddingWorkerStatus.maxWorkers} max
+              </span>
+            </span>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Idle</span>
+            <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+              {embeddingWorkerStatus.idleWorkers}
+            </span>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Processing</span>
+            <span className="text-xl font-black text-indigo-600 dark:text-indigo-400 tabular-nums">
+              {embeddingWorkerStatus.processingWorkers}
+            </span>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Pending Queue</span>
+            {isEmbeddingLoading ? (
+              <Skeleton className="h-6 w-10 mt-1" />
+            ) : (
+              <span className="text-xl font-black text-amber-500 tabular-nums">
+                {embeddingStatus.pendingCount}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-col">
+            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Indexed Total</span>
+            {isEmbeddingLoading ? (
+              <Skeleton className="h-6 w-12 mt-1" />
+            ) : (
+              <span className="text-xl font-black text-foreground tabular-nums">
+                {embeddingStatus.totalIndexed}
+                {embeddingStatus.dlqCount > 0 && (
+                  <span className="text-xs font-semibold text-destructive ml-1.5">
+                    ({embeddingStatus.dlqCount} failed)
+                  </span>
+                )}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {embeddingStatus.pendingJobs.length > 0 && (
+          <div className="pt-4 border-t border-border/50 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Pending Resumes for Embedding ({embeddingStatus.pendingCount})
+              </span>
+              {embeddingStatus.streamName && (
+                <span className="text-[11px] font-mono text-muted-foreground">
+                  {embeddingStatus.streamName}
+                </span>
+              )}
+            </div>
+            <div className="max-h-48 overflow-y-auto rounded-xl border border-border/60 divide-y divide-border/50">
+              {embeddingStatus.pendingJobs.map((item) => (
+                <div
+                  key={item.messageId}
+                  className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-muted/20"
+                  title={item.resumePath}
+                >
+                  <div className="min-w-0 flex items-center gap-2">
+                    <span className="font-medium text-foreground truncate">{item.filename}</span>
+                    {item.profileName && (
+                      <span className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 text-[10px] font-semibold border border-indigo-500/20 shrink-0">
+                        {item.profileName}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
+                    {item.queuedAt
+                      ? new Date(item.queuedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                      : "Queued"}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {embeddingStatus.pendingCount > embeddingStatus.pendingJobs.length && (
+              <p className="text-[11px] text-muted-foreground">
+                Showing first {embeddingStatus.pendingJobs.length} of {embeddingStatus.pendingCount} pending resumes.
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Summary Stats Cards */}

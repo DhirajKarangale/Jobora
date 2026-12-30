@@ -9,6 +9,17 @@ import naukri from "../job_portals/naukri/index.ts";
 import cutshort from "../job_portals/cutshort/index.ts";
 import { getProcessState, onProcessStateChange, resetProcessState, setProcessStarted } from "../utils/automationState.ts";
 import { getAiWorkerState, onAiWorkerStateChange, startAiWorker, stopAiWorker } from "../utils/aiWorkerManager.ts";
+import {
+  EMBEDDING_STREAM_KEY,
+  MAX_EMBEDDING_WORKERS,
+  MIN_EMBEDDING_WORKERS,
+  getEmbeddingWorkerState,
+  loadEmbeddingMaxWorkers,
+  onEmbeddingWorkerStateChange,
+  setEmbeddingMaxWorkers,
+  startEmbeddingWorker,
+  stopEmbeddingWorker,
+} from "../utils/embeddingWorkerManager.ts";
 import { loadProfileBundle } from "../profile/loader.ts";
 import { MAX_CONCURRENT_PORTALS, hasValidJobLinks, isWebsiteApplyLink } from "../utils/constants.ts";
 import { validateWebsiteApplyPage } from "../utils/websiteLinkValidator.ts";
@@ -45,6 +56,131 @@ let autoStartInFlight = false;
 let autoStopCheckInFlight = false;
 let autoStopInterval: NodeJS.Timeout | null = null;
 let emptyQueueSinceMs: number | null = null;
+
+let embeddingAutoStopArmed = false;
+let embeddingAutoStartInFlight = false;
+let embeddingAutoStopCheckInFlight = false;
+let embeddingAutoStopInterval: NodeJS.Timeout | null = null;
+let embeddingEmptyQueueSinceMs: number | null = null;
+
+function stopEmbeddingAutoStopMonitor(): void {
+  if (embeddingAutoStopInterval) {
+    clearInterval(embeddingAutoStopInterval);
+    embeddingAutoStopInterval = null;
+  }
+  embeddingEmptyQueueSinceMs = null;
+}
+
+async function checkAutoStopEmbeddingWorker(): Promise<void> {
+  if (embeddingAutoStopCheckInFlight) return;
+  if (!embeddingAutoStopArmed) {
+    stopEmbeddingAutoStopMonitor();
+    return;
+  }
+  if (embeddingAutoStartInFlight) {
+    embeddingEmptyQueueSinceMs = null;
+    return;
+  }
+
+  const embState = getEmbeddingWorkerState();
+  if (!embState.isRunning && !embState.isStopping) {
+    embeddingAutoStopArmed = false;
+    stopEmbeddingAutoStopMonitor();
+    return;
+  }
+  if (embState.isStopping || embState.processingWorkers > 0) {
+    embeddingEmptyQueueSinceMs = null;
+    return;
+  }
+
+  embeddingAutoStopCheckInFlight = true;
+  try {
+    await connectRedis();
+    const pendingCount = await redis.xlen(EMBEDDING_STREAM_KEY);
+
+    if (!embeddingAutoStopArmed || embeddingAutoStartInFlight) {
+      embeddingEmptyQueueSinceMs = null;
+      return;
+    }
+
+    const latestEmbState = getEmbeddingWorkerState();
+    if (!latestEmbState.isRunning && !latestEmbState.isStopping) {
+      embeddingAutoStopArmed = false;
+      stopEmbeddingAutoStopMonitor();
+      return;
+    }
+    if (latestEmbState.isStopping || latestEmbState.processingWorkers > 0 || pendingCount > 0) {
+      embeddingEmptyQueueSinceMs = null;
+      return;
+    }
+
+    if (embeddingEmptyQueueSinceMs === null) {
+      embeddingEmptyQueueSinceMs = Date.now();
+      return;
+    }
+
+    if (Date.now() - embeddingEmptyQueueSinceMs >= AUTO_STOP_GRACE_MS) {
+      embeddingAutoStopArmed = false;
+      stopEmbeddingAutoStopMonitor();
+      console.log("[embedding-worker] Embedding stream is empty. Auto-stopping embedding worker...");
+      await stopEmbeddingWorker();
+    }
+  } catch (error) {
+    console.error("[embedding-worker] Failed to check pending embedding stream for auto-stop:", error);
+  } finally {
+    embeddingAutoStopCheckInFlight = false;
+  }
+}
+
+function startEmbeddingAutoStopMonitor(): void {
+  embeddingEmptyQueueSinceMs = null;
+  if (embeddingAutoStopInterval) return;
+  embeddingAutoStopInterval = setInterval(() => {
+    void checkAutoStopEmbeddingWorker();
+  }, AUTO_STOP_CHECK_INTERVAL_MS);
+  embeddingAutoStopInterval.unref();
+}
+
+async function maybeAutoStartEmbeddingWorker(): Promise<void> {
+  if (embeddingAutoStartInFlight) return;
+  if (getProcessState().isRunning) return;
+  const aiState = getAiWorkerState();
+  if (aiState.isRunning || aiState.isStopping) return;
+
+  embeddingAutoStartInFlight = true;
+  try {
+    await connectRedis();
+    const pendingCount = await redis.xlen(EMBEDDING_STREAM_KEY);
+    if (pendingCount <= 0) {
+      console.log("[embedding-worker] Automation & AI work complete, no pending embedding jobs.");
+      return;
+    }
+    if (getProcessState().isRunning) return;
+    const latestAiState = getAiWorkerState();
+    if (latestAiState.isRunning || latestAiState.isStopping) return;
+
+    const currentEmb = getEmbeddingWorkerState();
+    if (currentEmb.isRunning || currentEmb.isStopping) return;
+
+    console.log(
+      `[embedding-worker] Automation & AI work complete. Auto-starting embedding worker for ${pendingCount} pending resume(s)...`
+    );
+    embeddingAutoStopArmed = true;
+    startEmbeddingAutoStopMonitor();
+    const result = await startEmbeddingWorker();
+    if (!result.body.success) {
+      embeddingAutoStopArmed = false;
+      stopEmbeddingAutoStopMonitor();
+      console.error("[embedding-worker] Auto-start failed:", result.body.message);
+    }
+  } catch (error) {
+    embeddingAutoStopArmed = false;
+    stopEmbeddingAutoStopMonitor();
+    console.error("[embedding-worker] Auto-start error:", error);
+  } finally {
+    embeddingAutoStartInFlight = false;
+  }
+}
 
 function stopAutoStopMonitor(): void {
   if (autoStopInterval) {
@@ -110,6 +246,7 @@ async function checkAutoStopAiWorker(): Promise<void> {
       stopAutoStopMonitor();
       console.log("[ai-worker] Automation engine stopped and queue is empty. Auto-stopping AI worker...");
       await stopAiWorker();
+      void maybeAutoStartEmbeddingWorker();
     }
   } catch (error) {
     console.error("[ai-worker] Failed to check pending queue for auto-stop:", error);
@@ -130,6 +267,12 @@ function startAutoStopMonitor(): void {
 async function autoStartAiWorker(): Promise<void> {
   autoStartInFlight = true;
   try {
+    if (embeddingAutoStopArmed && getEmbeddingWorkerState().isRunning) {
+      embeddingAutoStopArmed = false;
+      stopEmbeddingAutoStopMonitor();
+      console.log("[embedding-worker] Stopping auto-started embedding worker before AI worker starts...");
+      await stopEmbeddingWorker();
+    }
     if (getAiWorkerState().isStopping) {
       await stopAiWorker();
     }
@@ -172,12 +315,16 @@ export async function streamAutomationStatus(req: Request, res: Response): Promi
   sendFrame({ event: "connected", timestamp: new Date().toISOString() });
   sendFrame({ event: "automation_status", status: getProcessState() });
   sendFrame({ event: "ai_worker_status", status: getAiWorkerState() });
+  sendFrame({ event: "embedding_worker_status", status: getEmbeddingWorkerState() });
 
   const unsubscribeAutomation = onProcessStateChange((status) => {
     sendFrame({ event: "automation_status", status });
   });
   const unsubscribeAiWorker = onAiWorkerStateChange((status) => {
     sendFrame({ event: "ai_worker_status", status });
+  });
+  const unsubscribeEmbeddingWorker = onEmbeddingWorkerStateChange((status) => {
+    sendFrame({ event: "embedding_worker_status", status });
   });
 
   const keepalive = setInterval(() => {
@@ -189,6 +336,7 @@ export async function streamAutomationStatus(req: Request, res: Response): Promi
     clearInterval(keepalive);
     unsubscribeAutomation();
     unsubscribeAiWorker();
+    unsubscribeEmbeddingWorker();
     res.end();
   });
 }
@@ -300,6 +448,7 @@ export async function stopAutomationProcess(_req: Request, res: Response): Promi
       stopAutoStopMonitor();
       console.log("[ai-worker] Automation engine stopped and queue is empty. Stopping AI workers...");
       await stopAiWorker();
+      void maybeAutoStartEmbeddingWorker();
     } else {
       autoStopArmed = true;
       startAutoStopMonitor();
@@ -358,13 +507,60 @@ export async function getEmbeddingIndexStatus(_req: Request, res: Response): Pro
   let lastIndexedAt = dbLastIndexedAt;
   let lastDurationMs: number | null = null;
   let lastError: string | null = null;
+  let pendingCount = 0;
+  let dlqCount = 0;
+  const pendingJobs: Array<{
+    messageId: string;
+    resumePath: string;
+    filename: string;
+    profileName: string | null;
+    headline: string | null;
+    jobId: string | null;
+    queuedAt: string | null;
+  }> = [];
 
   try {
+    await loadEmbeddingMaxWorkers();
     await connectRedis();
-    const [activeMap, statusMap] = await Promise.all([
+    const [activeMap, statusMap, streamLen, dlqLen, streamItems] = await Promise.all([
       redis.hgetall(EMBEDDING_ACTIVE_KEY),
       redis.hgetall(EMBEDDING_STATUS_KEY),
+      redis.xlen(EMBEDDING_STREAM_KEY),
+      redis.xlen(`${EMBEDDING_STREAM_KEY}:dlq`),
+      redis.xrange(EMBEDDING_STREAM_KEY, "-", "+", "COUNT", 50) as Promise<any[]>,
     ]);
+
+    pendingCount = Number(streamLen || 0);
+    dlqCount = Number(dlqLen || 0);
+
+    for (const item of streamItems || []) {
+      const messageId = String(item[0] || "");
+      const fields = Array.isArray(item[1]) ? item[1] : [];
+      const map: Record<string, string> = {};
+      for (let i = 0; i < fields.length; i += 2) {
+        map[String(fields[i])] = String(fields[i + 1] ?? "");
+      }
+      const resumePath = map.resume_path || "";
+      const filename =
+        map.filename ||
+        (resumePath ? resumePath.split(/[\\/]/).pop() || "resume.pdf" : "resume.pdf");
+      let queuedAt: string | null = null;
+      if (map.queued_at) {
+        const tsSec = Number(map.queued_at);
+        if (Number.isFinite(tsSec) && tsSec > 0) {
+          queuedAt = new Date(tsSec * 1000).toISOString();
+        }
+      }
+      pendingJobs.push({
+        messageId,
+        resumePath,
+        filename,
+        profileName: map.profile_name || null,
+        headline: map.headline || null,
+        jobId: map.job_id || null,
+        queuedAt,
+      });
+    }
 
     const nowSec = Math.floor(Date.now() / 1000);
     const staleMembers: string[] = [];
@@ -427,7 +623,88 @@ export async function getEmbeddingIndexStatus(_req: Request, res: Response): Pro
     lastIndexedAt,
     lastDurationMs,
     lastError,
+    streamName: EMBEDDING_STREAM_KEY,
+    pendingCount,
+    dlqCount,
+    pendingJobs,
+    worker: getEmbeddingWorkerState(),
   });
+}
+
+export async function getEmbeddingWorkerStatus(_req: Request, res: Response): Promise<void> {
+  await loadEmbeddingMaxWorkers();
+  res.json(getEmbeddingWorkerState());
+}
+
+export async function startEmbeddingWorkerProcess(req: Request, res: Response): Promise<void> {
+  try {
+    embeddingAutoStopArmed = false;
+    stopEmbeddingAutoStopMonitor();
+    const rawMax = req.body?.maxWorkers;
+    const overrideMax =
+      rawMax !== undefined && rawMax !== null && rawMax !== "" ? Number(rawMax) : undefined;
+    if (
+      overrideMax !== undefined &&
+      (!Number.isInteger(overrideMax) ||
+        overrideMax < MIN_EMBEDDING_WORKERS ||
+        overrideMax > MAX_EMBEDDING_WORKERS)
+    ) {
+      res.status(400).json({
+        success: false,
+        message: `maxWorkers must be an integer between ${MIN_EMBEDDING_WORKERS} and ${MAX_EMBEDDING_WORKERS}.`,
+        ...getEmbeddingWorkerState(),
+      });
+      return;
+    }
+    const result = await startEmbeddingWorker(overrideMax);
+    res.status(result.statusCode).json(result.body);
+  } catch (error) {
+    console.error("Error in startEmbeddingWorkerProcess:", error);
+    res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : "Failed to start embedding worker",
+      ...getEmbeddingWorkerState(),
+    });
+  }
+}
+
+export async function stopEmbeddingWorkerProcess(_req: Request, res: Response): Promise<void> {
+  try {
+    embeddingAutoStopArmed = false;
+    stopEmbeddingAutoStopMonitor();
+    const result = await stopEmbeddingWorker();
+    res.json(result);
+  } catch (error) {
+    console.error("Error in stopEmbeddingWorkerProcess:", error);
+    res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : "Failed to stop embedding worker",
+      ...getEmbeddingWorkerState(),
+    });
+  }
+}
+
+export async function updateEmbeddingWorkerConfig(req: Request, res: Response): Promise<void> {
+  try {
+    const { maxWorkers, requiresRestart } = await setEmbeddingMaxWorkers(req.body?.maxWorkers);
+    res.json({
+      success: true,
+      requiresRestart,
+      message: requiresRestart
+        ? `Saved max parallel workers (${maxWorkers}). Restart embedding worker to apply.`
+        : `Max parallel workers set to ${maxWorkers}.`,
+      ...getEmbeddingWorkerState(),
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : `maxWorkers must be an integer between ${MIN_EMBEDDING_WORKERS} and ${MAX_EMBEDDING_WORKERS}.`,
+      ...getEmbeddingWorkerState(),
+    });
+  }
 }
 
 export async function startAiWorkerProcess(_req: Request, res: Response): Promise<void> {
