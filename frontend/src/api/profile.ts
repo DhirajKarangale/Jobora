@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { ENDPOINTS } from "./constants";
 import { api } from "./queries";
 
 export interface PublicProfileLink {
@@ -33,12 +34,12 @@ export interface ProfileTracksResponse {
 }
 
 export async function fetchPublicProfile(): Promise<PublicProfileSnapshot> {
-  const { data } = await api.get<PublicProfileSnapshot>("/profile/public");
+  const { data } = await api.get<PublicProfileSnapshot>(ENDPOINTS.PROFILE_PUBLIC);
   return data;
 }
 
 export async function fetchProfileTracks(): Promise<ProfileTracksResponse> {
-  const { data } = await api.get<ProfileTracksResponse>("/profile/tracks");
+  const { data } = await api.get<ProfileTracksResponse>(ENDPOINTS.PROFILE_TRACKS);
   return data;
 }
 
@@ -60,7 +61,7 @@ export interface ProfileHealthResponse {
 }
 
 export async function fetchProfileHealth(): Promise<ProfileHealthResponse> {
-  const { data } = await api.get<ProfileHealthResponse>("/profile/health");
+  const { data } = await api.get<ProfileHealthResponse>(ENDPOINTS.PROFILE_HEALTH);
   return data;
 }
 

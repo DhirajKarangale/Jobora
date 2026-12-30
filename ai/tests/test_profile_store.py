@@ -323,6 +323,53 @@ class TestCentralizedProfileStore(unittest.TestCase):
                 _sync_classifier_profile()
                 _sync_selector_profile()
 
+    def test_prompt_builders_render_without_attribute_errors(self):
+        from agents.eligibility.prompts import get_eligibility_prompt, get_structuring_prompt
+        from agents.resume_matching.prompts import get_resume_matching_prompt
+        from agents.resume_optimization.prompts import (
+            get_one_page_content_condense_prompt,
+            get_resume_rules_repair_prompt,
+            get_resume_slot_optimization_prompt,
+        )
+        from agents.resume_selection.prompts import get_resume_selection_prompt
+        from shared.resume_models import ResumeMatchEvaluation
+
+        jd = {
+            "role": "Software Engineer",
+            "required_core_skills": ["Python", "FastAPI"],
+            "location": "Pune",
+            "employment_type": "Full-time",
+        }
+        p_struct = get_structuring_prompt("Build APIs in Python and FastAPI.", job_role="Software Engineer", company="Acme")
+        self.assertIn("EXTRACTION RULES", p_struct)
+
+        p_elig = get_eligibility_prompt(jd, "Profile text", job_role="Software Engineer", company="Acme")
+        self.assertIn("STRICT Full-Time ONLY", p_elig)
+        self.assertIn("Intern/Part-Time/Contract/Freelance", p_elig)
+
+        p_sel = get_resume_selection_prompt(jd, "AI / MERN / Java summaries", job_role="Software Engineer", role_category="AI")
+        self.assertIn("fit_resume", p_sel)
+
+        p_match = get_resume_matching_prompt("AI", "Resume text", jd, {})
+        self.assertIn("EVIDENCE & CALIBRATION RULES", p_match)
+
+        ev = ResumeMatchEvaluation(
+            matching_score=80.0,
+            shortlisting_chances="MEDIUM",
+            selection_probability=70.0,
+            summary="Solid match.",
+        )
+        tpl = {"section_order": ["SKILLS", "WORK EXPERIENCE", "PROJECTS", "ACHIEVEMENTS", "EDUCATION"], "headline": "AI Engineer", "skills": [], "experience": [], "achievements": [], "projects": []}
+        p_opt = get_resume_slot_optimization_prompt("AI", tpl, jd, ev, "Profile truth")
+        self.assertIn("1-PAGE BUDGET", p_opt)
+
+        p_cond = get_one_page_content_condense_prompt(tpl, page_count=2)
+        self.assertIn("<= 145 chars", p_cond)
+        self.assertIn("<= 185 chars", p_cond)
+
+        p_rep = get_resume_rules_repair_prompt("\\documentclass{article}", ["Sample violation"])
+        self.assertIn("Sample violation", p_rep)
+
     def test_hot_reload_detects_profile_change(self):
         real_root = get_profile_root()
         old_env = os.environ.get("JOBORA_PROFILE_DIR")

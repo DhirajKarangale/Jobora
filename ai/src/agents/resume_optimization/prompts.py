@@ -225,7 +225,7 @@ def get_one_page_content_condense_prompt(
     }
     return f"""The rendered resume spilled onto {page_count} pages.
 Tighten wording across the longest bullets/summaries (by ~15-25% characters) so it fits on EXACTLY {_bd.target_pages} PAGE without dropping JD-aligned keywords, metrics, or inline link names.
-Preserve `section_order`, `headline`, `skills` labels (no trailing period), `experience` companies/roles/dates, `Summary: ` prefixes (end `.`), `achievements`, and `projects` titles. Keep bullets <= {_bd.bullet_max_chars} chars ending `.`. Plain ASCII + `**bold**` only (`|` ONLY in `headline`); plain `&`/`%`. Never emit `{_forb_chars}`.
+Preserve `section_order`, `headline`, `skills` labels (no trailing period), `experience` companies/roles/dates, `Summary: ` prefixes (end `.`), `achievements`, and `projects` titles. Keep ACHIEVEMENTS bullets <= {_bd.achievement_max_chars} chars, Summary lines <= {_bd.summary_max_chars} chars, and all bullets crisp (1-2 lines) ending `.`. Plain ASCII + `**bold**` only (`|` ONLY in `headline`); plain `&`/`%`. Never emit `{_forb_chars}`.
 
 CURRENT SLOTS:
 {json.dumps(compact_slots, separators=(",", ":"), ensure_ascii=False)}

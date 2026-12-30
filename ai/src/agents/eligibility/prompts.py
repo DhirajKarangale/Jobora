@@ -134,7 +134,14 @@ def get_eligibility_prompt(
         )
     _tier_lines.append('- "OTHER": ALWAYS role_category="OTHER", eligible="NO", match_tier="NO".')
     _tiers_block = "\n".join(_tier_lines)
-    _rej_emp = "/".join(e.title() for e in _pb.preferences.rejected_employment_types) or "Intern/Part-time/Contract/Freelance"
+    _allowed_emp = "/".join(_pb.preferences.employment_types) or "Full-Time"
+    _emp_reject_tokens = ("intern", "part-time", "contract", "freelance")
+    _rej_emp = "/".join(
+        t.title()
+        for t in _emp_reject_tokens
+        if any(t in s.lower() for s in _pb.job_rules.seniority_hard_reject)
+    )
+    _emp_policy_line = f"STRICT {_allowed_emp} ONLY" + (f" — reject {_rej_emp}" if _rej_emp else "")
 
     # Keep static instructions + candidate profile FIRST for provider prompt-prefix caching.
     return f"""You are a calibrated technical recruiter. Classify the job into EXACTLY ONE category by ACTUAL responsibilities & required_core_skills (NOT buzzwords) and judge eligibility:
@@ -152,7 +159,7 @@ ANTI-FALSE-POSITIVE & TRACK RULES:
 - Pure Python/Django/Flask (no AI), Go/Rust/Scala/Elixir/C++, PHP/Laravel, C#/.NET, Ruby/Rails, Mobile-only (Swift/iOS/Kotlin/Android/Flutter/RN), Data Eng (Spark/Databricks/Airflow/dbt without AI/ML), DevOps/SRE, QA/SDET, Embedded/AUTOSAR, Game/3D/Avatar/XR (Unity/Unreal/Three.js/WebGL), WebRTC/LiveKit/GStreamer, Robotics/ROS, Web3/Solidity, ERP/CRM/Low-code (Salesforce/SAP/ServiceNow/Shopify/UiPath/Power BI/Copilot Studio) -> "OTHER" (REJECT).
 - OR-alternatives (e.g., "Java / C++ / Python", "React / Angular / Vue") match if candidate holds any listed option.
 
-TIERED ELIGIBILITY (ALL TRACKS: STRICT Full-Time ONLY — reject {_rej_emp}):
+TIERED ELIGIBILITY (ALL TRACKS: {_emp_policy_line}):
 {_tiers_block}
 
 OUTPUT ONLY valid JSON (no markdown fences):

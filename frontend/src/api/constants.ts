@@ -34,6 +34,9 @@ export const ENDPOINTS = {
   EMAIL_GENERATIONS: "/api/email/generations",
   EMAIL_GENERATION: (id: string) => `/api/email/generations/${encodeURIComponent(id)}`,
   EMAIL_GENERATION_RETRY: (id: string) => `/api/email/generations/${encodeURIComponent(id)}/retry`,
+  PROFILE_PUBLIC: "/api/profile/public",
+  PROFILE_TRACKS: "/api/profile/tracks",
+  PROFILE_HEALTH: "/api/profile/health",
 };
 
 export const getApiUrl = (endpoint: string) => `${BASE_URL}${endpoint}`;
