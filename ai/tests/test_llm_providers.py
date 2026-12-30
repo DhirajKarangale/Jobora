@@ -69,9 +69,9 @@ class TestLLMConfigAndProviders(unittest.TestCase):
             "inferbase": "INFERBASE_API_KEY",
             "agnes": "AGNES_AI_API_KEY",
             "bazaarlink": "BAZAARLINK_API_KEY",
-            "nararouter": "NaraRouter_API_KEY",
-            "sealion": "SeaLion_API_KEY",
-            "tokenreply": "TokenReply_API_KEY",
+            "nararouter": "NARAROUTER_API_KEY",
+            "sealion": "SEALION_API_KEY",
+            "tokenreply": "TOKENREPLY_API_KEY",
             "horde": "Horde_API_KEY",
         }
         for name, env_var in expected_envs.items():
