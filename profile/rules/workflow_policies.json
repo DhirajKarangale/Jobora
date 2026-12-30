@@ -30,12 +30,16 @@
     "instahyre_apply_limit": 50,
     "linkedin_auto_apply_enabled": false,
     "naukri_skip_external_apply": true,
-    "job_portal_pagination": 1,
+    "job_portal_pagination": 3,
     "max_concurrent_portals": 5,
     "wait_time_ms": 2000,
     "wait_time_auto_apply_ms": 1000,
     "enabled_portals": [
-      "linkedin"
+      "linkedin",
+      "instahyre",
+      "wellfound",
+      "cutshort",
+      "naukri"
     ],
     "portal_domains": [
       "linkedin.com",
