@@ -8,6 +8,7 @@ import {
   FormField,
   MetaEditor,
   SectionCard,
+  ShadcnSelect,
   StringMapOfListsEditor,
   TagListEditor,
   ToggleRow,
@@ -181,26 +182,28 @@ export function SkillsEditor() {
                     placeholder="Search skill name, ID, alias, or track..."
                     className="h-8 text-xs flex-1 min-w-[200px]"
                   />
-                  <select
+                  <ShadcnSelect
                     value={evFilter}
-                    onChange={(e) => setEvFilter(e.target.value)}
-                    className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                  >
-                    <option value="all">All evidence levels</option>
-                    <option value="production">production</option>
-                    <option value="project">project</option>
-                    <option value="listed_only">listed_only</option>
-                  </select>
-                  <select
+                    onValueChange={setEvFilter}
+                    options={[
+                      { value: "all", label: "All evidence levels" },
+                      { value: "production", label: "production" },
+                      { value: "project", label: "project" },
+                      { value: "listed_only", label: "listed_only" },
+                    ]}
+                    className="min-w-[148px]"
+                    ariaLabel="Filter by evidence level"
+                  />
+                  <ShadcnSelect
                     value={catFilter}
-                    onChange={(e) => setCatFilter(e.target.value)}
-                    className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                  >
-                    <option value="all">All categories</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>{c.title}</option>
-                    ))}
-                  </select>
+                    onValueChange={setCatFilter}
+                    options={[
+                      { value: "all", label: "All categories" },
+                      ...categories.map((c) => ({ value: c.id, label: c.title })),
+                    ]}
+                    className="min-w-[148px]"
+                    ariaLabel="Filter by category"
+                  />
                 </div>
 
                 <div className="space-y-1.5">
@@ -265,17 +268,15 @@ export function SkillsEditor() {
                                 <Input value={sk.category} onChange={(e) => updateSkill({ ...sk, category: e.target.value })} className="h-8 text-xs font-mono" />
                               </FormField>
                               <FormField label="Evidence Level">
-                                <select
+                                <ShadcnSelect
                                   value={sk.evidence_level}
-                                  onChange={(e) =>
-                                    updateSkill({ ...sk, evidence_level: e.target.value as OwnedSkill["evidence_level"] })
+                                  onValueChange={(v) =>
+                                    updateSkill({ ...sk, evidence_level: v as OwnedSkill["evidence_level"] })
                                   }
-                                  className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                                >
-                                  <option value="production">production</option>
-                                  <option value="project">project</option>
-                                  <option value="listed_only">listed_only</option>
-                                </select>
+                                  options={["production", "project", "listed_only"]}
+                                  className="w-full"
+                                  ariaLabel="Evidence Level"
+                                />
                               </FormField>
                               <FormField label="Rating (1-5)">
                                 <Input

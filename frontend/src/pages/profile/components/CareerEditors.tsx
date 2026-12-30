@@ -9,6 +9,7 @@ import {
   FormField,
   MetaEditor,
   SectionCard,
+  ShadcnSelect,
   TagListEditor,
   ToggleRow,
   type ProvenanceMeta,
@@ -228,18 +229,15 @@ export function ExperienceEditor() {
                               onChange={(v) => updateRole(rIdx, { ...role, is_internship: Boolean(v) })}
                             />
                             <FormField label="Status">
-                              <select
+                              <ShadcnSelect
                                 value={role.status}
-                                onChange={(e) =>
-                                  updateRole(rIdx, { ...role, status: e.target.value as ExperienceRole["status"] })
+                                onValueChange={(v) =>
+                                  updateRole(rIdx, { ...role, status: v as ExperienceRole["status"] })
                                 }
-                                className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                              >
-                                <option value="verified">verified</option>
-                                <option value="unverified">unverified</option>
-                                <option value="draft">draft</option>
-                                <option value="deprecated">deprecated</option>
-                              </select>
+                                options={["verified", "unverified", "draft", "deprecated"]}
+                                className="w-full"
+                                ariaLabel="Status"
+                              />
                             </FormField>
                             <FormField label="Last Verified">
                               <Input type="date" value={role.last_verified} onChange={(e) => updateRole(rIdx, { ...role, last_verified: e.target.value })} className="h-8 text-xs font-mono" />
@@ -806,27 +804,22 @@ export function ProjectsEditor() {
                               <Input value={p.year} onChange={(e) => updateProject(idx, { ...p, year: e.target.value })} className="h-8 text-xs font-mono" />
                             </FormField>
                             <FormField label="Primary URL Key">
-                              <select
+                              <ShadcnSelect
                                 value={p.primary_url_key}
-                                onChange={(e) => updateProject(idx, { ...p, primary_url_key: e.target.value })}
-                                className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs font-mono"
-                              >
-                                {Object.keys(p.urls ?? {}).map((k) => (
-                                  <option key={k} value={k}>{k}</option>
-                                ))}
-                              </select>
+                                onValueChange={(v) => updateProject(idx, { ...p, primary_url_key: v })}
+                                options={Object.keys(p.urls ?? {})}
+                                className="w-full font-mono"
+                                ariaLabel="Primary URL Key"
+                              />
                             </FormField>
                             <FormField label="Status">
-                              <select
+                              <ShadcnSelect
                                 value={p.status}
-                                onChange={(e) => updateProject(idx, { ...p, status: e.target.value as ProjectItem["status"] })}
-                                className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                              >
-                                <option value="verified">verified</option>
-                                <option value="unverified">unverified</option>
-                                <option value="draft">draft</option>
-                                <option value="deprecated">deprecated</option>
-                              </select>
+                                onValueChange={(v) => updateProject(idx, { ...p, status: v as ProjectItem["status"] })}
+                                options={["verified", "unverified", "draft", "deprecated"]}
+                                className="w-full"
+                                ariaLabel="Status"
+                              />
                             </FormField>
                           </div>
 
@@ -1163,17 +1156,20 @@ export function AchievementsEditor() {
                 title={`Achievements & Certifications (${filteredItems.length})`}
                 actions={
                   <>
-                    <select
+                    <ShadcnSelect
+                      size="sm"
                       value={kindFilter}
-                      onChange={(e) => setKindFilter(e.target.value)}
-                      className="h-7 rounded-md border border-input bg-background px-2 text-xs"
-                    >
-                      <option value="all">All kinds</option>
-                      <option value="certification">certification</option>
-                      <option value="award">award</option>
-                      <option value="open_source">open_source</option>
-                      <option value="hackathon">hackathon</option>
-                    </select>
+                      onValueChange={setKindFilter}
+                      options={[
+                        { value: "all", label: "All kinds" },
+                        { value: "certification", label: "certification" },
+                        { value: "award", label: "award" },
+                        { value: "open_source", label: "open_source" },
+                        { value: "hackathon", label: "hackathon" },
+                      ]}
+                      className="min-w-[126px]"
+                      ariaLabel="Filter by kind"
+                    />
                     <Button
                       type="button"
                       size="xs"
@@ -1245,32 +1241,27 @@ export function AchievementsEditor() {
                             <Input value={item.title} onChange={(e) => updateItem({ ...item, title: e.target.value })} className="h-8 text-xs" />
                           </FormField>
                           <FormField label="Kind">
-                            <select
+                            <ShadcnSelect
                               value={item.kind}
-                              onChange={(e) => updateItem({ ...item, kind: e.target.value as AchievementItem["kind"] })}
-                              className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                            >
-                              <option value="certification">certification</option>
-                              <option value="award">award</option>
-                              <option value="open_source">open_source</option>
-                              <option value="hackathon">hackathon</option>
-                            </select>
+                              onValueChange={(v) => updateItem({ ...item, kind: v as AchievementItem["kind"] })}
+                              options={["certification", "award", "open_source", "hackathon"]}
+                              className="w-full"
+                              ariaLabel="Kind"
+                            />
                           </FormField>
                           <FormField label="Participation Level">
-                            <select
+                            <ShadcnSelect
                               value={item.participation_level}
-                              onChange={(e) =>
+                              onValueChange={(v) =>
                                 updateItem({
                                   ...item,
-                                  participation_level: e.target.value as AchievementItem["participation_level"],
+                                  participation_level: v as AchievementItem["participation_level"],
                                 })
                               }
-                              className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                            >
-                              {["certified", "winner", "finalist", "selected", "ranked", "published", "participant"].map((opt) => (
-                                <option key={opt} value={opt}>{opt}</option>
-                              ))}
-                            </select>
+                              options={["certified", "winner", "finalist", "selected", "ranked", "published", "participant"]}
+                              className="w-full"
+                              ariaLabel="Participation Level"
+                            />
                           </FormField>
                           <FormField label="Issuer">
                             <Input value={item.issuer ?? ""} onChange={(e) => updateItem({ ...item, issuer: e.target.value || null })} className="h-8 text-xs" />
@@ -1282,16 +1273,13 @@ export function AchievementsEditor() {
                             <Input type="number" min={1} value={item.highlight_priority} onChange={(e) => updateItem({ ...item, highlight_priority: Number(e.target.value) })} className="h-8 text-xs font-mono" />
                           </FormField>
                           <FormField label="Status">
-                            <select
+                            <ShadcnSelect
                               value={item.status}
-                              onChange={(e) => updateItem({ ...item, status: e.target.value as AchievementItem["status"] })}
-                              className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                            >
-                              <option value="verified">verified</option>
-                              <option value="unverified">unverified</option>
-                              <option value="draft">draft</option>
-                              <option value="deprecated">deprecated</option>
-                            </select>
+                              onValueChange={(v) => updateItem({ ...item, status: v as AchievementItem["status"] })}
+                              options={["verified", "unverified", "draft", "deprecated"]}
+                              className="w-full"
+                              ariaLabel="Status"
+                            />
                           </FormField>
                         </div>
 

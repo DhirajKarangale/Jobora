@@ -4,6 +4,13 @@ import { Play, CheckCircle2, Trash2, ShieldAlert, CheckSquare, ExternalLink, Che
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { TableSkeleton } from "@/components/LoadingState";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DeleteAllButton } from "@/components/DeleteAllButton";
@@ -608,19 +615,29 @@ export function JobFinder() {
               >
                 Max Workers
               </label>
-              <select
-                id="embedding-max-workers"
+              <Select
                 value={effectiveMaxEmbWorkers}
-                onChange={(e) => setMaxEmbWorkersInput(e.target.value)}
+                onValueChange={(value) => {
+                  if (value !== null) setMaxEmbWorkersInput(value);
+                }}
                 disabled={isUpdatingEmbeddingConfig}
-                className="bg-background border border-border rounded-lg px-2 py-1 text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                modal={false}
               >
-                {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                  <option key={n} value={String(n)}>
-                    {n}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  id="embedding-max-workers"
+                  aria-label="Maximum parallel embedding workers"
+                  className="min-w-[68px] h-8 font-bold tabular-nums bg-background"
+                >
+                  <SelectValue>{() => effectiveMaxEmbWorkers}</SelectValue>
+                </SelectTrigger>
+                <SelectContent align="start" className="min-w-[88px]">
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                    <SelectItem key={n} value={String(n)} className="font-semibold tabular-nums">
+                      {n}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Button
                 type="button"
                 variant="outline"

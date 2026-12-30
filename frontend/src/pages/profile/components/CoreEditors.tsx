@@ -8,6 +8,7 @@ import {
   FormField,
   MetaEditor,
   SectionCard,
+  ShadcnSelect,
   TagListEditor,
   ToggleRow,
   type ProvenanceMeta,
@@ -560,23 +561,21 @@ export function PrivateEditor() {
                         />
                       </FormField>
                       <FormField label="Default Action">
-                        <select
+                        <ShadcnSelect
                           value={eeo.default_action}
-                          onChange={(e) =>
+                          onValueChange={(v) =>
                             onChange({
                               ...data,
                               eeo_demographics: {
                                 ...data.eeo_demographics,
-                                [key]: { ...eeo, default_action: e.target.value as EeoField["default_action"] },
+                                [key]: { ...eeo, default_action: v as EeoField["default_action"] },
                               },
                             })
                           }
-                          className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                        >
-                          <option value="answer">answer</option>
-                          <option value="prefer_not_to_say">prefer_not_to_say</option>
-                          <option value="skip">skip</option>
-                        </select>
+                          options={["answer", "prefer_not_to_say", "skip"]}
+                          className="w-full"
+                          ariaLabel="Default Action"
+                        />
                       </FormField>
                     </div>
                     <FormField label="Preferred Options">
@@ -828,19 +827,15 @@ export function EducationEditor() {
                         <Input value={entry.degree_short} onChange={(e) => updateEntry(idx, { ...entry, degree_short: e.target.value })} className="h-8 text-xs" />
                       </FormField>
                       <FormField label="Degree Level">
-                        <select
+                        <ShadcnSelect
                           value={entry.degree_level}
-                          onChange={(e) =>
-                            updateEntry(idx, { ...entry, degree_level: e.target.value as EducationEntry["degree_level"] })
+                          onValueChange={(v) =>
+                            updateEntry(idx, { ...entry, degree_level: v as EducationEntry["degree_level"] })
                           }
-                          className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                        >
-                          <option value="high_school">high_school</option>
-                          <option value="diploma">diploma</option>
-                          <option value="bachelor">bachelor</option>
-                          <option value="master">master</option>
-                          <option value="phd">phd</option>
-                        </select>
+                          options={["high_school", "diploma", "bachelor", "master", "phd"]}
+                          className="w-full"
+                          ariaLabel="Degree Level"
+                        />
                       </FormField>
                       <FormField label="Field of Study">
                         <Input value={entry.field_of_study} onChange={(e) => updateEntry(idx, { ...entry, field_of_study: e.target.value })} className="h-8 text-xs" />
@@ -912,18 +907,15 @@ export function EducationEditor() {
                         onChange={(v) => updateEntry(idx, { ...entry, is_premier_institute: Boolean(v) })}
                       />
                       <FormField label="Status">
-                        <select
+                        <ShadcnSelect
                           value={entry.status}
-                          onChange={(e) =>
-                            updateEntry(idx, { ...entry, status: e.target.value as EducationEntry["status"] })
+                          onValueChange={(v) =>
+                            updateEntry(idx, { ...entry, status: v as EducationEntry["status"] })
                           }
-                          className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                        >
-                          <option value="verified">verified</option>
-                          <option value="unverified">unverified</option>
-                          <option value="draft">draft</option>
-                          <option value="deprecated">deprecated</option>
-                        </select>
+                          options={["verified", "unverified", "draft", "deprecated"]}
+                          className="w-full"
+                          ariaLabel="Status"
+                        />
                       </FormField>
                       <FormField label="Last Verified">
                         <Input type="date" value={entry.last_verified} onChange={(e) => updateEntry(idx, { ...entry, last_verified: e.target.value })} className="h-8 text-xs font-mono" />

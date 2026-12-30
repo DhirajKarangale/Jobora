@@ -10,6 +10,7 @@ import {
   FormField,
   MetaEditor,
   SectionCard,
+  ShadcnSelect,
   StringMapOfListsEditor,
   TagListEditor,
   ToggleRow,
@@ -311,26 +312,24 @@ export function JobRulesEditor() {
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
                       <FormField label="Category">
-                        <select
+                        <ShadcnSelect
                           value={spec.category}
-                          onChange={(e) =>
+                          onValueChange={(v) =>
                             onChange({
                               ...data,
                               employment_type_catalog: {
                                 ...data.employment_type_catalog,
                                 [k]: {
                                   ...spec,
-                                  category: e.target.value as (typeof spec)["category"],
+                                  category: v as (typeof spec)["category"],
                                 },
                               },
                             })
                           }
-                          className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                        >
-                          {["permanent", "contract", "internship", "part_time", "freelance", "temporary"].map((c) => (
-                            <option key={c} value={c}>{c}</option>
-                          ))}
-                        </select>
+                          options={["permanent", "contract", "internship", "part_time", "freelance", "temporary"]}
+                          className="w-full"
+                          ariaLabel="Category"
+                        />
                       </FormField>
                       <FormField label="LinkedIn f_JT Code">
                         <Input
@@ -746,15 +745,14 @@ export function TracksEditor({ availableTemplates }: { availableTemplates: strin
                 <div className="flex items-center gap-2 flex-wrap">
                   <div className="flex items-center gap-1.5 text-xs">
                     <span className="text-muted-foreground font-medium">Fallback:</span>
-                    <select
+                    <ShadcnSelect
+                      size="sm"
                       value={data.fallback_track}
-                      onChange={(e) => onChange({ ...data, fallback_track: e.target.value })}
-                      className="h-7 rounded-md border border-input bg-background px-2 text-xs font-mono"
-                    >
-                      {trackIds.map((id) => (
-                        <option key={id} value={id}>{id}</option>
-                      ))}
-                    </select>
+                      onValueChange={(v) => onChange({ ...data, fallback_track: v })}
+                      options={trackIds}
+                      className="min-w-[112px] font-mono"
+                      ariaLabel="Fallback track"
+                    />
                   </div>
                   <Input
                     value={newTrackId}
@@ -1095,19 +1093,18 @@ export function AutoApplyRulesEditor() {
             <SectionCard title="Auto-Apply Policy & Live Rule Tester">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
                 <FormField label="Unmatched Question Policy">
-                  <select
+                  <ShadcnSelect
                     value={data.unmatched_policy}
-                    onChange={(e) =>
+                    onValueChange={(v) =>
                       onChange({
                         ...data,
-                        unmatched_policy: e.target.value as AutoApplyData["unmatched_policy"],
+                        unmatched_policy: v as AutoApplyData["unmatched_policy"],
                       })
                     }
-                    className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                  >
-                    <option value="skip_and_flag">skip_and_flag</option>
-                    <option value="manual_review">manual_review</option>
-                  </select>
+                    options={["skip_and_flag", "manual_review"]}
+                    className="w-full"
+                    ariaLabel="Unmatched Question Policy"
+                  />
                 </FormField>
                 <FormField label="Test a Form Question (first matching rule wins)" className="md:col-span-2">
                   <div className="relative flex items-center">
@@ -1181,26 +1178,26 @@ export function AutoApplyRulesEditor() {
                   placeholder="Search ID, pattern, value_ref, note..."
                   className="h-8 text-xs flex-1 min-w-[200px]"
                 />
-                <select
+                <ShadcnSelect
                   value={catFilter}
-                  onChange={(e) => setCatFilter(e.target.value)}
-                  className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                >
-                  <option value="all">All categories</option>
-                  {categories.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-                <select
+                  onValueChange={setCatFilter}
+                  options={[
+                    { value: "all", label: "All categories" },
+                    ...categories.map((c) => ({ value: c, label: c })),
+                  ]}
+                  className="min-w-[140px]"
+                  ariaLabel="Filter by category"
+                />
+                <ShadcnSelect
                   value={polFilter}
-                  onChange={(e) => setPolFilter(e.target.value)}
-                  className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                >
-                  <option value="all">All policies</option>
-                  {policies.map((p) => (
-                    <option key={p} value={p}>{p}</option>
-                  ))}
-                </select>
+                  onValueChange={setPolFilter}
+                  options={[
+                    { value: "all", label: "All policies" },
+                    ...policies.map((p) => ({ value: p, label: p })),
+                  ]}
+                  className="min-w-[140px]"
+                  ariaLabel="Filter by policy"
+                />
               </div>
 
               <div className="space-y-2 max-h-[600px] overflow-y-auto pr-1 custom-scrollbar">
@@ -1258,20 +1255,18 @@ export function AutoApplyRulesEditor() {
                               />
                             </FormField>
                             <FormField label="Verification Policy">
-                              <select
+                              <ShadcnSelect
                                 value={rule.verification_policy}
-                                onChange={(e) =>
+                                onValueChange={(v) =>
                                   updateRule({
                                     ...rule,
-                                    verification_policy: e.target.value as AutoApplyRule["verification_policy"],
+                                    verification_policy: v as AutoApplyRule["verification_policy"],
                                   })
                                 }
-                                className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
-                              >
-                                {policies.map((p) => (
-                                  <option key={p} value={p}>{p}</option>
-                                ))}
-                              </select>
+                                options={policies}
+                                className="w-full"
+                                ariaLabel="Verification Policy"
+                              />
                             </FormField>
                           </div>
                           <FormField label="Regex Pattern">

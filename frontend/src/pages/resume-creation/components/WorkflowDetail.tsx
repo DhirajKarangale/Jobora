@@ -19,6 +19,13 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { LoadingBar } from "@/components/LoadingState";
@@ -313,18 +320,34 @@ export function WorkflowDetail({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-amber-500/20">
                 <div className="flex items-center gap-2 text-xs">
                   <span className="font-semibold text-muted-foreground">Resume track to use:</span>
-                  <select
+                  <Select
                     value={activeProfile}
                     disabled={isDeciding}
-                    onChange={(e) => setSelectedOverrideProfile(e.target.value)}
-                    className="h-8 px-2.5 rounded-md border border-border bg-background text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+                    onValueChange={(value) => {
+                      if (value !== null) setSelectedOverrideProfile(value);
+                    }}
+                    modal={false}
                   >
-                    {resumeProfiles.map((p) => (
-                      <option key={p} value={p}>
-                        {trackMap.get(p) || p} {p === workflow.selectedProfile ? "(Suggested Fallback)" : ""}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      aria-label="Resume track to use"
+                      className="min-w-[200px] h-8 font-semibold bg-background border-border"
+                    >
+                      <SelectValue>
+                        {() =>
+                          `${trackMap.get(activeProfile) || activeProfile}${
+                            activeProfile === workflow.selectedProfile ? " (Suggested Fallback)" : ""
+                          }`
+                        }
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent align="start" className="min-w-[220px]">
+                      {resumeProfiles.map((p) => (
+                        <SelectItem key={p} value={p}>
+                          {trackMap.get(p) || p} {p === workflow.selectedProfile ? "(Suggested Fallback)" : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <div className="flex items-center gap-2">

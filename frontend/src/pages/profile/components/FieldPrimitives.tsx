@@ -5,7 +5,76 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+
+export interface SelectOption {
+  value: string;
+  label: string;
+}
+
+export function ShadcnSelect({
+  value,
+  onValueChange,
+  options,
+  placeholder = "Select...",
+  size = "default",
+  disabled = false,
+  className,
+  contentClassName,
+  ariaLabel,
+  id,
+}: {
+  value: string;
+  onValueChange: (value: string) => void;
+  options: readonly (string | SelectOption)[];
+  placeholder?: string;
+  size?: "sm" | "default";
+  disabled?: boolean;
+  className?: string;
+  contentClassName?: string;
+  ariaLabel?: string;
+  id?: string;
+}) {
+  const normalized: SelectOption[] = React.useMemo(
+    () => options.map((opt) => (typeof opt === "string" ? { value: opt, label: opt } : opt)),
+    [options]
+  );
+  const selected = normalized.find((opt) => opt.value === value);
+
+  return (
+    <Select
+      value={value}
+      onValueChange={(next) => {
+        if (next !== null) onValueChange(next);
+      }}
+      disabled={disabled}
+      modal={false}
+    >
+      <SelectTrigger
+        id={id}
+        size={size}
+        aria-label={ariaLabel}
+        className={cn("bg-background", className)}
+      >
+        <SelectValue>{() => selected?.label ?? (value || placeholder)}</SelectValue>
+      </SelectTrigger>
+      <SelectContent align="start" className={contentClassName}>
+        {normalized.map((opt) => (
+          <SelectItem key={opt.value} value={opt.value}>
+            {opt.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
 
 export interface ProvenanceMeta {
   id: string;
@@ -100,18 +169,18 @@ export function ToggleRow({
           <div className="text-xs font-medium text-foreground">{label}</div>
           {description && <div className="text-[11px] text-muted-foreground">{description}</div>}
         </div>
-        <select
+        <ShadcnSelect
+          size="sm"
           value={checked === true ? "true" : checked === false ? "false" : "null"}
-          onChange={(e) => {
-            const v = e.target.value;
-            onChange(v === "true" ? true : v === "false" ? false : null);
-          }}
-          className="h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground"
-        >
-          <option value="true">Yes (true)</option>
-          <option value="false">No (false)</option>
-          <option value="null">Unset (null)</option>
-        </select>
+          onValueChange={(v) => onChange(v === "true" ? true : v === "false" ? false : null)}
+          options={[
+            { value: "true", label: "Yes (true)" },
+            { value: "false", label: "No (false)" },
+            { value: "null", label: "Unset (null)" },
+          ]}
+          className="min-w-[116px]"
+          ariaLabel={label}
+        />
       </div>
     );
   }
@@ -470,18 +539,15 @@ export function MetaEditor({
           />
         </FormField>
         <FormField label="Status">
-          <select
+          <ShadcnSelect
             value={meta.status ?? "verified"}
-            onChange={(e) =>
-              onChange({ ...meta, status: e.target.value as ProvenanceMeta["status"] })
+            onValueChange={(v) =>
+              onChange({ ...meta, status: v as ProvenanceMeta["status"] })
             }
-            className="w-full h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-          >
-            <option value="verified">verified</option>
-            <option value="unverified">unverified</option>
-            <option value="draft">draft</option>
-            <option value="deprecated">deprecated</option>
-          </select>
+            options={["verified", "unverified", "draft", "deprecated"]}
+            className="w-full"
+            ariaLabel="Status"
+          />
         </FormField>
         <FormField label="Last Verified (YYYY-MM-DD)">
           <Input
