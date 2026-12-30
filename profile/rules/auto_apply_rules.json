@@ -12,18 +12,6 @@
       "category": "experience",
       "pattern": "\\bhow\\s*m(?:a?n|n?a)y\\s+(?:y(?:e+a+r+e*s{0,2}|e+r+a*s{0,2}|a+e+r+s{0,2}|r+e+a*s{0,2}|e+a+s|a+r+s{0,2})|yrs?)(?:\\s*\\(\\s*s\\s*\\)|\\/s)?(?=$|[^a-z0-9])",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "2 years and 0 month",
-        "2 years and 0 months",
-        "2 years",
-        "2",
-        "2+",
-        "2-3",
-        "2-4",
-        "2 to 4",
-        "1-3",
-        "1 to 3"
-      ],
       "value_ref": "computed.experience.full_time_years_int"
     },
     {
@@ -31,14 +19,6 @@
       "category": "experience",
       "pattern": "\\badditional\\s+months?.*experience",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "1 month",
-        "1",
-        "1 months",
-        "0 month",
-        "0",
-        "0 months"
-      ],
       "value_ref": "computed.experience.additional_months"
     },
     {
@@ -46,10 +26,6 @@
       "category": "experience",
       "pattern": "(?:how\\s+many\\s+months?|total\\s+months?|months?\\s+of|in\\s+months?).*experience|experience.*\\bin\\s+months?",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "24",
-        "24 months"
-      ],
       "value_ref": "computed.experience.full_time_months"
     },
     {
@@ -236,12 +212,6 @@
       "category": "availability",
       "pattern": "^(?!.*(?:how\\s+many\\s+days|number\\s+of\\s+days|\\bin\\s+days\\b|notice\\s+period\\s*\\(?(?:in\\s+)?days|\\blast\\s+working\\b|\\blwd\\b|\\bstart\\s+date\\b)).*(?:(?:\\b(?:im{1,2}(?:e|i)?d(?:i|e)?a?t(?:e|ely|ly|ley|y)?|urgent(?:ly)?|early)\\b|\\basap\\b|right\\s+away|short\\s+notice).*?(?:\\bjoin(?:er|ing|ng|g)?\\b|start|availab|onboard|relocat|notice)|(?:\\bjoin(?:er|ing|ng|g)?\\b|start|availab|onboard|can\\s+you\\s+join|will\\s+you.*?\\bjoin|would\\s+you.*?\\bjoin|are\\s+you\\s+able\\s+to\\s+join|ready\\s+to\\s+join).*?(?:\\b(?:im{1,2}(?:e|i)?d(?:i|e)?a?t(?:e|ely|ly|ley|y)?|urgent(?:ly)?|early)\\b|\\basap\\b|right\\s+away|short\\s+notice)|\\b(?:im{1,2}(?:e|i)?d(?:i|e)?a?t(?:e|ely|ly|ley|y)?|urgent)\\s+join(?:er|ing|ng|g)?\\b)",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "No",
-        "30 days",
-        "30 Days",
-        "1 Month"
-      ],
       "value_ref": "private.availability.is_immediate_joiner",
       "note": "Matches only immediate/urgent/ASAP joiner questions; bound to private.availability.is_immediate_joiner."
     },
@@ -250,14 +220,6 @@
       "category": "availability",
       "pattern": "^(?![\\s\\S]*(?:\\b(?:how\\s+many|number\\s+of|what\\s+(?:is|are)|mention|enter|provide|specify|last\\s+working|lwd)\\b|(?<!<)\\s*>\\s*\\d|\\b(?:more|greater|longer|higher|over|above)\\s+than\\b|\\bexceed(?:s|ing)?\\b))[\\s\\S]*(?:\\b(?:is|was)\\s+(?:your\\s+|the\\s+|current\\s+)?notice\\s*period\\s+(?:(?:is|of|under|within|up\\s*to|less\\s+than|at\\s+most|equal\\s+to|or\\s+less|not\\s+more\\s+than|no\\s+more\\s+than|negotiable|buy-?out)\\b|(?:<=|=<|≤)|\\d+\\s*(?:[-–—]|to\\s+)?\\d*\\s*(?:days?|weeks?|months?)\\b)|(?:(?:<=|=<|≤)|\\b(?:less\\s+than|under|within|up\\s*to|at\\s+most|not\\s+more\\s+than|no\\s+more\\s+than))\\s*\\d+\\s*(?:days?|weeks?|months?)?\\s*(?:of\\s+)?notice\\s*period\\b|\\bnotice\\s*period\\s*(?:is\\s+)?(?:of\\s+)?(?:(?:<=|=<|≤)|\\d+\\s*(?:days?|weeks?|months?)\\s+or\\s+less\\b|\\b(?:less\\s+than|under|within|up\\s*to|at\\s+most|not\\s+more\\s+than|no\\s+more\\s+than)\\s*(?:or\\s+equal\\s+to\\s*)?\\d+\\s*(?:days?|weeks?|months?)\\b)|\\b(?:do\\s+you\\s+have|have\\s+you\\s+got)\\s+(?:a\\s+)?notice\\s*period\\s+(?:of\\s+)?(?:(?:<=|=<|≤)|\\b(?:less\\s+than|under|within|up\\s*to)\\b|\\d+\\s*(?:days?|weeks?|months?)\\s+or\\s+less\\b)|\\b(?:can|could|are|will|would)\\s+(?:you\\s+)?(?:be\\s+able\\s+to\\s+)?join(?:er|ing|ng|g)?\\s+(?:in|within)\\s+(?:\\d+|one|two|three|four|fifteen|thirty|a)\\s*(?:weeks?|days?|months?)\\b)",
       "verification_policy": "computed_availability_check",
-      "preferred_options": [
-        "Yes",
-        "Yes, 30 days or less",
-        "30 days or less",
-        "Less than 30 days",
-        "1 Month",
-        "30 days"
-      ],
       "note": "Dynamically compares requested days/weeks/months against private.availability.notice_period_days."
     },
     {
@@ -278,32 +240,15 @@
       "category": "availability",
       "pattern": "^(?!.*(?:\\b(?:im(?:me|mi|e|m)?d(?:i|e)?at(?:e|ely)?|urgent(?:ly)?)\\b|joiner|\\basap\\b|currently\\s+serving|\\bserving\\b)).*(?:start\\s+date|joining\\s+date|date\\s+(?:you\\s+)?can\\s+(?:join|start)|available\\s+from\\s+date|availability\\s+date)",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "30 Days",
-        "30 days",
-        "30",
-        "1 Month",
-        "1 month"
-      ],
       "value_ref": "private.availability.last_working_day.ddmmyyyy",
       "fallback_ref": "private.availability.last_working_day.mmddyyyy",
-      "note": "Fixed: returns actual LWD date rather than notice_period_days integer."
+      "note": "Returns actual LWD date formatted dynamically from private.availability.last_working_day."
     },
     {
       "id": "availability_last_working_day",
       "category": "availability",
       "pattern": "last\\s+working\\s+(?:day|date)|\\blwd\\b|last\\s+day\\s+of\\s+(?:work|employment)|official\\s+last\\s+day|end\\s+date.*(?:current|employment)",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "3 Feb 2027",
-        "03/02/2027",
-        "02/03/2027",
-        "February 3, 2027",
-        "3rd February 2027",
-        "03 Feb 2027",
-        "Feb 2027",
-        "February 2027"
-      ],
       "value_ref": "private.availability.last_working_day.ddmmyyyy",
       "fallback_ref": "private.availability.last_working_day.mmddyyyy"
     },
@@ -312,13 +257,6 @@
       "category": "availability",
       "pattern": "^(?!.*\\b(?:on-?site|hybrid|shift|travel|relocat|work\\s+(?:in|from|weekends|night))\\b).*(?:(?:(?:in|within)\\s+)?how\\s+many\\s+days.*?(?:join|start|availab|avaialb|begin|fill|onboard|report|remain)|(?:join|start).*?(?:(?:in|within)\\s+)?how\\s+many\\s+days|number\\s+of\\s+days.*?(?:join|start|availab|avaialb|notice|remain)|how\\s+soon.*?(?:join|fill|start|begin)|notice\\s*period|\\bin\\s+days\\b|(?:from\\s+)?when\\s+(?:you\\s+(?:are|can|will)|are\\s+you|can\\s+you|will\\s+you).*?(?:join|start|availab|avaialb|avaliab|onboard|begin)|(?:from\\s+when|earliest).*?(?:availab|avaialb|avaliab|join|start|onboard)|^(?!are\\s+you\\b).*?(?:availab|avaialb|avaliab)\\w*\\s+to\\s+(?:join|start)|what\\s+is\\s+your\\s+availability|joining\\s+(?:time|timeline|window))",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "30 Days",
-        "30 days",
-        "30",
-        "1 Month",
-        "1 month"
-      ],
       "value_ref": "private.availability.notice_period_days"
     },
     {
@@ -333,19 +271,6 @@
       "category": "experience",
       "pattern": "total.*professional.*(?:experi[ae]nce|expri[ae]nce|experince|expereince|expeirence|expirience|expreience)|\\b(?:y(?:e+a+r+e*s{0,2}|e+r+a*s{0,2}|a+e+r+s{0,2}|r+e+a*s{0,2}|e+a+s|a+r+s{0,2})|yrs?).*(?:experi[ae]nce|expri[ae]nce|experince|expereince|expeirence|expirience|expreience)|(?:experi[ae]nce|expri[ae]nce|experince|expereince|expeirence|expirience|expreience).*\\b(?:y(?:e+a+r+e*s{0,2}|e+r+a*s{0,2}|a+e+r+s{0,2}|r+e+a*s{0,2}|e+a+s|a+r+s{0,2})|yrs?)|total\\s+exp\\b|relevant\\s+(?:experi[ae]nce|expri[ae]nce|experince|expereince|expeirence|expirience|expreience)",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "2 years and 0 month",
-        "2 years and 0 months",
-        "2 years",
-        "2",
-        "2+",
-        "2-3",
-        "2-4",
-        "2 to 4",
-        "1-3",
-        "1 to 3",
-        "Yes"
-      ],
       "value_ref": "computed.experience.full_time_years_int"
     },
     {
@@ -353,7 +278,7 @@
       "category": "compensation",
       "pattern": "(?:comfortable|ok|okay|fine|willing|open|agree|within|acceptable|match).*?(?:budgeted|salary\\s+range|compensation\\s+range|pay\\s+range|ctc\\s+range|\\bincome\\b\\s+range)|budgeted\\s+range",
       "verification_policy": "manual_review",
-      "note": "Requires checking JD budget against expected CTC (16-18 LPA)."
+      "note": "Requires checking JD budget against job_rules.portal_search.expected_ctc."
     },
     {
       "id": "ctc_breakdown",
@@ -416,9 +341,6 @@
       "category": "education",
       "pattern": "year\\s+pass\\s+out|graduation\\s+year|year\\s+of\\s+graduation|passing\\s+year|(?:when|what\\s+year).*?(?:graduate|complete.*degree)",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "2024"
-      ],
       "value_ref": "computed.education.graduation_year"
     },
     {
@@ -459,9 +381,7 @@
       "category": "education",
       "pattern": "^(?!.*(?:highest|which|what\\s+is\\s+your|bachelor|year|when|graduate\\s+or)).*(?:do\\s+you\\s+have|have\\s+you\\s+completed|completed|hold\\s+a|pursuing)?\\s*(?:a\\s+)?\\b(?:masters?|doctorate|phd|m\\.sc|m\\.a\\.|m\\.tech|mba|post[\\s-]?grad)\\b",
       "verification_policy": "verified_fact",
-      "numeric_value": "No",
-      "text_value": "No",
-      "dropdown_value": "No"
+      "value_ref": "computed.education.has_postgrad"
     },
     {
       "id": "edu_completed_bachelor",
@@ -474,9 +394,7 @@
         "Graduate",
         "Yes, completed"
       ],
-      "numeric_value": "Yes",
-      "text_value": "Yes",
-      "dropdown_value": "Yes"
+      "value_ref": "computed.education.has_bachelor"
     },
     {
       "id": "edu_has_bachelor",
@@ -489,23 +407,13 @@
         "Completed",
         "Graduate"
       ],
-      "numeric_value": "Yes",
-      "text_value": "Yes",
-      "dropdown_value": "Yes"
+      "value_ref": "computed.education.has_bachelor"
     },
     {
       "id": "rating_1_to_5",
       "category": "ratings",
       "pattern": "(?:scale(?:\\s+of)?\\s*1\\s*(?:[-–—]|to)\\s*5\\b|(?<!\\d)1\\s*(?:[-–—]|to)\\s*5\\b(?!\\d|\\s*(?:years?|days?|months?|sentences?|words?))|out\\s+of\\s+5\\b)",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "4",
-        "4/5",
-        "4 - Good",
-        "4 - Advanced",
-        "4 - Proficient",
-        "4 out of 5"
-      ],
       "value_ref": "preferences.self_ratings.scale_1_to_5"
     },
     {
@@ -513,15 +421,6 @@
       "category": "ratings",
       "pattern": "(?:scale(?:\\s+of)?\\s*1\\s*(?:[-–—]|to)\\s*10\\b|(?<!\\d)1\\s*(?:[-–—]|to)\\s*10\\b(?!\\d|\\s*(?:years?|days?|months?|sentences?|words?))|out\\s+of\\s+10\\b|rate.*?(?:scale|1\\s*(?:[-–—]|to)\\s*10|skills?)|rating.*?(?:scale|1\\s*(?:[-–—]|to)\\s*10))",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "8",
-        "8/10",
-        "8 - Very Good",
-        "8 - Advanced",
-        "8 - Proficient",
-        "8/10 - Proficient",
-        "8 out of 10"
-      ],
       "value_ref": "preferences.self_ratings.scale_1_to_10"
     },
     {
@@ -591,15 +490,6 @@
       "category": "eeo",
       "pattern": "(?:sexual|gender)\\s+orientation|^orientation\\s*\\*?$",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "Straight",
-        "Heterosexual",
-        "Straight or Heterosexual",
-        "Heterosexual or straight",
-        "Prefer not to answer",
-        "Decline to self-identify",
-        "Prefer not to say"
-      ],
       "value_ref": "private.eeo_demographics.sexual_orientation.value"
     },
     {
@@ -607,13 +497,6 @@
       "category": "eeo",
       "pattern": "^(?!.*orientation).*?(?:\\bgender\\b|\\bsex\\b)",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "Male",
-        "Man",
-        "Prefer not to answer",
-        "Decline to self-identify",
-        "Prefer not to say"
-      ],
       "value_ref": "private.eeo_demographics.gender.value"
     },
     {
@@ -621,12 +504,6 @@
       "category": "eeo",
       "pattern": "^(?!.*\\brace\\s+conditions?\\b).*\\b(?:race|ethnicity|racial)\\b",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "Asian",
-        "Prefer not to answer",
-        "Decline to self-identify",
-        "Prefer not to say"
-      ],
       "value_ref": "private.eeo_demographics.race_ethnicity.value"
     },
     {
@@ -634,13 +511,6 @@
       "category": "eeo",
       "pattern": "\\bveteran\\b",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "I am not a protected veteran",
-        "No",
-        "Prefer not to answer",
-        "Decline to self-identify",
-        "Prefer not to say"
-      ],
       "value_ref": "private.eeo_demographics.veteran_status.value"
     },
     {
@@ -648,13 +518,6 @@
       "category": "eeo",
       "pattern": "\\bdisability\\b",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "No, I don't have a disability",
-        "No",
-        "Prefer not to answer",
-        "Decline to self-identify",
-        "Prefer not to say"
-      ],
       "value_ref": "private.eeo_demographics.disability_status.value"
     },
     {
@@ -662,13 +525,6 @@
       "category": "eeo",
       "pattern": "\\b(?:hispanic|latino)\\b",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "Not Hispanic or Latino",
-        "No",
-        "Prefer not to answer",
-        "Decline to self-identify",
-        "Prefer not to say"
-      ],
       "value_ref": "private.eeo_demographics.hispanic_latino.value"
     },
     {
@@ -676,11 +532,6 @@
       "category": "eeo",
       "pattern": "\\bpronouns?\\b",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "He/Him",
-        "He/Him/His",
-        "Prefer not to say"
-      ],
       "value_ref": "private.eeo_demographics.pronouns.value"
     },
     {
@@ -696,27 +547,29 @@
       "value_ref": "preferences.work_modes.preferred"
     },
     {
-      "id": "geo_current_pune_mh",
+      "id": "geo_current_city_state",
       "category": "location",
-      "pattern": "^(?!.*\\b(?:relocat\\w*|where|which|what)\\b).*(?:(?:current(?:ly)?\\s+)?(?:location|located|based|residing|living|reside|live)\\s+(?:is\\s+)?in)\\s+(?:pune|maharashtra)\\b",
+      "pattern": "^(?!.*\\b(?:relocat\\w*|where|which|what)\\b).*(?:(?:current(?:ly)?\\s+)?(?:location|located|based|residing|living|reside|live)\\s+(?:is\\s+)?in)\\s+(?:{current_city_state_regex})\\b",
       "verification_policy": "verified_fact",
       "numeric_value": "Yes",
       "text_value": "Yes",
-      "dropdown_value": "Yes"
+      "dropdown_value": "Yes",
+      "note": "Pattern expands dynamically from identity.current_location."
     },
     {
       "id": "geo_current_other_location",
       "category": "location",
-      "pattern": "^(?!.*\\b(?:relocat\\w*|where|which|what)\\b).*(?:(?:is\\s+your\\s+|are\\s+you\\s+)?(?:current(?:ly)?\\s+)?(?:location|located|based|residing|living|reside|live)\\s+(?:is\\s+)?in\\b(?!\\s+india\\b))",
+      "pattern": "^(?!.*\\b(?:relocat\\w*|where|which|what)\\b).*(?:(?:is\\s+your\\s+|are\\s+you\\s+)?(?:current(?:ly)?\\s+)?(?:location|located|based|residing|living|reside|live)\\s+(?:is\\s+)?in\\b(?!\\s+(?:{home_country_regex})\\b))",
       "verification_policy": "verified_fact",
       "numeric_value": "No",
       "text_value": "No",
-      "dropdown_value": "No"
+      "dropdown_value": "No",
+      "note": "Pattern expands dynamically from identity.current_location.country."
     },
     {
-      "id": "geo_kochi_ernakulam",
+      "id": "geo_explicit_no_cities",
       "category": "location",
-      "pattern": "\\b(?:kochi|ernakulam)\\b",
+      "pattern": "\\b(?:{explicit_no_cities_regex})\\b",
       "verification_policy": "verified_fact",
       "preferred_options": [
         "No"
@@ -724,19 +577,20 @@
       "numeric_value": "No",
       "text_value": "No",
       "dropdown_value": "No",
-      "note": "A7: Fixed contradiction (was Yes while kerala was No)."
+      "note": "Pattern expands dynamically from preferences.locations.explicit_no_cities + city_aliases."
     },
     {
-      "id": "geo_kerala",
+      "id": "geo_explicit_no_states",
       "category": "location",
-      "pattern": "\\bkerala\\b",
+      "pattern": "\\b(?:{explicit_no_states_regex})\\b",
       "verification_policy": "verified_fact",
       "preferred_options": [
         "No"
       ],
       "numeric_value": "No",
       "text_value": "No",
-      "dropdown_value": "No"
+      "dropdown_value": "No",
+      "note": "Pattern expands dynamically from preferences.locations.explicit_no_states."
     },
     {
       "id": "geo_willing_to_relocate",
@@ -772,28 +626,13 @@
       "category": "declarations",
       "pattern": "(?:authorized|eligible|legally).*work|legally.*authorized",
       "verification_policy": "verified_fact",
-      "numeric_value": "Yes",
-      "text_value": "Yes",
-      "dropdown_value": "Yes"
+      "value_ref": "computed.declarations.work_authorized_home"
     },
     {
       "id": "geo_preferred_location",
       "category": "location",
       "pattern": "which\\s+location.*applying|preferred.*location|work\\s+location|select.*location|choose.*location|location.*prefer|office\\s+location|job\\s+location",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "Pune City, Maharashtra, India",
-        "Pune District, Maharashtra, India",
-        "Pune Division, Maharashtra, India",
-        "Pune",
-        "Maharashtra",
-        "Hyderabad",
-        "Bengaluru",
-        "Bangalore",
-        "Mumbai",
-        "India",
-        "Any"
-      ],
       "value_ref": "identity.current_location.region_display"
     },
     {
@@ -808,9 +647,6 @@
       "category": "location",
       "pattern": "^(?!.*(?:\\bin\\b|are\\s+you|located\\s+in|willing\\s+to)).*(?:\\bcity\\b|current\\s+city|current\\s+location|what\\s+is\\s+your\\s+(?:current\\s+)?(?:city|location))",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "Pune"
-      ],
       "value_ref": "identity.current_location.city"
     },
     {
@@ -818,10 +654,6 @@
       "category": "location",
       "pattern": "^(?!.*(?:united\\s+states|state\\s+(?:why|your|the|any|if|how|what)|please\\s+state|as\\s+stated)).*(?:\\bstate\\b|\\bprovince\\b|state\\s*\\/?\\s*province|state\\s*\\/?\\s*region|state.*residence|current.*state)",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "Maharashtra",
-        "MH"
-      ],
       "value_ref": "identity.current_location.state"
     },
     {
@@ -829,10 +661,6 @@
       "category": "location",
       "pattern": "^(?!.*(?:authorized|eligible|citizen|visa|sponsor|code|relocat|travel|sanction|embargo|tax|outside|another|other|which\\s+other)).*\\bcountry\\b",
       "verification_policy": "verified_fact",
-      "preferred_options": [
-        "India",
-        "IN"
-      ],
       "value_ref": "identity.current_location.country"
     },
     {
@@ -840,19 +668,18 @@
       "category": "projects",
       "pattern": "(?:describe|tell\\s+(?:us|me)\\s+about|explain|share|walk\\s+(?:us|me)\\s+through|elaborate\\s+on|details?\\s+of).*?(?:project|architect|production\\s+system|technical\\s+decision)|^(?:describe\\s+a|key\\s+projects?|major\\s+projects?)\\b",
       "verification_policy": "verified_fact",
-      "text_value": "SatyaMark: Built an open-source multi-modal content verification platform combining LLM-based fact-checking, RAG, web search, and AI image detection. Designed LangGraph multi-stage workflows for claim extraction, evidence retrieval, scoring, re-evaluation, and grounded verdict generation. Implemented Map-Reduce fact-checking to extract relevant evidence and produce evidence-based verification results. Built asynchronous AI processing using Redis Streams, worker architecture, retries, abandoned-job handling, and API failover. Published a reusable React SDK (satyamark-react) with 4K+ npm downloads for streaming live verification results into applications.",
-      "numeric_value": "SatyaMark: Built an open-source multi-modal content verification platform with LangGraph, RAG, Redis Streams, and satyamark-react (4K+ npm downloads).",
-      "dropdown_value": "SatyaMark",
-      "note": "A2: Updated download metric to match canonical 4K+."
+      "value_ref": "computed.projects.featured_summary",
+      "fallback_ref": "computed.projects.featured_title",
+      "note": "Dynamically assembled from profile/core/projects.json."
     },
     {
       "id": "skills_tech_stack_summary",
       "category": "skills",
       "pattern": "tech\\s+stacks?|technology\\s+stack",
       "verification_policy": "verified_fact",
-      "text_value": "Tech Stack: React, Node.js, TypeScript, JavaScript, Python, AI/LLMs, LangChain, LangGraph, RAG, Express.js, FastAPI, PostgreSQL, Redis, Java, Spring Boot, MongoDB, SQL.",
-      "numeric_value": "React, Node.js, TypeScript, Python, Java, Spring Boot, LangGraph, RAG, PostgreSQL, Redis",
-      "dropdown_value": "React"
+      "value_ref": "computed.skills.tech_stack_summary",
+      "fallback_ref": "computed.skills.tech_stack_top",
+      "note": "Dynamically assembled from profile/core/skills.json."
     },
     {
       "id": "pref_reason_for_change",
@@ -904,8 +731,6 @@
       "pattern": "interests?\\s+you\\s+most\\s+about\\s+our\\s+company|what\\s+interests?\\s+you",
       "verification_policy": "verified_fact",
       "preferred_options": [
-        "FIRST_OPTION",
-        "culture",
         "company culture"
       ],
       "value_ref": "preferences.portal_defaults.company_interest"

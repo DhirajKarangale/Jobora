@@ -28,7 +28,7 @@ import {
   downloadWorkflowResume,
   getWorkflowResumeDownloadUrl,
 } from "@/api/resumeCreation";
-import { useProfileTracks } from "@/api/profile";
+import { useProfileTracks, usePublicProfile } from "@/api/profile";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DownloadResumeButton } from "@/components/DownloadResumeButton";
 import { JOB_STATUS_CONFIG } from "@/components/jobStatusMeta";
@@ -84,6 +84,10 @@ export function WorkflowDetail({
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const decidingRef = useRef(false);
   const { data: profileTracksData } = useProfileTracks();
+  const { data: publicProfile } = usePublicProfile();
+  const maxAttempts = publicProfile?.max_optimization_attempts ?? 3;
+  const targetPages = publicProfile?.target_pages ?? 1;
+  const trackMap = new Map((profileTracksData?.tracks ?? []).map((t) => [t.id, t.display_name]));
   const resumeProfiles = profileTracksData?.tracks.map((t) => t.id) ?? (workflow?.selectedProfile ? [workflow.selectedProfile] : []);
   const fallbackProfile = profileTracksData?.fallback_track || resumeProfiles[0] || "";
 
@@ -122,7 +126,7 @@ export function WorkflowDetail({
   const isWorkflowActive = workflow.status === "running" || workflow.status === "queued";
 
   const meta = getWorkflowStatusMeta(workflow.status);
-  const steps = getPipelineSteps(workflow);
+  const steps = getPipelineSteps(workflow, maxAttempts);
   const liveTotalMs = computeLiveTotalMs(workflow, nowMs);
   const activeProfile =
     selectedOverrideProfile && resumeProfiles.includes(selectedOverrideProfile)
@@ -317,7 +321,7 @@ export function WorkflowDetail({
                   >
                     {resumeProfiles.map((p) => (
                       <option key={p} value={p}>
-                        {p} {p === workflow.selectedProfile ? "(Suggested Fallback)" : ""}
+                        {trackMap.get(p) || p} {p === workflow.selectedProfile ? "(Suggested Fallback)" : ""}
                       </option>
                     ))}
                   </select>
@@ -441,7 +445,7 @@ export function WorkflowDetail({
               </div>
               {workflow.optimizationAttempts > 0 && (
                 <span className="text-[11px] font-semibold text-muted-foreground shrink-0">
-                  Attempts: {workflow.optimizationAttempts}/3 (Best: #{workflow.bestAttempt})
+                  Attempts: {workflow.optimizationAttempts}/{maxAttempts} (Best: #{workflow.bestAttempt})
                 </span>
               )}
             </div>
@@ -463,7 +467,7 @@ export function WorkflowDetail({
                       Final Generated Resume Ready
                     </CardTitle>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Retained {workflow.bestAttempt === 0 ? "Baseline" : `Optimization Attempt #${workflow.bestAttempt}`} · {workflow.pageCount || 1} page PDF · {workflow.shortlistingChances?.replace(/_/g, " ") || "READY"}
+                      Retained {workflow.bestAttempt === 0 ? "Baseline" : `Optimization Attempt #${workflow.bestAttempt}`} · {workflow.pageCount || targetPages} page PDF · {workflow.shortlistingChances?.replace(/_/g, " ") || "READY"}
                     </p>
                   </div>
 
@@ -594,7 +598,7 @@ export function WorkflowDetail({
             <Card className="border-border shadow-sm">
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm font-bold">
-                  Evaluation & Optimization Critic Loop (Max 3 Attempts)
+                  Evaluation & Optimization Critic Loop (Max {maxAttempts} Attempts)
                 </CardTitle>
               </CardHeader>
               <CardContent>

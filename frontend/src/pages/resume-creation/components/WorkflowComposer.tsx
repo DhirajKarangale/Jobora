@@ -8,6 +8,7 @@ import { LoadingBar } from "@/components/LoadingState";
 import { ErrorBanner } from "@/components/FeedbackStates";
 import { getApiErrorMessage } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { usePublicProfile } from "@/api/profile";
 
 interface WorkflowComposerProps {
   onCreate: (payload: { jdText: string; company?: string; role?: string }) => Promise<void>;
@@ -15,6 +16,10 @@ interface WorkflowComposerProps {
 }
 
 export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps) {
+  const { data: publicProfile } = usePublicProfile();
+  const minJdChars = publicProfile?.min_jd_chars ?? 30;
+  const maxAttempts = publicProfile?.max_optimization_attempts ?? 3;
+  const targetPages = publicProfile?.target_pages ?? 1;
   const [jdText, setJdText] = useState("");
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
@@ -22,14 +27,14 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
   const submittingRef = useRef(false);
 
   const trimmedLen = jdText.trim().length;
-  const canSubmit = trimmedLen >= 30 && !isCreating;
+  const canSubmit = trimmedLen >= minJdChars && !isCreating;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submittingRef.current || isCreating) return;
     setFormError(null);
-    if (trimmedLen < 30) {
-      setFormError("Please paste the full job description (at least 30 characters).");
+    if (trimmedLen < minJdChars) {
+      setFormError(`Please paste the full job description (at least ${minJdChars} characters).`);
       return;
     }
 
@@ -112,7 +117,7 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 mt-auto">
             <p className="text-[11px] text-muted-foreground">
-              Eligibility → Selection → Eval → ≤3 Critic/Optimize → 1-Page PDF
+              Eligibility → Selection → Eval → ≤{maxAttempts} Critic/Optimize → {targetPages}-Page PDF
             </p>
             <Button
               type="submit"

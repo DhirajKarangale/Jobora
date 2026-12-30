@@ -72,8 +72,8 @@ class TestCentralizedProfileStore(unittest.TestCase):
         self.assertEqual(by_id["generic_experience_claim_check"].verification_policy, "computed_skill_check")
         self.assertEqual(by_id["generic_worked_with_check"].verification_policy, "computed_skill_check")
         self.assertEqual(by_id["availability_immediate_joiner"].value_ref, "private.availability.is_immediate_joiner")
-        self.assertEqual(by_id["geo_kochi_ernakulam"].text_value, "No")
-        self.assertEqual(by_id["geo_kerala"].text_value, "No")
+        self.assertEqual(by_id["geo_explicit_no_cities"].text_value, "No")
+        self.assertEqual(by_id["geo_explicit_no_states"].text_value, "No")
 
     def test_a7_canonical_urls_and_phone_in_signature(self):
         sig = format_email_signature()
@@ -170,7 +170,7 @@ class TestCentralizedProfileStore(unittest.TestCase):
         self.assertEqual(by_id["pref_assessment_interview_link"].verification_policy, "manual_review")
         ids = [r.id for r in bundle.auto_apply_rules.rules]
         c_idx = ids.index("pref_comfortable_generic")
-        for must_precede in ("geo_kochi_ernakulam", "geo_kerala", "geo_willing_to_relocate", "ctc_within_budget_range"):
+        for must_precede in ("geo_explicit_no_cities", "geo_explicit_no_states", "geo_willing_to_relocate", "ctc_within_budget_range"):
             self.assertGreater(c_idx, ids.index(must_precede), f"pref_comfortable_generic must follow {must_precede}")
         notice_opts = by_id["availability_notice_period_days"].preferred_options or []
         self.assertFalse(any("immediate" in o.lower() for o in notice_opts))
@@ -268,14 +268,15 @@ class TestCentralizedProfileStore(unittest.TestCase):
         self.assertNotIn("Infosys", json.dumps(jr_ex))
         self.assertNotIn("110000", json.dumps(jr_ex))
 
-        # Auto-apply current-location routing ("currently located in" must hit geo rules, NOT generic_experience_claim_check)
+        # Auto-apply current-location routing (expand dynamic regex templates from profile!)
+        from profile_store.validator import _expand_rule_pattern_for_check
         def _first_match(q: str) -> str | None:
             for r in bundle.auto_apply_rules.rules:
-                if re.search(r.pattern, q, re.IGNORECASE):
+                if re.search(_expand_rule_pattern_for_check(r.pattern, bundle), q, re.IGNORECASE):
                     return r.id
             return None
 
-        self.assertEqual(_first_match("Are you currently located in Pune?"), "geo_current_pune_mh")
+        self.assertEqual(_first_match("Are you currently located in Pune?"), "geo_current_city_state")
         self.assertEqual(_first_match("Are you currently located in Delhi?"), "geo_current_other_location")
         self.assertEqual(_first_match("Are you based in Bangalore?"), "geo_current_other_location")
         self.assertEqual(_first_match("Do you reside in Mumbai?"), "geo_current_other_location")
@@ -344,8 +345,11 @@ class TestCentralizedProfileStore(unittest.TestCase):
         self.assertIn("EXTRACTION RULES", p_struct)
 
         p_elig = get_eligibility_prompt(jd, "Profile text", job_role="Software Engineer", company="Acme")
-        self.assertIn("STRICT Full-Time ONLY", p_elig)
-        self.assertIn("Intern/Part-Time/Contract/Freelance", p_elig)
+        self.assertIn("ALLOWED: Full-Time", p_elig)
+        self.assertIn("Internship", p_elig)
+        self.assertIn("Part-Time", p_elig)
+        self.assertIn("Contract", p_elig)
+        self.assertIn("Freelance", p_elig)
 
         p_sel = get_resume_selection_prompt(jd, "AI / MERN / Java summaries", job_role="Software Engineer", role_category="AI")
         self.assertIn("fit_resume", p_sel)
@@ -369,6 +373,55 @@ class TestCentralizedProfileStore(unittest.TestCase):
 
         p_rep = get_resume_rules_repair_prompt("\\documentclass{article}", ["Sample violation"])
         self.assertIn("Sample violation", p_rep)
+
+    def test_dynamic_employment_type_blacklist_and_work_modes(self):
+        from agents.eligibility.filters import apply_hard_filters
+        from agents.eligibility.triage import pre_llm_triage
+        from shared.role_classifier import evaluate_location_fit
+
+        # Blacklist enforced at BOTH triage and hard filter layers
+        self.assertIsNotNone(pre_llm_triage("Software Engineer", "Build APIs in Python", company="Infosys"))
+        bf = apply_hard_filters({"role": "Software Engineer", "required_core_skills": ["Python"]}, company="TCS")
+        self.assertTrue(bf["override"])
+        self.assertEqual(bf["eligible"], "NO")
+
+        # Employment type dynamically follows preferences.employment_types
+        self.assertIsNotNone(pre_llm_triage("Software Engineer Intern", "Build React UI"))
+        hf_intern = apply_hard_filters({"role": "Software Engineer", "employment_type": "Internship", "required_core_skills": ["React"]})
+        self.assertTrue(hf_intern["override"])
+        self.assertEqual(hf_intern["eligible"], "NO")
+
+        # Blocked city with hybrid/occasional remote must NOT bypass explicit_no_cities
+        loc_kochi = evaluate_location_fit("Kochi (Hybrid, occasional remote)", category="AI")
+        self.assertEqual(loc_kochi["status"], "REJECT")
+
+        # Unpaid role rejected when accepts_unpaid=false
+        hf_unpaid = apply_hard_filters({"role": "Full Stack Engineer", "salary": "Unpaid", "required_core_skills": ["React", "Node.js"]})
+        self.assertTrue(hf_unpaid["override"])
+        self.assertEqual(hf_unpaid["eligible"], "NO")
+
+        # Changing preferences.employment_types to include Internship dynamically allows Internship!
+        real_root = get_profile_root()
+        old_env = os.environ.get("JOBORA_PROFILE_DIR")
+        with tempfile.TemporaryDirectory() as tmp:
+            cloned = Path(tmp) / "profile"
+            shutil.copytree(real_root, cloned)
+            try:
+                os.environ["JOBORA_PROFILE_DIR"] = str(cloned)
+                clear_profile_cache()
+                pref_path = cloned / "core" / "preferences.json"
+                pdata = json.loads(pref_path.read_text(encoding="utf-8"))
+                pdata["employment_types"] = ["Full-Time", "Internship"]
+                pref_path.write_text(json.dumps(pdata, indent=2), encoding="utf-8")
+                self.assertIsNone(pre_llm_triage("Software Engineer Intern", "Build React UI"))
+                hf_allowed = apply_hard_filters({"role": "Software Engineer", "employment_type": "Internship", "required_core_skills": ["React", "Node.js", "TypeScript"]})
+                self.assertFalse(hf_allowed["override"])
+            finally:
+                if old_env is None:
+                    os.environ.pop("JOBORA_PROFILE_DIR", None)
+                else:
+                    os.environ["JOBORA_PROFILE_DIR"] = old_env
+                clear_profile_cache()
 
     def test_hot_reload_detects_profile_change(self):
         real_root = get_profile_root()

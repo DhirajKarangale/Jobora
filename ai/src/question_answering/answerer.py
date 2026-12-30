@@ -64,10 +64,13 @@ _QUESTION_TYPE_HINT: Dict[str, str] = {
 
 
 def _clean_answer_text(raw: str) -> str:
+    from profile_store import load_profile_bundle
     text = (raw or "").strip()
     if not text:
         return ""
     text = _LEAD_IN_RE.sub("", text).strip()
+    for rep in load_profile_bundle().communication_rules.plain_english_replacements:
+        text = re.sub(re.escape(rep.from_text), rep.to, text, flags=re.IGNORECASE)
     text = re.sub(r"\bINR\s+LPA\b", "LPA", text, flags=re.IGNORECASE)
     text = re.sub(r"\bI\s+bring\s+(\d)", r"I have \1", text)
     if len(text) >= 2 and text[0] == text[-1] and text[0] in ('"', "'"):
@@ -76,9 +79,11 @@ def _clean_answer_text(raw: str) -> str:
 
 
 def _format_history(history: Optional[List[Dict[str, str]]]) -> str:
+    from profile_store import load_profile_bundle
     if not history:
         return ""
-    recent = history[-6:]
+    max_turns = max(1, int(load_profile_bundle().communication_rules.qa.max_history_turns))
+    recent = history[-max_turns:]
     lines: List[str] = []
     for item in recent:
         q = str(item.get("question") or "").strip()

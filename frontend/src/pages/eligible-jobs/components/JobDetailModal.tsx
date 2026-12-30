@@ -308,7 +308,7 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
           <div className="flex items-center gap-2 shrink-0 text-xs">
             <Badge variant="secondary" className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 font-semibold px-2 py-0.5 text-[11px]">
               <Globe className="w-3 h-3 mr-1 inline" />
-              {job.sourceName || "LinkedIn"}
+              {job.sourceName || "Unknown Portal"}
             </Badge>
             {/* <span className="text-muted-foreground font-mono text-[11px]">ID: {job.id}</span> */}
           </div>

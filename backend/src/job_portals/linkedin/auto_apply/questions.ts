@@ -14,40 +14,17 @@ function _getAnswersConfig() {
   return getResolvedAutoApplyRules(loadProfileBundle());
 }
 
-const DEFAULT_HOW_MANY_YEARS_PATTERN =
-  '\\bhow\\s*m(?:a?n|n?a)y\\s+(?:y(?:e+a+r+e*s{0,2}|e+r+a*s{0,2}|a+e+r+s{0,2}|r+e+a*s{0,2}|e+a+s|a+r+s{0,2})|yrs?)(?:\\s*\\(\\s*s\\s*\\)|\\/s)?(?=$|[^a-z0-9])';
-const HOW_MANY_YEARS_RE = new RegExp(
-  _getAnswersConfig().find((c) => c.id === 'exp_how_many_years')?.pattern ?? DEFAULT_HOW_MANY_YEARS_PATTERN,
-  'i'
-);
-
-const COMFORT_WORD_PATTERN =
-  '(?:co(?:m|n)(?:f|p)(?:o|e|i|a)?r?t(?:a|e)?b(?:le|el|al|l)|co(?:m|n)(?:f|p)or?atble|co(?:m|n)(?:f|p)ort(?:a|e)?(?:bale|lbe)|co(?:m|n)(?:f|p)o?tr(?:a|e)?ble|co(?:m|n)(?:f|p)or?able|commfortable|cormfortable|cmfortable)';
-const DEFAULT_COMFORTABLE_PATTERN =
-  `^(?![\\s\\S]*(?:\\bhow\\s+(?:(?:very|really|well)\\s+)?${COMFORT_WORD_PATTERN}\\b|\\bscale(?:\\s+of)?\\s*1\\s*(?:[-–—]|to)\\s*(?:5|10)\\b|\\bout\\s+of\\s+(?:5|10)\\b|(?<!\\d)1\\s*(?:[-–—]|to)\\s*(?:5|10)\\b(?!\\d|\\s*(?:years?|days?|months?|weeks?|hours?|hrs?|sentences?|words?))|\\b(?:convicted|felony|criminal)\\b))(?:[\\s\\S]*\\b(?:are|were|would|will|could|can|do|did)\\s+(?:(?:you|we)\\s+)?(?:(?:be|being|feel|feeling)\\s+)?(?:(?!not\\b)[a-z0-9'-]+[\\s/]+){0,3}${COMFORT_WORD_PATTERN}\\b|[\\s\\S]*\\b(?:you(?:'re|\\s+are|\\s+feel|\\s+would\\s+be|\\s+will\\s+be))\\s+(?:(?!not\\b)[a-z0-9'-]+[\\s/]+){0,3}${COMFORT_WORD_PATTERN}\\b|^\\s*(?:\\d+[.)]\\s*)?(?:still\\s+)?${COMFORT_WORD_PATTERN}\\s+(?:with|working|in|to|for|using|on|at|about|relocat|commut|travel|remote|hybrid|on-?site|onsite|shift|night|weekend|full-?time|part-?time|contract|joining|starting|under|handling|managing|building|developing|taking|doing|traveling|travelling|moving|attending|reporting|covering|supporting|participating|operating|learning|adopting|adapting|wearing|following)\\b)`;
-const COMFORTABLE_RE = new RegExp(
-  _getAnswersConfig().find((c) => c.id === 'pref_comfortable_generic')?.pattern ?? DEFAULT_COMFORTABLE_PATTERN,
-  'i'
-);
-
-const DEFAULT_WORKED_ON_PATTERN =
-  "^(?![\\s\\S]*(?:\\b(?:which|what|where|when|who|why|how\\s+(?:long|many|much|often|well))\\b[^.?!]{0,45}\\b(?:have|did)\\s+you\\b|\\bscale(?:\\s+of)?\\s*1\\s*(?:[-–—]|to)\\s*(?:5|10)\\b|\\bout\\s+of\\s+(?:5|10)\\b|(?<!\\d)1\\s*(?:[-–—]|to)\\s*(?:5|10)\\b(?!\\d|\\s*(?:years?|days?|months?|weeks?|hours?|hrs?|sentences?|words?))|\\b(?:convicted|felony|criminal|embargoed|sanctioned)\\b|\\b(?:worked|wokred|wroked|workd|work)\\s+(?:with|in)\\s+(?:us|(?:this|our|the)\\s+(?:company|organization|organisation|firm|employer))\\b))(?:[\\s\\S]*\\bhave\\s+you\\s+(?:(?!not\\b)[a-z0-9'-]+[\\s/]+){0,3}(?:worked|wokred|wroked|workd)\\s+(?:on|with|in|using|upon|around|across)\\b|[\\s\\S]*\\bdid\\s+you\\s+(?:(?!not\\b)[a-z0-9'-]+[\\s/]+){0,3}work\\s+(?:on|with|in|using|upon|around|across)\\b|^\\s*(?:\\d+[.)]\\s*)?(?:ever\\s+)?(?:worked|wokred|wroked|workd)\\s+(?:on|with|in|using|upon|around|across)\\b)";
-const WORKED_ON_RE = new RegExp(
-  _getAnswersConfig().find((c) => c.id === 'generic_worked_with_check')?.pattern ?? DEFAULT_WORKED_ON_PATTERN,
-  'i'
-);
-
 function resolveDynamicValue(value: string | undefined, noticeDays?: number | null): string {
   if (!value) return '';
-  if (value === 'DYNAMIC_NOTICE_DATE') {
+  if (value === 'DYNAMIC_NOTICE_DATE' && typeof noticeDays === 'number') {
     const date = new Date();
-    date.setDate(date.getDate() + (noticeDays ?? 30));
+    date.setDate(date.getDate() + noticeDays);
     const mm = String(date.getMonth() + 1).padStart(2, '0');
     const dd = String(date.getDate()).padStart(2, '0');
     const yyyy = date.getFullYear();
     return `${mm}/${dd}/${yyyy}`;
   }
-  return value;
+  return value === 'DYNAMIC_NOTICE_DATE' ? '' : value;
 }
 
 export async function handleTypeaheadSelection(
@@ -544,30 +521,18 @@ export async function handleQuestions(page: Page): Promise<boolean> {
         continue;
       }
 
-      // Rule 2: Match against centralized profile/rules/auto_apply_rules.json
+      // Rule 2: Match against centralized profile/rules/auto_apply_rules.json (live, zero stale caches)
       const bundle = loadProfileBundle();
       const answersConfig = getResolvedAutoApplyRules(bundle);
       const expSummary = computeExperienceSummary(bundle);
       const howManyYearsCfg = answersConfig.find(c => c.id === 'exp_how_many_years');
-      const comfortableCfg = answersConfig.find(c => c.id === 'pref_comfortable_generic');
-      const howManyYearsReLive = new RegExp(
-        howManyYearsCfg?.pattern ?? DEFAULT_HOW_MANY_YEARS_PATTERN,
-        'i'
-      );
-      const isHowManyYears = howManyYearsReLive.test(info.questionText);
-      const rawMatched = isHowManyYears
-        ? (howManyYearsCfg ?? {
-            id: 'exp_how_many_years',
-            pattern: DEFAULT_HOW_MANY_YEARS_PATTERN,
-            verificationPolicy: 'verified_fact' as const,
-            numericValue: String(expSummary.full_time_years_int),
-            textValue: String(expSummary.full_time_years_int),
-            dropdownValue: String(expSummary.full_time_years_int),
-            preferredOptions: [String(expSummary.full_time_years_int)],
-          })
+      const howManyYearsReLive = howManyYearsCfg ? new RegExp(howManyYearsCfg.pattern, 'i') : null;
+      const isHowManyYears = howManyYearsReLive ? howManyYearsReLive.test(info.questionText) : false;
+      const rawMatched = isHowManyYears && howManyYearsCfg
+        ? howManyYearsCfg
         : answersConfig.find(c => new RegExp(c.pattern, 'i').test(info.questionText));
 
-      // A6 honesty enforcement: never blindly claim Yes on unknown skills, unparseable notice limits, or manual_review rules.
+      // A6 honesty enforcement: override preferredOptions with ONLY the computed verdict so "No" is NEVER flipped to "Yes"!
       let matchedConfig = rawMatched;
       if (rawMatched?.verificationPolicy === 'manual_review') {
         console.log("[LinkedIn AutoApply] Skipping manual_review question:", info.questionText);
@@ -579,48 +544,44 @@ export async function handleQuestions(page: Page): Promise<boolean> {
           console.log("[LinkedIn AutoApply] Skipping unverified skill question (manual_review):", info.questionText);
           continue;
         }
-        matchedConfig = { ...rawMatched, textValue: verdict, numericValue: verdict, dropdownValue: verdict };
+        matchedConfig = { ...rawMatched, textValue: verdict, numericValue: verdict, dropdownValue: verdict, preferredOptions: [verdict] };
       } else if (rawMatched?.verificationPolicy === 'computed_availability_check') {
         const verdict = evaluateAvailabilityCheck(info.questionText, bundle);
         if (!verdict) {
           console.log("[LinkedIn AutoApply] Skipping unparseable availability check (manual_review):", info.questionText);
           continue;
         }
-        matchedConfig = { ...rawMatched, textValue: verdict, numericValue: verdict, dropdownValue: verdict };
+        matchedConfig = { ...rawMatched, textValue: verdict, numericValue: verdict, dropdownValue: verdict, preferredOptions: [verdict] };
       } else if (rawMatched?.verificationPolicy === 'computed_comfort_check') {
         const verdict = evaluateComfortCheck(info.questionText, bundle);
         if (!verdict) {
           console.log("[LinkedIn AutoApply] Skipping ambiguous comfort check (manual_review):", info.questionText);
           continue;
         }
-        matchedConfig = { ...rawMatched, textValue: verdict, numericValue: verdict, dropdownValue: verdict };
+        matchedConfig = { ...rawMatched, textValue: verdict, numericValue: verdict, dropdownValue: verdict, preferredOptions: [verdict] };
       }
 
       const explicitNoGeo = [
         ...bundle.preferences.locations.explicit_no_cities,
         ...bundle.preferences.locations.explicit_no_states,
-      ].map((x) => x.toLowerCase());
+      ].map((x) => x.toLowerCase().trim()).filter(Boolean);
       const locCat = bundle.job_rules.location_catalog;
+      const openAnywhereIndia = Boolean(bundle.preferences.locations.open_to_anywhere_in_india);
       const indiaGeoTokens = Array.from(
         new Set(
           [
-            ...(locCat?.india_markers ?? ["india", "pan india"]),
-            ...(locCat?.india_cities ?? []),
-            ...(locCat?.india_states ?? []),
+            ...(openAnywhereIndia ? (locCat?.india_markers ?? []) : []),
+            ...(openAnywhereIndia ? (locCat?.india_cities ?? []) : []),
+            ...(openAnywhereIndia ? (locCat?.india_states ?? []) : []),
             ...bundle.preferences.locations.preferred_cities,
+            bundle.identity.current_location.city,
           ]
             .map((x) => x.toLowerCase().trim())
             .filter((x) => x && !explicitNoGeo.includes(x)),
         ),
       );
 
-      const isYesAnswerOverride =
-        !isHowManyYears &&
-        Boolean(matchedConfig && matchedConfig === comfortableCfg);
-      const isPreferredLocation =
-        !isYesAnswerOverride &&
-        /(?:which\s+location.*applying|preferred.*location|work\s+location|select.*location|choose.*location|location.*prefer|office\s+location|job\s+location)/i.test(info.questionText) &&
-        !/(?:authorized|eligible|legally|sponsorship|visa|require|able\s+to\s+work|willing\s+to\s+work|relocat|comfortable|open\s+to|commut|work\s+from|ok\s+with)/i.test(info.questionText);
+      const isPreferredLocation = Boolean(matchedConfig && matchedConfig.id === 'geo_preferred_location');
 
       if (matchedConfig) {
         if (!info.isFieldsetOrGroup) {
@@ -652,7 +613,10 @@ export async function handleQuestions(page: Page): Promise<boolean> {
               };
               const isIndiaLocation = (raw: string): boolean => {
                 const t = raw.replace(/\s+/g, ' ').trim().toLowerCase();
-                const isBlocked = (blockedGeo as string[]).some((b) => t.includes(b));
+                const isBlocked = (blockedGeo as string[]).some((b) => {
+                  const esc = b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                  return new RegExp(`\\b${esc}\\b`, 'i').test(t);
+                });
                 if (isBlocked) return false;
                 if (/\bindia\b/i.test(t) || /,\s*in\b|\(in\)/i.test(t)) return true;
                 return (indiaTokens as string[]).some((tok) => {
@@ -740,9 +704,9 @@ export async function handleQuestions(page: Page): Promise<boolean> {
             // Special date formatting for Last Working Day or date-type start inputs (driven by private.availability.last_working_day)
             const lwdIso = bundle.private.availability.last_working_day ?? '';
             const [lwdY, lwdM, lwdD] = lwdIso.split('-');
-            const noticeDaysVal = bundle.private.availability.notice_period_days ?? 30;
-            const noticeDaysLabel = `${noticeDaysVal} days`;
-            if (!isYesAnswerOverride && lwdY && lwdM && lwdD && (matchedConfig.id === 'availability_last_working_day' || /\blast\s+working\b|\blwd\b/i.test(info.questionText))) {
+            const noticeDaysVal = bundle.private.availability.notice_period_days;
+            const noticeDaysLabel = noticeDaysVal !== null ? `${noticeDaysVal} days` : '';
+            if (lwdY && lwdM && lwdD && (matchedConfig.id === 'availability_last_working_day' || /\blast\s+working\b|\blwd\b/i.test(info.questionText))) {
               if (info.type === 'date' || info.placeholder.includes('yyyy') || info.id.toLowerCase().includes('date')) {
                 valToType = lwdIso;
               } else if (info.placeholder.includes('mm/dd') || info.placeholder.includes('mm-dd')) {
@@ -751,9 +715,9 @@ export async function handleQuestions(page: Page): Promise<boolean> {
                 valToType = `${lwdD}/${lwdM}/${lwdY}`;
               }
             } else if (
-              !isYesAnswerOverride && (
+              noticeDaysVal !== null && (
                 matchedConfig.textValue === 'DYNAMIC_NOTICE_DATE' ||
-                (matchedConfig.textValue === noticeDaysLabel && (info.type === 'date' || info.placeholder.includes('yyyy') || info.placeholder.includes('mm/dd') || info.placeholder.includes('dd/mm')))
+                (noticeDaysLabel && matchedConfig.textValue === noticeDaysLabel && (info.type === 'date' || info.placeholder.includes('yyyy') || info.placeholder.includes('mm/dd') || info.placeholder.includes('dd/mm')))
               )
             ) {
               const targetDate = new Date();
@@ -772,10 +736,8 @@ export async function handleQuestions(page: Page): Promise<boolean> {
 
             // Sanity check: ensure numeric fields receive canonical values from profile
             const qLower = info.questionText.toLowerCase();
-            const noticeDaysStr = bundle.private.availability.notice_period_days !== null ? String(bundle.private.availability.notice_period_days) : '';
-            if (isYesAnswerOverride) {
-              valToType = 'Yes';
-            } else if (HOW_MANY_YEARS_RE.test(qLower)) {
+            const noticeDaysStr = noticeDaysVal !== null ? String(noticeDaysVal) : '';
+            if (howManyYearsReLive && howManyYearsReLive.test(qLower)) {
               valToType = String(expSummary.full_time_years_int);
             } else if (/\bhow\s+many\s+months\b/i.test(qLower)) {
               if (!/^\d+$/.test(valToType)) {
@@ -840,7 +802,7 @@ export async function handleQuestions(page: Page): Promise<boolean> {
             if (clickedRadio) await delay(WAIT_TIME_AUTO_APPLY);
           } else if (info.type === 'checkbox') {
             const ansLower = (matchedConfig.textValue || matchedConfig.preferredOptions?.[0] || '').trim().toLowerCase();
-            if (ansLower !== 'no' && ansLower !== 'false') {
+            if (ansLower === 'yes' || ansLower === 'true') {
               const clickedCb = await field.evaluate(el => {
                 const cb = el as HTMLInputElement;
                 if (cb.checked) return false;
@@ -986,7 +948,7 @@ export async function handleQuestions(page: Page): Promise<boolean> {
             fallbackVal = String(bundle.private.compensation_current.annual_ctc_inr);
           } else if (q.includes('months')) {
             fallbackVal = String(expSummary.full_time_months);
-          } else if (HOW_MANY_YEARS_RE.test(q) || q.includes('experience') || q.includes('years')) {
+          } else if ((howManyYearsReLive && howManyYearsReLive.test(q)) || q.includes('experience') || q.includes('years')) {
             fallbackVal = String(expSummary.full_time_years_int);
           } else if (q.includes('linkedin') && bundle.identity.links.linkedin) {
             fallbackVal = bundle.identity.links.linkedin.url;

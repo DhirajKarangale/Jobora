@@ -9,7 +9,11 @@ from typing import Any, Optional
 from profile_store.computed import (
     compute_compensation_displays,
     compute_current_employer,
+    compute_education_summary,
     compute_experience_summary,
+    compute_featured_project,
+    compute_tech_stack_summary,
+    compute_work_authorized_home,
 )
 from profile_store.loader import load_profile_bundle
 from profile_store.models import ProfileBundle
@@ -58,18 +62,30 @@ def resolve_ref(
             val = exp.get(parts[2]) if len(parts) >= 3 else exp
             return MISSING_FIELD if val is None else val
         if parts[1] == "current_employer":
-            val = compute_current_employer(b)
-            return MISSING_FIELD if val is None else val
+            cur = next((r.company for r in b.experience.roles if r.is_current), None)
+            return MISSING_FIELD if cur is None else cur
         if parts[1] == "compensation":
             comp = compute_compensation_displays(b)
             val = comp.get(parts[2]) if len(parts) >= 3 else comp
             return MISSING_FIELD if val is None else val
-        if parts[1] == "education" and b.education.entries:
-            edu = b.education.entries[0]
-            if len(parts) >= 3 and parts[2] == "graduation_year":
-                return edu.end_date.split("-")[0]
-            if len(parts) >= 3 and parts[2] == "degree_option_default":
-                return edu.degree_options[0] if edu.degree_options else edu.degree_short
+        if parts[1] == "education":
+            es = compute_education_summary(b)
+            if len(parts) >= 3 and parts[2] in ("graduation_year", "degree_option_default", "has_bachelor", "has_postgrad"):
+                val = es.get(parts[2])
+                return MISSING_FIELD if val is None else val
+            return MISSING_FIELD
+        if parts[1] == "declarations" and len(parts) >= 3 and parts[2] == "work_authorized_home":
+            return compute_work_authorized_home(b)
+        if parts[1] == "projects" and len(parts) >= 3:
+            fp = compute_featured_project(b)
+            key_map = {"featured_summary": "summary", "featured_short": "short", "featured_title": "title"}
+            val = fp.get(key_map.get(parts[2], ""))
+            return MISSING_FIELD if val is None else val
+        if parts[1] == "skills" and len(parts) >= 3:
+            ts = compute_tech_stack_summary(b)
+            key_map = {"tech_stack_summary": "summary", "tech_stack_short": "short", "tech_stack_top": "top"}
+            val = ts.get(key_map.get(parts[2], ""))
+            return MISSING_FIELD if val is None else val
         return MISSING_FIELD
 
     # Handle date format suffixes cleanly

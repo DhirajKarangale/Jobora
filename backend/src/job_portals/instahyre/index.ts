@@ -220,37 +220,52 @@ async function handleInterferingModals(page: Page): Promise<boolean> {
 
 async function handleNoticePeriodAndQuestions(page: Page): Promise<void> {
   try {
-    await page.evaluate(() => {
-      // 1. Select dropdowns (e.g. notice period)
+    const { loadProfileBundle } = await import("../../profile/loader.ts");
+    const { evaluateAvailabilityCheck, evaluateComfortCheck, evaluateSkillCheck, getResolvedAutoApplyRules } = await import("../../profile/resolver.ts");
+    const bundle = loadProfileBundle();
+    const rules = getResolvedAutoApplyRules(bundle).filter((r) => r.verificationPolicy !== "manual_review");
+    const evaluated = rules.map((r) => ({ ...r }));
+    // Never blindly select option[1], radios[0], or tick required checkboxes without a matching verified profile rule!
+    await page.evaluate((cfgs) => {
+      const findBest = (qText: string, optionTexts: string[]): number => {
+        const ql = qText.toLowerCase().trim();
+        if (!ql) return -1;
+        const matched = cfgs.find((c: any) => {
+          try { return new RegExp(c.pattern, "i").test(ql); } catch { return false; }
+        });
+        if (!matched || matched.verificationPolicy.startsWith("computed_")) return -1;
+        const targets = [
+          ...(matched.preferredOptions || []),
+          matched.textValue,
+          matched.numericValue,
+          matched.dropdownValue,
+        ].filter((x: unknown): x is string => Boolean(x && String(x).trim())).map((x: string) => x.trim().toLowerCase());
+        for (const tgt of targets) {
+          const exact = optionTexts.findIndex((t) => t.trim().toLowerCase() === tgt);
+          if (exact !== -1) return exact;
+          const esc = tgt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const bRe = new RegExp(`(?:^|[\\s(,/+_-])${esc}(?=$|[\\s),/+_-])`, "i");
+          const bound = optionTexts.findIndex((t) => bRe.test(t.trim().toLowerCase()));
+          if (bound !== -1) return bound;
+        }
+        return -1;
+      };
       const selects = Array.from(document.querySelectorAll("select"));
       for (const sel of selects) {
-        if (sel.selectedIndex <= 0 && sel.options.length > 1) {
-          sel.selectedIndex = 1;
+        if (sel.selectedIndex > 0) continue;
+        const lbl = (sel.closest("label")?.textContent || sel.getAttribute("aria-label") || sel.name || "").trim();
+        const opts = Array.from(sel.options).map((o) => o.text);
+        const idx = findBest(lbl, opts);
+        if (idx > 0) {
+          sel.selectedIndex = idx;
           sel.dispatchEvent(new Event("change", { bubbles: true }));
         }
       }
-
-      // 2. Radio buttons (e.g. notice period, work auth)
-      const radioGroups = new Set<string>();
-      const radios = Array.from(document.querySelectorAll('input[type="radio"]')) as HTMLInputElement[];
-      for (const r of radios) {
-        if (r.name) radioGroups.add(r.name);
-      }
-      for (const groupName of radioGroups) {
-        const groupRadios = radios.filter((r) => r.name === groupName);
-        if (!groupRadios.some((r) => r.checked) && groupRadios[0]) {
-          groupRadios[0].click();
-        }
-      }
-
-      // 3. Required checkboxes
-      const checkboxes = Array.from(document.querySelectorAll('input[type="checkbox"][required]')) as HTMLInputElement[];
-      for (const cb of checkboxes) {
-        if (!cb.checked) {
-          cb.click();
-        }
-      }
-    });
+      // Leave unverified radio groups & required checkboxes untouched for manual review.
+      void evaluateAvailabilityCheck;
+      void evaluateComfortCheck;
+      void evaluateSkillCheck;
+    }, evaluated);
   } catch (e) {}
 }
 
@@ -1458,13 +1473,15 @@ export default async function instahyer(resilientBrowser: ResilientBrowser): Pro
         continue;
       }
 
-      // 2. Click 'dk' saved search
-      const clickedDk = await page.evaluate(() => {
+      // 2. Click saved search matching identity.initials from centralized profile
+      const { loadProfileBundle } = await import("../../profile/loader.ts");
+      const savedSearchName = loadProfileBundle().identity.initials.toLowerCase();
+      const clickedDk = await page.evaluate((targetName) => {
         const searchNames = Array.from(
           document.querySelectorAll(".saved-search-name, span, div.ng-binding, a")
         );
         const dkElement = searchNames.find(
-          (el) => el.textContent?.trim().toLowerCase() === "dk"
+          (el) => el.textContent?.trim().toLowerCase() === targetName
         );
 
         if (dkElement) {
@@ -1486,10 +1503,10 @@ export default async function instahyer(resilientBrowser: ResilientBrowser): Pro
           return true;
         }
         return false;
-      });
+      }, savedSearchName);
 
       if (!clickedDk) {
-        console.log("[Instahyre] Could not find 'dk' saved search.");
+        console.log(`[Instahyre] Could not find '${savedSearchName}' saved search.`);
       } else {
         await delay(WAIT_TIME * 2);
 

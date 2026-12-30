@@ -41,18 +41,7 @@
     "sde 3",
     "sde-3",
     "sde iii",
-    "sde-iii",
-    "intern",
-    "internship",
-    "trainee",
-    "apprentice",
-    "apprenticeship",
-    "co-op",
-    "freelance",
-    "freelancer",
-    "contractor",
-    "part-time",
-    "part time"
+    "sde-iii"
   ],
   "ai_relaxable_seniority_titles": [
     "staff",
@@ -263,6 +252,122 @@
     "cad"
   ],
   "core_skill_match_min_ratio": 0.35,
+  "employment_type_catalog": {
+    "Full-Time": {
+      "category": "permanent",
+      "aliases": [
+        "full-time",
+        "full time",
+        "fulltime",
+        "permanent",
+        "regular",
+        "fte"
+      ],
+      "linkedin_jt_code": "F",
+      "cutshort_role_type": "full_time",
+      "selection_prob_multiplier": 1.0
+    },
+    "Part-Time": {
+      "category": "part_time",
+      "aliases": [
+        "part-time",
+        "part time",
+        "parttime"
+      ],
+      "linkedin_jt_code": "P",
+      "cutshort_role_type": "part_time",
+      "selection_prob_multiplier": 0.9
+    },
+    "Contract": {
+      "category": "contract",
+      "aliases": [
+        "contract",
+        "contractor",
+        "contract-to-hire",
+        "contract to hire",
+        "c2h",
+        "c2c",
+        "fixed-term",
+        "fixed term"
+      ],
+      "linkedin_jt_code": "C",
+      "cutshort_role_type": "contract",
+      "selection_prob_multiplier": 0.9
+    },
+    "Internship": {
+      "category": "internship",
+      "aliases": [
+        "intern",
+        "internship"
+      ],
+      "linkedin_jt_code": "I",
+      "cutshort_role_type": "internship",
+      "selection_prob_multiplier": 0.5
+    },
+    "Trainee": {
+      "category": "internship",
+      "aliases": [
+        "trainee",
+        "graduate trainee"
+      ],
+      "linkedin_jt_code": "I",
+      "cutshort_role_type": "internship",
+      "selection_prob_multiplier": 0.5
+    },
+    "Apprentice": {
+      "category": "internship",
+      "aliases": [
+        "apprentice",
+        "apprenticeship"
+      ],
+      "linkedin_jt_code": "I",
+      "cutshort_role_type": "internship",
+      "selection_prob_multiplier": 0.5
+    },
+    "Co-op": {
+      "category": "internship",
+      "aliases": [
+        "co-op",
+        "co op",
+        "coop"
+      ],
+      "linkedin_jt_code": "I",
+      "cutshort_role_type": "internship",
+      "selection_prob_multiplier": 0.5
+    },
+    "Fellowship": {
+      "category": "internship",
+      "aliases": [
+        "fellowship"
+      ],
+      "linkedin_jt_code": "I",
+      "cutshort_role_type": null,
+      "selection_prob_multiplier": 0.5
+    },
+    "Freelance": {
+      "category": "freelance",
+      "aliases": [
+        "freelance",
+        "freelancer",
+        "gig",
+        "hourly"
+      ],
+      "linkedin_jt_code": "C",
+      "cutshort_role_type": "freelance",
+      "selection_prob_multiplier": 0.9
+    },
+    "Temporary": {
+      "category": "temporary",
+      "aliases": [
+        "temporary",
+        "temp role",
+        "temp position"
+      ],
+      "linkedin_jt_code": "T",
+      "cutshort_role_type": null,
+      "selection_prob_multiplier": 0.9
+    }
+  },
   "blacklisted_companies": [
     {
       "name": "Example Current Employer",
@@ -341,14 +446,6 @@
       {
         "pattern": "\\b(?:qa\\s+engineer|sdet|test\\s+engineer|manual\\s+tester)\\b",
         "label": "qa"
-      },
-      {
-        "pattern": "\\b(?:intern|internship|trainee|apprentice|apprenticeship|co[\\s-]?op)\\b",
-        "label": "non-full-time"
-      },
-      {
-        "pattern": "\\b(?:part[\\s-]?time|freelance|freelancer|contractor)\\b",
-        "label": "non-full-time"
       },
       {
         "pattern": "\\b(?:director|vp|vice\\s+president|head\\s+of|principal|distinguished|fellow)\\b",
@@ -674,22 +771,27 @@
       "display_range_qa": "Replace with expected range"
     },
     "linkedin": {
+      "display_name": "LinkedIn",
       "job_url_prefix": "https://www.linkedin.com/jobs/view/",
       "search_url": "",
       "easy_apply_search_url": ""
     },
     "instahyre": {
+      "display_name": "Instahyre",
       "search_url": ""
     },
     "wellfound": {
+      "display_name": "Wellfound",
       "job_url_prefix": "https://wellfound.com/jobs?job_listing_slug=",
       "search_url": ""
     },
     "naukri": {
+      "display_name": "Naukri",
       "job_url_prefix": "https://www.naukri.com/job-listings-",
       "search_url_template": ""
     },
     "cutshort": {
+      "display_name": "Cutshort",
       "job_url_prefix": "https://cutshort.io/job/",
       "min_salary_inr": 0,
       "salary_currency": "INR",
@@ -774,6 +876,49 @@
       "odisha",
       "punjab",
       "kerala"
-    ]
+    ],
+    "city_aliases": {
+      "bangalore": [
+        "bengaluru"
+      ],
+      "bengaluru": [
+        "bangalore"
+      ],
+      "kochi": [
+        "cochin",
+        "ernakulam"
+      ],
+      "ernakulam": [
+        "kochi",
+        "cochin"
+      ],
+      "gurgaon": [
+        "gurugram"
+      ],
+      "gurugram": [
+        "gurgaon"
+      ],
+      "thiruvananthapuram": [
+        "trivandrum"
+      ],
+      "trivandrum": [
+        "thiruvananthapuram"
+      ],
+      "kolkata": [
+        "calcutta"
+      ],
+      "vadodara": [
+        "baroda"
+      ],
+      "mysore": [
+        "mysuru"
+      ],
+      "mangalore": [
+        "mangaluru"
+      ],
+      "visakhapatnam": [
+        "vizag"
+      ]
+    }
   }
 }

@@ -16,7 +16,10 @@
       "naukri.com",
       "naukri.in"
     ],
-    "auto_accept_match_score": 95.0
+    "auto_accept_match_score": 95.0,
+    "target_match_score": 92.0,
+    "max_optimization_attempts": 3,
+    "min_jd_chars": 30
   },
   "reuse_thresholds": {
     "direct_reuse_threshold": 95.0,
@@ -30,7 +33,40 @@
     "job_portal_pagination": 1,
     "max_concurrent_portals": 5,
     "wait_time_ms": 2000,
-    "wait_time_auto_apply_ms": 1000
+    "wait_time_auto_apply_ms": 1000,
+    "enabled_portals": [
+      "linkedin"
+    ],
+    "portal_domains": [
+      "linkedin.com",
+      "lnkd.in",
+      "naukri.com",
+      "naukri.in",
+      "wellfound.com",
+      "angel.co",
+      "cutshort.io",
+      "instahyre.com",
+      "indeed.com",
+      "glassdoor.com",
+      "glassdoor.co.in",
+      "foundit.in",
+      "monster.com",
+      "monsterindia.com",
+      "shine.com",
+      "timesjobs.com",
+      "hirist.com",
+      "hirist.tech",
+      "internshala.com",
+      "dice.com",
+      "ziprecruiter.com",
+      "simplyhired.com",
+      "ambitionbox.com",
+      "apna.co",
+      "workindia.in",
+      "jobgether.com",
+      "hirect.in",
+      "weekday.works"
+    ]
   },
   "staleness_thresholds": {
     "max_verified_age_days": 90,

@@ -12,6 +12,7 @@
     "incompatible_domains",
     "incompatible_primary_stacks",
     "core_skill_match_min_ratio",
+    "employment_type_catalog",
     "blacklisted_companies",
     "pre_llm_triage",
     "classifier_rules",
@@ -36,6 +37,21 @@
     "incompatible_domains": { "type": "array", "items": { "type": "string" } },
     "incompatible_primary_stacks": { "type": "array", "items": { "type": "string" } },
     "core_skill_match_min_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
+    "employment_type_catalog": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["aliases", "category"],
+        "properties": {
+          "aliases": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+          "category": { "type": "string", "enum": ["permanent", "contract", "internship", "part_time", "freelance", "temporary"] },
+          "linkedin_jt_code": { "type": ["string", "null"] },
+          "cutshort_role_type": { "type": ["string", "null"] },
+          "selection_prob_multiplier": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      }
+    },
     "blacklisted_companies": {
       "type": "array",
       "items": {
@@ -110,7 +126,14 @@
       "properties": {
         "india_markers": { "type": "array", "items": { "type": "string" } },
         "india_cities": { "type": "array", "items": { "type": "string" } },
-        "india_states": { "type": "array", "items": { "type": "string" } }
+        "india_states": { "type": "array", "items": { "type": "string" } },
+        "city_aliases": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
       }
     }
   },

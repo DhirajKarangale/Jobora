@@ -164,20 +164,15 @@ def _clean_subject(subject: str, role: Optional[str] = None, company: Optional[s
 
 
 def _soften_ai_buzzwords(text: str) -> str:
-    replacements = [
-        (r"\bproduction-grade\s+", ""),
-        (r"\benterprise-grade\s+", ""),
-        (r"\bLLM-powered applications\b", "AI apps"),
-        (r"\bAI-driven document intelligence platforms\b", "document extraction tools"),
-        (r"\bAI-powered document intelligence platforms\b", "document extraction tools"),
-        (r"\bnatural-language-to-SQL analytics engines\b", "text-to-SQL tools"),
-        (r"\bmulti-agent orchestration pipelines\b", "multi-agent workflows"),
+    bundle = load_profile_bundle()
+    out = text
+    for rep in bundle.communication_rules.plain_english_replacements:
+        out = re.sub(re.escape(rep.from_text), rep.to, out, flags=re.IGNORECASE)
+    for pattern, repl in (
         (r"\bI'm writing to express my keen interest in\b", "I'm reaching out about"),
         (r"\bI am writing to express my keen interest in\b", "I'm reaching out about"),
         (r"\bI'd welcome the chance to discuss how my experience aligns with your team\.?", "I'd be glad to chat if this looks like a fit."),
-    ]
-    out = text
-    for pattern, repl in replacements:
+    ):
         out = re.sub(pattern, repl, out, flags=re.IGNORECASE)
     out = re.sub(r"[ \t]{2,}", " ", out)
     out = re.sub(r" +([,.])", r"\1", out)
@@ -189,6 +184,12 @@ def _normalize_body_and_append_signature(body: str) -> str:
     display_name_low = bundle.identity.display_name.lower()
     phone_nat = bundle.identity.phone.national
     exact_sig = _get_exact_signature()
+    sig_labels = [
+        bundle.identity.links[k].label.lower()
+        for k in bundle.communication_rules.email.signature_link_order
+        if k in bundle.identity.links and bundle.identity.links[k].include_in_email_signature
+    ]
+    sig_link_markers = [f"[{lbl}]" for lbl in sig_labels]
     text = (body or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     text = re.sub(r"^body\s*:\s*", "", text, flags=re.IGNORECASE).strip()
 
@@ -197,11 +198,13 @@ def _normalize_body_and_append_signature(body: str) -> str:
     while prev != text:
         prev = text
         text = _SIGN_OFF_RE.sub("", text).rstrip()
-        if text.lower().endswith(display_name_low) or "[portfolio]" in text.lower()[-300:]:
+        tail = text.lower()[-300:]
+        if text.lower().endswith(display_name_low) or any(mk in tail for mk in sig_link_markers):
             text = name_re.sub("", text).rstrip()
 
+    link_tail_pat = ".*".join(re.escape(lbl) for lbl in sig_labels) if sig_labels else "$^"
     text = re.sub(
-        rf"\n+(?:\+?\d[\d\s-]*{re.escape(phone_nat)}.*|\[?portfolio\]?\b.*linkedin.*github.*)\s*$",
+        rf"\n+(?:\+?\d[\d\s-]*{re.escape(phone_nat)}.*|\[?{link_tail_pat}.*)\s*$",
         "",
         text,
         flags=re.IGNORECASE,
@@ -333,8 +336,8 @@ def generate_email(
 
     bundle = load_profile_bundle()
     first_name_low = bundle.identity.preferred_first_name.lower()
-    # Guard against accidentally extracting the candidate's own name as recruiter.
-    if extracted_recruiter and first_name_low in extracted_recruiter.lower():
+    # Guard against accidentally extracting the candidate's own name as recruiter (word-boundary match).
+    if extracted_recruiter and re.search(rf"\b{re.escape(first_name_low)}\b", extracted_recruiter.lower()):
         extracted_recruiter = None
 
     has_jd = False

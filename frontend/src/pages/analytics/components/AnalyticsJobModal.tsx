@@ -37,7 +37,7 @@ export function AnalyticsJobModal({ job, isOpen, onClose }: AnalyticsJobModalPro
   const parsed = parseJobDescription(job.description);
   const data = parsed.data;
   const sections = getStructuredJobSections(data);
-  const jobTitle = job.role || parsed.title || "Software Engineer Generic";
+  const jobTitle = job.role || parsed.title || "Untitled Role";
   const matchedRole = job.matchedRole || sections.matchedRole;
   const resumeMatchScore = typeof job.resumeMatchScore === "number" ? job.resumeMatchScore : sections.resumeMatchScore;
   const selectionProbability = typeof job.selectionProbability === "number" ? job.selectionProbability : sections.selectionProbability;

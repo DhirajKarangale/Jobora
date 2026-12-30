@@ -93,33 +93,44 @@ def compute_compensation_displays(bundle: Optional[ProfileBundle] = None) -> Dic
     b = bundle or load_profile_bundle()
     cur = b.private.compensation_current
     exp = b.job_rules.portal_search.get("expected_ctc") or {}
+    currency = (cur.currency or exp.get("currency") or "INR").upper()
+    is_inr = currency == "INR"
+    sym = "₹" if is_inr else f"{currency} "
 
     annual = cur.annual_ctc_inr
     fixed = cur.fixed_inr
     variable = cur.variable_inr
 
-    cur_lpa = round(annual / 100000.0, 2) if annual is not None else None
-    fixed_lpa = round(fixed / 100000.0, 2) if fixed is not None else None
-    var_lpa = round(variable / 100000.0, 2) if variable is not None else None
+    cur_lpa = round(annual / 100000.0, 2) if (is_inr and annual is not None) else None
+    fixed_lpa = round(fixed / 100000.0, 2) if (is_inr and fixed is not None) else None
+    var_lpa = round(variable / 100000.0, 2) if (is_inr and variable is not None) else None
     exp_lpa_min = exp.get("lpa_min")
     exp_lpa_max = exp.get("lpa_max")
 
     breakdown = None
-    if cur_lpa is not None and fixed_lpa is not None and var_lpa is not None:
-        breakdown = f"Total CTC: ₹{cur_lpa:.2f} LPA | Fixed: ₹{fixed_lpa:.2f} LPA | Variable: ₹{var_lpa:.2f} LPA"
+    if is_inr and cur_lpa is not None and fixed_lpa is not None and var_lpa is not None:
+        breakdown = f"Total CTC: {sym}{cur_lpa:.2f} LPA | Fixed: {sym}{fixed_lpa:.2f} LPA | Variable: {sym}{var_lpa:.2f} LPA"
+    elif annual is not None and fixed is not None and variable is not None:
+        breakdown = f"Total: {sym}{annual:,.0f} | Fixed: {sym}{fixed:,.0f} | Variable: {sym}{variable:,.0f}"
 
     cur_and_exp = None
-    if cur_lpa is not None and exp_lpa_min is not None:
-        cur_and_exp = f"Current: {cur_lpa:.2f} LPA, Expected: {exp_lpa_min} LPA"
+    if is_inr and cur_lpa is not None and exp_lpa_min is not None:
+        exp_lbl = f"{exp_lpa_min}-{exp_lpa_max} LPA" if (exp_lpa_max is not None and exp_lpa_max != exp_lpa_min) else f"{exp_lpa_min} LPA"
+        cur_and_exp = f"Current: {cur_lpa:.2f} LPA, Expected: {exp_lbl}"
+    elif annual is not None and exp.get("annual_min_inr"):
+        cur_and_exp = f"Current: {sym}{annual:,.0f}, Expected: {sym}{exp.get('annual_min_inr'):,.0f}"
 
     qa_range = None
-    if exp_lpa_min is not None and exp_lpa_max is not None:
+    if is_inr and exp_lpa_min is not None and exp_lpa_max is not None:
         qa_range = b.communication_rules.qa.expected_ctc_format.format(
             lpa_min=exp_lpa_min,
             lpa_max=exp_lpa_max,
         )
+    elif exp.get("display_range_qa"):
+        qa_range = str(exp.get("display_range_qa"))
 
     return {
+        "currency": currency,
         "current_lpa": cur_lpa,
         "fixed_lpa": fixed_lpa,
         "variable_lpa": var_lpa,
@@ -185,7 +196,12 @@ def format_resume_contact_line(bundle: Optional[ProfileBundle] = None) -> str:
         b.identity.phone.display_hyphenated,
         b.identity.email,
     ]
-    for key in ("linkedin", "github", "portfolio"):
+    seen: Set[str] = set()
+    ordered_keys = list(b.communication_rules.email.signature_link_order) + list(b.identity.links.keys())
+    for key in ordered_keys:
+        if key in seen:
+            continue
+        seen.add(key)
         entry = b.identity.links.get(key)
         if entry and entry.include_in_resume_header:
             parts.append(entry.url)
@@ -199,10 +215,129 @@ def is_blacklisted_company(company_name: Optional[str], bundle: Optional[Profile
     b = bundle or load_profile_bundle()
     normalized = re.sub(r"[-_]", " ", str(company_name).lower()).strip()
     for entry in b.job_rules.blacklisted_companies:
-        for alias in entry.aliases:
+        candidates = [entry.name, *entry.aliases]
+        for alias in candidates:
             clean = alias.lower().strip()
             if not clean:
                 continue
             if re.search(rf"(?<![a-z0-9]){re.escape(clean)}(?![a-z0-9])", normalized, re.IGNORECASE):
                 return True
     return False
+
+
+def expand_city_aliases(terms: List[str], bundle: Optional[ProfileBundle] = None) -> List[str]:
+    b = bundle or load_profile_bundle()
+    alias_map = (b.job_rules.location_catalog.city_aliases if b.job_rules.location_catalog else None) or {}
+    out: List[str] = []
+    seen: Set[str] = set()
+    for raw in terms:
+        t = (raw or "").strip().lower()
+        if not t:
+            continue
+        if t not in seen:
+            seen.add(t)
+            out.append(t)
+        for al in alias_map.get(t, []):
+            al_c = al.strip().lower()
+            if al_c and al_c not in seen:
+                seen.add(al_c)
+                out.append(al_c)
+    return out
+
+
+def get_employment_type_policy(
+    bundle: Optional[ProfileBundle] = None,
+    track: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Return dynamic allowed/disallowed employment types derived from `preferences` + `job_rules` + `tracks`."""
+    b = bundle or load_profile_bundle()
+    catalog = b.job_rules.employment_type_catalog or {}
+    allowed_names: Set[str] = {t.strip().lower() for t in b.preferences.employment_types if t.strip()}
+    allow_contract_for_track = False
+    if track and track in b.tracks.tracks:
+        allow_contract_for_track = bool(b.tracks.tracks[track].allow_contract)
+    elif track is None:
+        allow_contract_for_track = any(bool(sp.allow_contract) for sp in b.tracks.tracks.values())
+
+    allowed_types: List[str] = []
+    allowed_aliases: Set[str] = set()
+    disallowed_types: Dict[str, Dict[str, Any]] = {}
+    contract_relaxed_types: Dict[str, Dict[str, Any]] = {}
+
+    for canonical, spec in catalog.items():
+        c_low = canonical.strip().lower()
+        aliases_l = {a.strip().lower() for a in spec.aliases if a.strip()} | {c_low}
+        is_allowed = c_low in allowed_names or bool(aliases_l & allowed_names)
+        if is_allowed:
+            allowed_types.append(canonical)
+            allowed_aliases.update(aliases_l)
+        elif spec.category == "contract" and allow_contract_for_track:
+            contract_relaxed_types[canonical] = {
+                "category": spec.category,
+                "aliases": sorted(aliases_l),
+                "selection_prob_multiplier": spec.selection_prob_multiplier if spec.selection_prob_multiplier is not None else 0.9,
+            }
+        else:
+            disallowed_types[canonical] = {
+                "category": spec.category,
+                "aliases": sorted(aliases_l),
+                "selection_prob_multiplier": spec.selection_prob_multiplier if spec.selection_prob_multiplier is not None else 0.5,
+            }
+
+    return {
+        "allowed_types": allowed_types or list(b.preferences.employment_types),
+        "allowed_aliases": sorted(allowed_aliases | allowed_names),
+        "disallowed_types": disallowed_types,
+        "contract_relaxed_types": contract_relaxed_types,
+        "allow_contract_for_track": allow_contract_for_track,
+    }
+
+
+def compute_education_summary(bundle: Optional[ProfileBundle] = None) -> Dict[str, Any]:
+    b = bundle or load_profile_bundle()
+    entries = sorted(b.education.entries, key=lambda e: e.end_date or "", reverse=True)
+    latest = entries[0] if entries else None
+    levels = {e.degree_level for e in entries}
+    return {
+        "latest": latest,
+        "graduation_year": latest.end_date.split("-")[0] if (latest and latest.end_date) else None,
+        "degree_option_default": (latest.degree_options[0] if latest.degree_options else latest.degree_short) if latest else None,
+        "has_bachelor": bool(levels & {"bachelor", "master", "phd"}),
+        "has_postgrad": bool(levels & {"master", "phd"}),
+    }
+
+
+def compute_work_authorized_home(bundle: Optional[ProfileBundle] = None) -> bool:
+    b = bundle or load_profile_bundle()
+    home = (b.identity.current_location.country or "").strip().lower()
+    auth = {c.strip().lower() for c in b.private.declarations.work_authorized_countries}
+    return bool(home and home in auth)
+
+
+def compute_featured_project(bundle: Optional[ProfileBundle] = None) -> Dict[str, Optional[str]]:
+    b = bundle or load_profile_bundle()
+    projs = sorted(b.projects.projects, key=lambda p: p.priority)
+    if not projs:
+        return {"title": None, "summary": None, "short": None}
+    p = projs[0]
+    short_text = f"{p.title}: {p.summary} Tech: {p.default_tech_stack}."
+    highlights = " ".join(h.text.replace("**", "") for h in p.highlights[:4])
+    full_text = f"{p.title}: {p.summary}" + (f" {highlights}" if highlights else "")
+    return {"title": p.title, "summary": full_text, "short": short_text}
+
+
+def compute_tech_stack_summary(bundle: Optional[ProfileBundle] = None) -> Dict[str, Optional[str]]:
+    b = bundle or load_profile_bundle()
+    prod = [sk.canonical for sk in b.skills.owned_skills if sk.evidence_level == "production"]
+    seen: Set[str] = set()
+    uniq: List[str] = []
+    for name in prod + [sk.canonical for sk in b.skills.owned_skills]:
+        k = name.lower().strip()
+        if k and k not in seen:
+            seen.add(k)
+            uniq.append(name)
+    if not uniq:
+        return {"summary": None, "short": None, "top": None}
+    top18 = ", ".join(uniq[:18])
+    top10 = ", ".join(uniq[:10])
+    return {"summary": f"Tech Stack: {top18}.", "short": top10, "top": uniq[0]}

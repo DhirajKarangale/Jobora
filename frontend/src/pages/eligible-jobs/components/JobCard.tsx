@@ -23,7 +23,7 @@ export function JobCard({
 }: JobCardProps) {
   const parsed = parseJobDescription(job.description);
   const sourceShort = getSourceShortName(job.sourceName);
-  const displayTitle = job.role || parsed.title || (job.description ? job.description.slice(0, 50) + "..." : "Software Engineer");
+  const displayTitle = job.role || parsed.title || (job.description ? job.description.slice(0, 50) + "..." : "Untitled Role");
   const statusMeta = getJobStatusMeta(job.status);
   const matchedRole = job.matchedRole || (typeof parsed.data?.matched_role === "string" ? parsed.data.matched_role : null);
   const matchScore =

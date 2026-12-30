@@ -8,16 +8,24 @@ SCORING_VERSION = "v2.0"
 PROBABILITY_MODEL_VERSION = "heuristic_v2"
 PROBABILITY_CALIBRATION_STATUS = "heuristic_uncalibrated"
 
-TARGET_MATCH_SCORE = 92.0
-
-
 def get_auto_accept_match_score() -> float:
     from profile_store import load_profile_bundle
     return float(load_profile_bundle().workflow_policies.resume_creation.auto_accept_match_score)
 
 
+def get_target_match_score() -> float:
+    from profile_store import load_profile_bundle
+    return float(load_profile_bundle().workflow_policies.resume_creation.target_match_score)
+
+
+def get_max_optimization_attempts() -> int:
+    from profile_store import load_profile_bundle
+    return int(load_profile_bundle().workflow_policies.resume_creation.max_optimization_attempts)
+
+
+TARGET_MATCH_SCORE = get_target_match_score()
 AUTO_ACCEPT_MATCH_SCORE = get_auto_accept_match_score()
-MAX_OPTIMIZATION_ATTEMPTS = 3
+MAX_OPTIMIZATION_ATTEMPTS = get_max_optimization_attempts()
 MIN_PROBABILITY = 2.0
 MAX_PROBABILITY = 88.0
 INELIGIBLE_PROBABILITY_CAP = 30.0

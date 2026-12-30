@@ -170,25 +170,52 @@ export interface PreferencesProfile {
     explicit_no_cities: string[];
     explicit_no_states: string[];
   };
-  willingness?: Record<string, unknown>;
-  self_ratings?: Record<string, unknown>;
+  compensation_preference: {
+    accepts_unpaid: boolean;
+    note: string;
+  };
+  willingness?: {
+    willing_to_travel?: boolean;
+    comfortable_fast_paced?: boolean;
+    consent_background_check?: boolean;
+    consent_contact_references?: boolean;
+    consent_future_opportunities?: boolean;
+    english_proficiency?: string;
+    over_18?: boolean;
+  };
+  self_ratings?: {
+    scale_1_to_5?: number;
+    scale_1_to_10?: number;
+    primary_area?: string;
+    secondary_area?: string;
+  };
   portal_defaults?: Record<string, unknown>;
   likes: string[];
   dislikes: string[];
 }
 
+export interface EmploymentTypeSpec {
+  category: "permanent" | "contract" | "internship" | "part_time" | "freelance" | "temporary";
+  aliases: string[];
+  linkedin_jt_code?: string | null;
+  cutshort_role_type?: string | null;
+  selection_prob_multiplier?: number | null;
+}
+
 export interface JobRulesProfile {
   meta: ProvenanceMeta;
+  employment_type_catalog?: Record<string, EmploymentTypeSpec>;
   blacklisted_companies: Array<{
     name: string;
     aliases: string[];
     reason: string | null;
   }>;
-    location_catalog?: {
-      india_markers: string[];
-      india_cities: string[];
-      india_states: string[];
-    };
+  location_catalog?: {
+    india_markers: string[];
+    india_cities: string[];
+    india_states: string[];
+    city_aliases?: Record<string, string[]>;
+  };
   portal_search: {
     expected_ctc?: {
       currency: string;
@@ -199,11 +226,22 @@ export interface JobRulesProfile {
       lpa_max: number;
       display_range_qa: string;
     };
-    linkedin?: { job_url_prefix: string; search_url: string; easy_apply_search_url: string };
-    instahyre?: { search_url: string };
-    wellfound?: { job_url_prefix: string; search_url: string };
-    naukri?: { job_url_prefix: string; search_url_template: string };
+    linkedin?: { display_name?: string; job_url_prefix: string; search_url: string; easy_apply_search_url: string };
+    instahyre?: { display_name?: string; search_url: string };
+    wellfound?: { display_name?: string; job_url_prefix: string; search_url: string };
+    naukri?: {
+      display_name?: string;
+      job_url_prefix: string;
+      search_keywords?: string[];
+      experience_years_param?: number;
+      ctc_filters?: string[];
+      ug_type_gids?: string[];
+      glbl_qcrc?: string;
+      job_age_days?: number;
+      search_url_template: string;
+    };
     cutshort?: {
+      display_name?: string;
       job_url_prefix: string;
       min_salary_inr: number;
       salary_currency: string;
@@ -220,6 +258,7 @@ export interface TrackSpec {
   priority: number;
   resume_template: string;
   default_headline: string;
+  allow_contract?: boolean;
   default_proof_link_ids?: string[];
   forbidden_primary_signals?: string[];
 }
@@ -267,6 +306,9 @@ export interface WorkflowPoliciesProfile {
     process_ineligible_resumes: boolean;
     ignored_resume_apply_domains: string[];
     auto_accept_match_score: number;
+    target_match_score?: number;
+    max_optimization_attempts?: number;
+    min_jd_chars?: number;
   };
   portal_automation: {
     instahyre_apply_limit: number;
@@ -276,6 +318,8 @@ export interface WorkflowPoliciesProfile {
     max_concurrent_portals: number;
     wait_time_ms: number;
     wait_time_auto_apply_ms: number;
+    enabled_portals?: string[];
+    portal_domains?: string[];
   };
   staleness_thresholds: {
     max_verified_age_days: number;
@@ -294,11 +338,15 @@ export interface ProjectsProfile {
   meta: ProvenanceMeta;
   projects: Array<{
     id: string;
+    title: string;
+    summary: string;
+    default_tech_stack: string;
+    priority: number;
     urls: Record<string, string>;
     primary_url_key: string;
     skill_ids?: string[];
     metric_refs?: string[];
-    highlights?: Array<{ id: string; skill_ids?: string[]; metric_refs?: string[] }>;
+    highlights?: Array<{ id: string; text: string; skill_ids?: string[]; metric_refs?: string[] }>;
   }>;
 }
 
@@ -325,8 +373,16 @@ export interface ProfileBundle {
   job_rules: JobRulesProfile;
   tracks: TracksProfile;
   auto_apply_rules: AutoApplyRulesProfile;
-  communication_rules: Record<string, unknown> & { meta: ProvenanceMeta };
-  resume_layout_rules: Record<string, unknown> & { meta: ProvenanceMeta };
+  communication_rules: {
+    meta: ProvenanceMeta;
+    email?: { signature_template?: string; signature_link_order?: string[] };
+    qa?: { max_history_turns?: number; expected_ctc_format?: string; restricted_field_fallback?: string };
+    sharing_policy?: { expose_to_frontend?: string[] };
+  } & Record<string, unknown>;
+  resume_layout_rules: {
+    meta: ProvenanceMeta;
+    bounds?: Record<string, number>;
+  } & Record<string, unknown>;
   workflow_policies: WorkflowPoliciesProfile;
 }
 
@@ -355,8 +411,14 @@ export interface PublicProfileSnapshot {
   initials: string;
   current_location: string;
   resume_download_filename: string;
+  employment_types: string[];
   links: Record<string, { url: string; display: string; label: string }>;
   tracks: Array<{ id: string; display_name: string; priority: number; is_fallback: boolean }>;
   fallback_track: string;
+  portals: Array<{ key: string; display_name: string; job_url_prefix: string | null }>;
+  target_pages: number;
+  max_optimization_attempts: number;
+  min_jd_chars: number;
+  email_signoff_prefix: string;
   profile_hash: string;
 }

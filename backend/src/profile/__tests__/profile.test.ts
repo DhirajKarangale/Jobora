@@ -18,13 +18,16 @@ import {
   getResolvedAutoApplyRules,
 } from "../resolver.ts";
 
-// 1. Multi-skill & short-token skill honesty checks
+// 1. Multi-skill & short-token skill honesty checks (incl. Go lowercase & unlisted tech -> null)
 assert.equal(evaluateSkillCheck("Do you have experience with LangGraph?"), "Yes");
 assert.equal(evaluateSkillCheck("Do you have hands-on experience with Docker?"), "Yes");
 assert.equal(evaluateSkillCheck("Have you worked with React and Angular?"), "No", "Angular is explicitly non-owned");
 assert.equal(evaluateSkillCheck("Have you worked with PostgreSQL and Kafka?"), "No", "Kafka is explicitly non-owned");
 assert.equal(evaluateSkillCheck("Have you used Spark and LangGraph?"), "No", "Spark is explicitly non-owned");
 assert.equal(evaluateSkillCheck("Have you worked with Go?"), "No", "Go is explicitly non-owned");
+assert.equal(evaluateSkillCheck("have you worked with go?"), "No", "Lowercased Go must still return No");
+assert.equal(evaluateSkillCheck("Have you worked with React and Go?"), "No", "React + Go must return No");
+assert.equal(evaluateSkillCheck("Have you worked with React and UnlistedFrameworkXYZ?"), null, "Unlisted tech must return null");
 assert.equal(evaluateSkillCheck("Have you worked with C#?"), "No", "C# is explicitly non-owned");
 assert.equal(evaluateSkillCheck("Do you have experience with C++?"), "No", "C++ is explicitly non-owned");
 assert.equal(evaluateSkillCheck("Have you worked with Python and PHP?"), "No", "PHP is explicitly non-owned");
@@ -37,19 +40,22 @@ assert.equal(evaluateAvailabilityCheck("Can you join within 15 days?"), "No");
 assert.equal(evaluateAvailabilityCheck("Can you join within 2 months?"), "Yes");
 assert.equal(evaluateAvailabilityCheck("Can you join soon?"), null);
 
-// 3. Comfort check never lies on unowned tech tools
+// 3. Comfort check honors profile preferences & never lies on unowned tools / shifts
 assert.equal(evaluateComfortCheck("Are you comfortable working with C++?"), "No");
 assert.equal(evaluateComfortCheck("Are you comfortable relocating to Bangalore?"), "Yes");
+assert.equal(evaluateComfortCheck("Are you comfortable relocating to Kochi?"), "No");
+assert.equal(evaluateComfortCheck("Are you comfortable with part-time work?"), "No");
+assert.equal(evaluateComfortCheck("Are you comfortable with night shift?"), null);
 assert.equal(evaluateComfortCheck("Are you comfortable working with Kafka?"), "No");
 
-// 4. Auto-apply rule routing & A4/A6/A7 fixes (incl. ordering & Immediate Joiner guard)
+// 4. Auto-apply rule routing & dynamic IDs (incl. ordering & Immediate Joiner guard)
 const rules = getResolvedAutoApplyRules();
 const findRuleId = (q: string) => rules.find((r) => new RegExp(r.pattern, "i").test(q))?.id;
 assert.equal(findRuleId("Can you join within 15 days?"), "availability_notice_lte_30_days");
 assert.equal(findRuleId("Are you an immediate joiner?"), "availability_immediate_joiner");
-assert.equal(findRuleId("Are you comfortable relocating to Kochi?"), "geo_kochi_ernakulam");
-assert.equal(findRuleId("Are you comfortable relocating to Kerala?"), "geo_kerala");
-assert.equal(findRuleId("Are you currently located in Pune?"), "geo_current_pune_mh");
+assert.equal(findRuleId("Are you comfortable relocating to Kochi?"), "geo_explicit_no_cities");
+assert.equal(findRuleId("Are you comfortable relocating to Kerala?"), "geo_explicit_no_states");
+assert.equal(findRuleId("Are you currently located in Pune?"), "geo_current_city_state");
 assert.equal(findRuleId("Are you currently located in Delhi?"), "geo_current_other_location");
 assert.equal(findRuleId("Are you comfortable with our budgeted salary range?"), "ctc_within_budget_range");
 const noticeOpts = rules.find((r) => r.id === "availability_notice_period_days")?.preferredOptions ?? [];
@@ -57,8 +63,12 @@ assert.ok(!noticeOpts.some((o) => /immediate/i.test(o)), "Notice rule must not s
 assert.equal(rules.find((r) => r.id === "availability_immediate_joiner")?.textValue, "No");
 assert.equal(rules.find((r) => r.id === "availability_start_date")?.textValue, "03/02/2027");
 assert.equal(rules.find((r) => r.id === "availability_start_date")?.fallbackTextValue, "02/03/2027");
-assert.equal(rules.find((r) => r.id === "geo_kochi_ernakulam")?.textValue, "No");
-assert.equal(rules.find((r) => r.id === "geo_kerala")?.textValue, "No");
+assert.ok(!(rules.find((r) => r.id === "availability_start_date")?.preferredOptions ?? []).includes("30 Days"), "Start date must not keep stale 30 Days option");
+assert.equal(rules.find((r) => r.id === "geo_explicit_no_cities")?.textValue, "No");
+assert.equal(rules.find((r) => r.id === "geo_explicit_no_states")?.textValue, "No");
+assert.equal(rules.find((r) => r.id === "edu_has_postgrad")?.textValue, "No");
+assert.equal(rules.find((r) => r.id === "edu_has_bachelor")?.textValue, "Yes");
+assert.equal(rules.find((r) => r.id === "decl_work_authorized")?.textValue, "Yes");
 assert.equal(rules.find((r) => r.id === "pref_flexible_schedule_terms")?.verificationPolicy, "manual_review");
 assert.equal(rules.find((r) => r.id === "pref_assessment_interview_link")?.verificationPolicy, "manual_review");
 

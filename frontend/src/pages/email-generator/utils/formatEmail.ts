@@ -88,7 +88,7 @@ export interface ParsedEmailBody {
   signatureLines: string[];
 }
 
-export function splitEmailBodyAndSignature(body: string): ParsedEmailBody {
+export function splitEmailBodyAndSignature(body: string, signoffPrefix?: string): ParsedEmailBody {
   const normalized = (body || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
   if (!normalized) {
     return { paragraphs: [], signatureLines: [] };
@@ -101,7 +101,8 @@ export function splitEmailBodyAndSignature(body: string): ParsedEmailBody {
 
   if (blocks.length >= 2) {
     const last = blocks[blocks.length - 1];
-    if (/^(?:best regards|warm regards|kind regards|regards|sincerely|thanks)[,!]?\s*\n/i.test(last)) {
+    const extraPrefix = signoffPrefix ? `${signoffPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}|` : "";
+    if (new RegExp(`^(?:${extraPrefix}best regards|warm regards|kind regards|regards|sincerely|thanks)[,!]?\\s*\\n`, "i").test(last)) {
       return {
         paragraphs: blocks.slice(0, -1),
         signatureLines: last

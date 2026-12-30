@@ -15,7 +15,10 @@
         "reuse_existing_resumes",
         "process_ineligible_resumes",
         "ignored_resume_apply_domains",
-        "auto_accept_match_score"
+        "auto_accept_match_score",
+        "target_match_score",
+        "max_optimization_attempts",
+        "min_jd_chars"
       ],
       "properties": {
         "enable_resume_creation": { "type": "boolean" },
@@ -23,7 +26,10 @@
         "reuse_existing_resumes": { "type": "boolean" },
         "process_ineligible_resumes": { "type": "boolean" },
         "ignored_resume_apply_domains": { "type": "array", "items": { "type": "string" } },
-        "auto_accept_match_score": { "type": "number", "minimum": 0, "maximum": 100 }
+        "auto_accept_match_score": { "type": "number", "minimum": 0, "maximum": 100 },
+        "target_match_score": { "type": "number", "minimum": 0, "maximum": 100 },
+        "max_optimization_attempts": { "type": "integer", "minimum": 1 },
+        "min_jd_chars": { "type": "integer", "minimum": 1 }
       }
     },
     "reuse_thresholds": {
@@ -46,7 +52,9 @@
         "job_portal_pagination",
         "max_concurrent_portals",
         "wait_time_ms",
-        "wait_time_auto_apply_ms"
+        "wait_time_auto_apply_ms",
+        "enabled_portals",
+        "portal_domains"
       ],
       "properties": {
         "instahyre_apply_limit": { "type": "integer", "minimum": 0 },
@@ -55,7 +63,9 @@
         "job_portal_pagination": { "type": "integer", "minimum": 1 },
         "max_concurrent_portals": { "type": "integer", "minimum": 1 },
         "wait_time_ms": { "type": "integer", "minimum": 0 },
-        "wait_time_auto_apply_ms": { "type": "integer", "minimum": 0 }
+        "wait_time_auto_apply_ms": { "type": "integer", "minimum": 0 },
+        "enabled_portals": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "portal_domains": { "type": "array", "items": { "type": "string", "minLength": 1 } }
       }
     },
     "staleness_thresholds": {

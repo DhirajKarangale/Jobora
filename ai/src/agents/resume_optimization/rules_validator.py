@@ -34,23 +34,26 @@ _RAW_LATEX_LEAK_RE = re.compile(
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
-_RULES_CACHE: dict = {"mtime": None, "content": ""}
+_RULES_CACHE: dict = {"path": None, "sig": None, "content": ""}
 
 
 def load_resume_creation_rules(rules_path: Optional[str] = None) -> str:
-    """Dynamically load `profile/rules/resume_creation_rules.md` verbatim (mtime-cached)."""
-    target = os.path.abspath(rules_path or RESUME_RULES_PATH)
+    """Dynamically load `profile/rules/resume_creation_rules.md` verbatim (path + mtime_ns + size cached)."""
+    default_target = str(get_rules_dir() / "resume_creation_rules.md")
+    target = os.path.abspath(rules_path or default_target)
     if not os.path.isfile(target):
         raise FileNotFoundError(f"Resume creation rules file not found at: {target}")
-    mtime = os.path.getmtime(target)
-    if target == os.path.abspath(RESUME_RULES_PATH) and _RULES_CACHE["mtime"] == mtime and _RULES_CACHE["content"]:
+    st = os.stat(target)
+    sig = (st.st_mtime_ns, st.st_size)
+    if rules_path is None and _RULES_CACHE["path"] == target and _RULES_CACHE["sig"] == sig and _RULES_CACHE["content"]:
         return _RULES_CACHE["content"]
     with open(target, "r", encoding="utf-8") as f:
         content = f.read().strip()
     if not content:
         raise ValueError(f"Resume creation rules file is empty: {target}")
-    if target == os.path.abspath(RESUME_RULES_PATH):
-        _RULES_CACHE["mtime"] = mtime
+    if rules_path is None:
+        _RULES_CACHE["path"] = target
+        _RULES_CACHE["sig"] = sig
         _RULES_CACHE["content"] = content
     return content
 
@@ -297,17 +300,20 @@ def _validate_summary_text(sum_vis: str, label: str) -> List[str]:
 def _has_required_margins(preamble: str, *, allow_layout_override: bool = False) -> bool:
     if allow_layout_override and r"\geometry" in preamble:
         return True
+    dl = load_profile_bundle().resume_layout_rules.default_lengths or {}
+    mx = dl.get("PageMarginX", "0.35in")
+    my = dl.get("PageMarginY", "0.2in")
     literal_ok = all(
         m in preamble
-        for m in ("left=0.35in", "right=0.35in", "top=0.2in", "bottom=0.2in")
+        for m in (f"left={mx}", f"right={mx}", f"top={my}", f"bottom={my}")
     )
     var_ok = all(
         m in preamble
         for m in (
             r"\PageMarginX",
-            "0.35in",
+            mx,
             r"\PageMarginY",
-            "0.2in",
+            my,
             r"left=\PageMarginX",
             r"right=\PageMarginX",
             r"top=\PageMarginY",
@@ -320,7 +326,10 @@ def _has_required_margins(preamble: str, *, allow_layout_override: bool = False)
 def _has_required_list_spacing(preamble: str, *, allow_layout_override: bool = False) -> bool:
     if allow_layout_override and (r"\setlist[" in preamble):
         return True
-    literal_ok = "itemsep=1.0pt" in preamble and "topsep=0.9pt" in preamble
+    dl = load_profile_bundle().resume_layout_rules.default_lengths or {}
+    itemsep = dl.get("ListItemSep", "1.6pt")
+    topsep = dl.get("ListTopSep", "1.4pt")
+    literal_ok = f"itemsep={itemsep}" in preamble and f"topsep={topsep}" in preamble
     var_ok = all(
         m in preamble
         for m in (

@@ -169,20 +169,33 @@ _AMBIGUOUS_LOWER_TOKENS: Set[str] = {
     "langchain",  # checked cleanly as known tool below
 }
 
-# Build clean audit token universe once (multi-char unambiguous technical tools/frameworks)
-_AUDIT_TECH_UNIVERSE: Tuple[str, ...] = tuple(
-    sorted(
-        {
-            tok.strip().lower()
-            for tok in (_ALL_KNOWN_TECH_TOKENS | _EXTRA_AUDIT_TECH_TOKENS)
-            if len(tok.strip()) >= 3
-            and tok.strip().lower() not in _AMBIGUOUS_LOWER_TOKENS
-            and not tok.strip().lower().startswith(("http", "rest "))
-            and not any(ch in tok for ch in ("(", ")", ","))
-        },
-        key=lambda t: (-len(t), t),
-    )
-)
+_GV_CACHE: Dict[str, Any] = {"hash": None, "audit_universe": ()}
+
+
+def _get_audit_tech_universe() -> Tuple[str, ...]:
+    from shared.resume_analysis import _sync_skills_taxonomies
+    import shared.resume_analysis as _ra
+    bundle = load_profile_bundle()
+    if _GV_CACHE["hash"] != bundle.profile_hash or not _GV_CACHE["audit_universe"]:
+        _sync_skills_taxonomies()
+        _GV_CACHE["audit_universe"] = tuple(
+            sorted(
+                {
+                    tok.strip().lower()
+                    for tok in (_ra._ALL_KNOWN_TECH_TOKENS | _EXTRA_AUDIT_TECH_TOKENS)
+                    if len(tok.strip()) >= 3
+                    and tok.strip().lower() not in _AMBIGUOUS_LOWER_TOKENS
+                    and not tok.strip().lower().startswith(("http", "rest "))
+                    and not any(ch in tok for ch in ("(", ")", ","))
+                },
+                key=lambda t: (-len(t), t),
+            )
+        )
+        _GV_CACHE["hash"] = bundle.profile_hash
+    return _GV_CACHE["audit_universe"]
+
+
+_AUDIT_TECH_UNIVERSE: Tuple[str, ...] = _get_audit_tech_universe()
 
 
 @dataclass
@@ -257,7 +270,7 @@ def find_unowned_tech_tokens(
     src_low = source_corpus.lower()
     unowned: List[str] = []
 
-    for tok in _AUDIT_TECH_UNIVERSE:
+    for tok in _get_audit_tech_universe():
         if not _token_present_strict(cand_low, cand_text, tok):
             continue
         if _token_present_strict(src_low, source_corpus, tok):
@@ -384,11 +397,14 @@ def verify_tailored_resume_grounding(
             f"Low quantified proof density: only {anchor_count} signature verified metric(s) retained (target >= 3)."
         )
 
-    # Verify real employers, years, university, and grade dynamically from profile/core/.
+    # Verify primary/current employer, years, university, and grade dynamically from profile/core/.
+    primary_role = next((r for r in bundle.experience.roles if not r.is_internship and r.is_current), None) or next(
+        (r for r in bundle.experience.roles if not r.is_internship), None
+    )
     for role in bundle.experience.roles:
         comp_low = role.company.lower()
         start_yr = role.start_date[:4]
-        if not role.is_internship and comp_low not in cand_low:
+        if primary_role and role.id == primary_role.id and comp_low not in cand_low:
             hard_issues.append(f"Verified primary employer '{role.company}' missing from tailored resume.")
         elif comp_low in cand_low and start_yr not in cand_low:
             hard_issues.append(f"Verified employment year '{start_yr}' missing for '{role.company}'.")

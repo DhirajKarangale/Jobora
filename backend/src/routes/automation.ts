@@ -9,6 +9,7 @@ import naukri from "../job_portals/naukri/index.ts";
 import cutshort from "../job_portals/cutshort/index.ts";
 import { getProcessState, onProcessStateChange, resetProcessState, setProcessStarted } from "../utils/automationState.ts";
 import { getAiWorkerState, onAiWorkerStateChange, startAiWorker, stopAiWorker } from "../utils/aiWorkerManager.ts";
+import { loadProfileBundle } from "../profile/loader.ts";
 import { MAX_CONCURRENT_PORTALS, hasValidJobLinks, isWebsiteApplyLink } from "../utils/constants.ts";
 import { validateWebsiteApplyPage } from "../utils/websiteLinkValidator.ts";
 import { redis, connectRedis } from "../cloud/redis/config.ts";
@@ -234,14 +235,27 @@ export async function startAutomationProcess(_req: Request, res: Response): Prom
       }
       const resilientBrowser = new ResilientBrowser(browser, "Global");
 
-      const portals = [
-        async () => { try { await linkedin(resilientBrowser); } catch (e) { console.error("LinkedIn error:", e); } },
-        // async () => { try { await instahyre(resilientBrowser); } catch (e) { console.error("Instahyre error:", e); } },
-        // async () => { try { await wellfound(resilientBrowser); } catch (e) { console.error("Wellfound error:", e); } },
-        // async () => { try { await cutshort(resilientBrowser); } catch (e) { console.error("Cutshort error:", e); } },
-        // async () => { try { await naukri(resilientBrowser); } catch (e) { console.error("Naukri error:", e); } },
-      ];
-      await runWithConcurrency(portals, MAX_CONCURRENT_PORTALS);
+const _portalRegistry: Record<string, (b: ResilientBrowser) => Promise<void>> = {
+        linkedin,
+        instahyre,
+        wellfound,
+        cutshort,
+        naukri,
+      };
+      const bundle = loadProfileBundle();
+      const enabledPortals = bundle.workflow_policies.portal_automation.enabled_portals ?? ["linkedin"];
+      const portals = enabledPortals
+        .map((key) => key.trim().toLowerCase())
+        .filter((key) => key in _portalRegistry)
+        .map((key) => async () => {
+          try {
+            await _portalRegistry[key](resilientBrowser);
+          } catch (e) {
+            console.error(`${key} error:`, e);
+          }
+        });
+      const maxConcurrent = bundle.workflow_policies.portal_automation.max_concurrent_portals || MAX_CONCURRENT_PORTALS;
+      await runWithConcurrency(portals, maxConcurrent);
     } catch (error) {
       console.error("Global automation error:", error);
     } finally {

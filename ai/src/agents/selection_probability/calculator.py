@@ -224,23 +224,30 @@ def compute_selection_probability_breakdown(
         )
     factors["domain_multiplier"] = dom_mult
 
-    # 7. Location & employment-type friction
+    # 7. Location & employment-type friction (dynamic from profile/tracks.json & job_rules.employment_type_catalog)
     loc_mult = 1.0
     emp_mult = 1.0
     if job_info:
+        from profile_store import load_profile_bundle as _load_pb_calc
+        from profile_store.computed import get_employment_type_policy as _get_emp_pol_calc
+
+        _pb_calc = _load_pb_calc()
+        _fb_track = _pb_calc.tracks.fallback_track
         loc_val = str(job_info.get("location") or "")
         extra_list = job_info.get("extra") if isinstance(job_info.get("extra"), list) else []
         raw_cat = str(
             job_info.get("role_category")
             or (job_info.get("structured_data") or {}).get("role_category")
             or job_info.get("fit_resume")
-            or "MERN"
+            or _fb_track
         ).strip()
-        loc_category = raw_cat if raw_cat in ("AI", "MERN", "Java") else "MERN"
+        loc_category = raw_cat if raw_cat in _pb_calc.tracks.tracks else _fb_track
+        _track_spec = _pb_calc.tracks.tracks.get(loc_category)
         if loc_val and loc_val.lower() not in ("not provided", "none", "n/a"):
             loc_eval = evaluate_location_fit(loc_val, category=loc_category, extra=extra_list)
             if loc_eval.get("is_restricted_non_india"):
-                loc_mult = 0.85 if loc_category == "AI" else 0.55
+                _flex_loc = bool(_track_spec.location_policy.allow_non_india_location) if _track_spec else False
+                loc_mult = 0.85 if _flex_loc else 0.55
                 before = sel
                 sel *= loc_mult
                 _record_mult(
@@ -248,19 +255,27 @@ def compute_selection_probability_breakdown(
                     loc_mult,
                     before,
                     "immutable",
-                    f"Non-India / restricted location '{loc_val}' ({loc_category} policy)",
+                    f"Non-home / restricted location '{loc_val}' ({loc_category} policy)",
                 )
         emp_text = f"{job_info.get('employment_type') or ''} {' '.join(str(x) for x in extra_list)}".lower()
-        if re.search(r"\b(?:intern|internship|trainee)\b", emp_text):
-            emp_mult = 0.50
+        emp_pol = _get_emp_pol_calc(_pb_calc, loc_category)
+        best_emp_mult = 1.0
+        best_emp_reason = ""
+        for canon_name, info_d in {**emp_pol["disallowed_types"], **emp_pol["contract_relaxed_types"]}.items():
+            aliases = sorted(info_d["aliases"], key=len, reverse=True)
+            if not aliases:
+                continue
+            pat = r"\b(?:" + "|".join(re.escape(a).replace(r"\ ", r"[\s-]?").replace(r"\-", r"[\s-]?") for a in aliases) + r")\b"
+            if re.search(pat, emp_text):
+                cand_mult = float(info_d.get("selection_prob_multiplier", 0.9))
+                if cand_mult < best_emp_mult:
+                    best_emp_mult = cand_mult
+                    best_emp_reason = f"'{canon_name}' role vs target [{', '.join(emp_pol['allowed_types'])}]"
+        if best_emp_mult < 1.0:
+            emp_mult = best_emp_mult
             before = sel
             sel *= emp_mult
-            _record_mult("employment_type", emp_mult, before, "immutable", "Internship/trainee role vs full-time target")
-        elif re.search(r"\b(?:contract|freelance|freelancer|part[\s-]?time|temporary)\b", emp_text):
-            emp_mult = 0.90
-            before = sel
-            sel *= emp_mult
-            _record_mult("employment_type", emp_mult, before, "immutable", "Contract/part-time employment type")
+            _record_mult("employment_type", emp_mult, before, "immutable", best_emp_reason)
     factors["location_multiplier"] = loc_mult
     factors["employment_type_multiplier"] = emp_mult
 

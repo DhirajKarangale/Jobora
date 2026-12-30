@@ -21,8 +21,8 @@ import {
   dispatchStartWorkflow,
   ensureExternalResumeService,
 } from "../utils/externalResumeServiceManager.ts";
+import { getResumeDownloadFilename, loadProfileBundle } from "../profile/loader.ts";
 import {
-  DOWNLOAD_FILE_NAME,
   resolveSafeResumePath,
   saveResumeToDownloads,
   verifyReadableResumeFile,
@@ -77,8 +77,9 @@ export async function createWorkflowHandler(req: Request, res: Response): Promis
     const company = typeof req.body?.company === "string" ? req.body.company.trim() : undefined;
     const role = typeof req.body?.role === "string" ? req.body.role.trim() : undefined;
 
-    if (!jdText || jdText.length < 30) {
-      res.status(400).json({ error: "Please provide a complete job description (at least 30 characters)." });
+    const minJdChars = Number(loadProfileBundle().workflow_policies.resume_creation.min_jd_chars ?? 30);
+    if (!jdText || jdText.length < minJdChars) {
+      res.status(400).json({ error: `Please provide a complete job description (at least ${minJdChars} characters).` });
       return;
     }
 
@@ -125,7 +126,7 @@ export async function submitWorkflowDecisionHandler(req: Request, res: Response)
     res.json({ workflow: updated });
 
     if (decision === "proceed") {
-      void dispatchResumeWorkflow(updated.id, updated.selectedProfile || profileName).catch(async (err) => {
+      void dispatchResumeWorkflow(updated.id, updated.selectedProfile ?? undefined).catch(async (err) => {
         const msg = err instanceof Error ? err.message : String(err);
         console.error(`Failed to resume workflow ${updated.id}:`, err);
         const failed = await markWorkflowFailed(updated.id, `Failed to resume AI workflow service: ${msg}`).catch(
@@ -195,9 +196,10 @@ export async function downloadWorkflowResumeHandler(req: Request, res: Response)
 
     const inline = req.query.inline === "1" || req.query.inline === "true";
     res.setHeader("Content-Type", "application/pdf");
+    const downloadFileName = getResumeDownloadFilename();
     res.setHeader(
       "Content-Disposition",
-      `${inline ? "inline" : "attachment"}; filename="${DOWNLOAD_FILE_NAME}"`
+      `${inline ? "inline" : "attachment"}; filename="${downloadFileName}"`
     );
     res.sendFile(safePath);
   } catch (error) {

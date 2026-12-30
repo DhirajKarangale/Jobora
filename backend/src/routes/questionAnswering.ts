@@ -12,6 +12,7 @@ import {
   updateQASession,
   type QAProcessedJD,
 } from "../cloud/db/questionAnswering.ts";
+import { loadProfileBundle } from "../profile/loader.ts";
 import {
   dispatchProcessJD,
   dispatchQuestionAnswer,
@@ -247,7 +248,8 @@ export async function askQuestionHandler(req: Request, res: Response): Promise<v
     }
 
     // Reuse the session's submitted, processed JD and metadata across every question.
-    const history = existing.messages.slice(-6).map((m) => ({
+    const maxTurns = Math.max(1, Number(loadProfileBundle().communication_rules.qa?.max_history_turns ?? 6));
+    const history = existing.messages.slice(-maxTurns).map((m) => ({
       question: m.question,
       answer: m.answer,
     }));

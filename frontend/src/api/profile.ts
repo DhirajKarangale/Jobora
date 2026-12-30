@@ -15,15 +15,27 @@ export interface ProfileTrackSummary {
   is_fallback: boolean;
 }
 
+export interface ProfilePortalSummary {
+  key: string;
+  display_name: string;
+  job_url_prefix: string | null;
+}
+
 export interface PublicProfileSnapshot {
   display_name: string;
   preferred_first_name: string;
   initials: string;
   current_location: string;
   resume_download_filename: string;
+  employment_types?: string[];
   links: Record<string, PublicProfileLink>;
   tracks: ProfileTrackSummary[];
   fallback_track: string;
+  portals?: ProfilePortalSummary[];
+  target_pages?: number;
+  max_optimization_attempts?: number;
+  min_jd_chars?: number;
+  email_signoff_prefix?: string;
   profile_hash: string;
 }
 

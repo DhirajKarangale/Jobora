@@ -7,11 +7,10 @@ from shared.job_parsing import (
     _clean_string_list,
 )
 
-_MAX_REASONABLE_EXP_YEARS = 25.0
-
-
 def _is_valid_exp_years(val: Optional[float]) -> bool:
-    return val is not None and 0.0 <= val <= _MAX_REASONABLE_EXP_YEARS
+    from profile_store import load_profile_bundle
+    max_yoe = float(load_profile_bundle().job_rules.experience_policy.pre_llm_yoe_max)
+    return val is not None and 0.0 <= val <= max_yoe
 
 
 def _to_optional_float(val: Any) -> Optional[float]:

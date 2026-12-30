@@ -124,7 +124,7 @@ export function ResumeCreation() {
     <PageContainer>
       <PageHeader
         title="Resume Creation"
-        description="Create tailored 1-page resumes for external job opportunities using Jobora's multi-agent evaluation & optimization pipeline."
+        description="Create tailored resumes for external job opportunities using Jobora's multi-agent evaluation & optimization pipeline."
         icon={FilePlus2}
         actions={
           <div

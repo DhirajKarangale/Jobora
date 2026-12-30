@@ -49,16 +49,10 @@ export function isValidJobStatus(value: unknown): value is JobStatus {
   return typeof value === "string" && (JOB_STATUSES as readonly string[]).includes(value);
 }
 
-const JOB_PORTAL_HOSTS = [
-  "linkedin.com",
-  "lnkd.in",
-  "naukri.com",
-  "naukri.in",
-  "wellfound.com",
-  "angel.co",
-  "cutshort.io",
-  "instahyre.com",
-] as const;
+export function getJobPortalHosts(): string[] {
+  const domains = loadProfileBundle().workflow_policies.portal_automation.portal_domains;
+  return domains && domains.length > 0 ? domains : [];
+}
 
 export function unwrapJobLink(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -138,7 +132,7 @@ export function hasValidJobLinks(portalLink: unknown, applyLink: unknown): boole
 
 function isJobPortalHostname(hostname: string): boolean {
   const clean = hostname.trim().toLowerCase().replace(/^www\./, "");
-  return JOB_PORTAL_HOSTS.some((domain) => clean === domain || clean.endsWith(`.${domain}`));
+  return getJobPortalHosts().some((domain) => clean === domain || clean.endsWith(`.${domain}`));
 }
 
 export function isWebsiteApplyLink(portalLink: unknown, applyLink: unknown): boolean {

@@ -443,10 +443,19 @@ class ClassifierRules(_StrictModel):
     tie_break_order: List[str] = Field(default_factory=list)
 
 
+class EmploymentTypeSpec(_StrictModel):
+    category: Literal["permanent", "contract", "internship", "part_time", "freelance", "temporary"]
+    aliases: List[str]
+    linkedin_jt_code: Optional[str] = None
+    cutshort_role_type: Optional[str] = None
+    selection_prob_multiplier: Optional[float] = None
+
+
 class LocationCatalog(_StrictModel):
     india_markers: List[str] = Field(default_factory=list)
     india_cities: List[str] = Field(default_factory=list)
     india_states: List[str] = Field(default_factory=list)
+    city_aliases: Dict[str, List[str]] = Field(default_factory=dict)
 
 
 class JobRulesProfile(_StrictModel):
@@ -458,6 +467,7 @@ class JobRulesProfile(_StrictModel):
     incompatible_domains: List[str]
     incompatible_primary_stacks: List[str]
     core_skill_match_min_ratio: float
+    employment_type_catalog: Dict[str, EmploymentTypeSpec] = Field(default_factory=dict)
     blacklisted_companies: List[BlacklistedCompany]
     pre_llm_triage: PreLlmTriageConfig
     classifier_rules: ClassifierRules
@@ -639,6 +649,9 @@ class ResumeCreationPolicy(_StrictModel):
     process_ineligible_resumes: bool
     ignored_resume_apply_domains: List[str]
     auto_accept_match_score: float
+    target_match_score: float = 92.0
+    max_optimization_attempts: int = 3
+    min_jd_chars: int = 30
 
 
 class ReuseThresholds(_StrictModel):
@@ -655,6 +668,8 @@ class PortalAutomationPolicy(_StrictModel):
     max_concurrent_portals: int
     wait_time_ms: int
     wait_time_auto_apply_ms: int
+    enabled_portals: List[str] = Field(default_factory=list)
+    portal_domains: List[str] = Field(default_factory=list)
 
 
 class StalenessThresholds(_StrictModel):

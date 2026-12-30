@@ -4,45 +4,18 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from profile_store import load_profile_bundle
 
-# Fallback used only if policy list is empty; authoritative list lives in profile/rules/workflow_policies.json.
-IGNORED_RESUME_PORTAL_DOMAINS = tuple(
-    load_profile_bundle().workflow_policies.resume_creation.ignored_resume_apply_domains
-)
-
-
 def get_ignored_resume_portal_domains() -> Tuple[str, ...]:
     return tuple(load_profile_bundle().workflow_policies.resume_creation.ignored_resume_apply_domains)
 
-# Known job portal domains whose job links are NOT direct company application links.
-JOB_PORTAL_DOMAINS = (
-    "linkedin.com",
-    "naukri.com",
-    "naukri.in",
-    "wellfound.com",
-    "angel.co",
-    "cutshort.io",
-    "instahyre.com",
-    "indeed.com",
-    "glassdoor.com",
-    "glassdoor.co.in",
-    "foundit.in",
-    "monster.com",
-    "monsterindia.com",
-    "shine.com",
-    "timesjobs.com",
-    "hirist.com",
-    "hirist.tech",
-    "internshala.com",
-    "dice.com",
-    "ziprecruiter.com",
-    "simplyhired.com",
-    "ambitionbox.com",
-    "apna.co",
-    "workindia.in",
-    "jobgether.com",
-    "hirect.in",
-    "weekday.works",
-)
+
+def get_job_portal_domains() -> Tuple[str, ...]:
+    domains = load_profile_bundle().workflow_policies.portal_automation.portal_domains
+    return tuple(domains) if domains else get_ignored_resume_portal_domains()
+
+
+# Legacy module-level aliases kept for backwards compatibility; callers should use getters.
+IGNORED_RESUME_PORTAL_DOMAINS = get_ignored_resume_portal_domains()
+JOB_PORTAL_DOMAINS = get_job_portal_domains()
 
 _TRACKING_PARAM_NAMES = frozenset({
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id", "utm_name",
@@ -102,7 +75,7 @@ def _is_job_portal_host(host: str, path: str) -> bool:
     if clean_host.startswith("www."):
         clean_host = clean_host[4:]
 
-    for domain in JOB_PORTAL_DOMAINS:
+    for domain in get_job_portal_domains():
         if clean_host == domain or clean_host.endswith("." + domain):
             return True
     if (clean_host == "ycombinator.com" or clean_host.endswith(".ycombinator.com")) and path.lower().startswith("/jobs"):

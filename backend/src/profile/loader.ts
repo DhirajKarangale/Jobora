@@ -53,8 +53,8 @@ function computeSigAndHash(entries: Array<{ rel: string; abs: string }>): { sig:
     hasher.update(rel, "utf-8");
     hasher.update("\n", "utf-8");
     if (fs.existsSync(abs)) {
-      const st = fs.statSync(abs);
-      sigParts.push(`${rel}:${st.mtimeMs}:${st.size}`);
+      const st = fs.statSync(abs, { bigint: true });
+      sigParts.push(`${rel}:${st.mtimeNs}:${st.size}`);
       hasher.update(fs.readFileSync(abs));
     } else {
       sigParts.push(`${rel}:missing`);
@@ -122,7 +122,8 @@ export function getEducationEntry(bundle?: ProfileBundle): EducationEntry {
   if (!b.education.entries.length) {
     throw new Error("profile/core/education.json has no education entries.");
   }
-  return b.education.entries[0];
+  const sorted = [...b.education.entries].sort((a, bEdu) => (bEdu.end_date || "").localeCompare(a.end_date || ""));
+  return sorted[0];
 }
 
 export function getExperienceRoles(bundle?: ProfileBundle): ExperienceRole[] {
@@ -131,12 +132,25 @@ export function getExperienceRoles(bundle?: ProfileBundle): ExperienceRole[] {
 
 export function getPrimaryRole(bundle?: ProfileBundle): ExperienceRole {
   const roles = getExperienceRoles(bundle);
-  return roles.find((r) => !r.is_internship) ?? roles[0];
+  const fullTime = roles.filter((r) => !r.is_internship);
+  const currentFt = fullTime.find((r) => r.is_current);
+  if (currentFt) return currentFt;
+  if (fullTime.length > 0) {
+    return [...fullTime].sort((a, b) => (b.start_date || "").localeCompare(a.start_date || ""))[0];
+  }
+  return roles[0];
 }
 
 export function getBlacklistedCompanyAliases(bundle?: ProfileBundle): string[] {
   const b = bundle ?? loadProfileBundle();
-  return b.job_rules.blacklisted_companies.flatMap((c) => c.aliases);
+  return Array.from(
+    new Set(
+      b.job_rules.blacklisted_companies
+        .flatMap((c) => [c.name, ...c.aliases])
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  );
 }
 
 export function isBlacklistedCompanyFromProfile(
@@ -154,26 +168,84 @@ export function isBlacklistedCompanyFromProfile(
   });
 }
 
+function applyLinkedInJobTypeFilter(rawUrl: string, bundle: ProfileBundle): string {
+  if (!rawUrl) return "";
+  const cat = bundle.job_rules.employment_type_catalog;
+  if (!cat) return rawUrl;
+  const active = new Set(bundle.preferences.employment_types.map((t) => t.trim().toLowerCase()));
+  const codes = new Set<string>();
+  for (const [canon, spec] of Object.entries(cat)) {
+    const allNames = [canon.toLowerCase(), ...spec.aliases.map((a) => a.toLowerCase())];
+    if (allNames.some((n) => active.has(n)) && spec.linkedin_jt_code) {
+      codes.add(spec.linkedin_jt_code);
+    }
+  }
+  if (codes.size === 0) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    parsed.searchParams.set("f_JT", Array.from(codes).sort().join(","));
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+function buildNaukriSearchUrl(bundle: ProfileBundle): string {
+  const n = bundle.job_rules.portal_search.naukri;
+  if (!n) return "";
+  if (n.search_keywords && n.search_keywords.length > 0) {
+    const slug = n.search_keywords
+      .map((kw) => kw.toLowerCase().trim().replace(/\.js\b/g, "-dot-js").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""))
+      .filter(Boolean)
+      .join("-");
+    const params = new URLSearchParams();
+    params.set("k", n.search_keywords.join(", "));
+    params.set("nignbevent_src", "jobsearchDeskGNB");
+    if (typeof n.experience_years_param === "number") params.set("experience", String(n.experience_years_param));
+    for (const ctc of n.ctc_filters ?? []) params.append("ctcFilter", ctc);
+    for (const ug of n.ug_type_gids ?? []) params.append("ugTypeGid", ug);
+    if (n.glbl_qcrc) params.set("glbl_qcrc", n.glbl_qcrc);
+    if (typeof n.job_age_days === "number") params.set("jobAge", String(n.job_age_days));
+    return `https://www.naukri.com/${slug}-jobs?${params.toString()}`;
+  }
+  return n.search_url_template ?? "";
+}
+
+function resolveCutshortRoleType(bundle: ProfileBundle): string {
+  const cs = bundle.job_rules.portal_search.cutshort;
+  const cat = bundle.job_rules.employment_type_catalog;
+  if (cat) {
+    const active = new Set(bundle.preferences.employment_types.map((t) => t.trim().toLowerCase()));
+    const mapped = Object.entries(cat)
+      .filter(([canon, spec]) => [canon.toLowerCase(), ...spec.aliases.map((a) => a.toLowerCase())].some((n) => active.has(n)))
+      .map(([, spec]) => spec.cutshort_role_type)
+      .filter((v): v is string => Boolean(v));
+    if (mapped.length > 0) return mapped[0];
+  }
+  return cs?.role_type ?? "full_time";
+}
+
 export function getPortalSearchUrls(bundle?: ProfileBundle) {
   const b = bundle ?? loadProfileBundle();
   const ps = b.job_rules.portal_search;
   const cs = ps.cutshort;
   const matchesFor = b.private.portal_accounts.cutshort_matches_for_id;
+  const csRoleType = resolveCutshortRoleType(b);
   const cutshortUrl = cs
-    ? `https://cutshort.io/profile/all-jobs?${matchesFor ? `matchesfor=${encodeURIComponent(matchesFor)}&` : ""}minsal=${cs.min_salary_inr}&salaryCurrency=${cs.salary_currency}&minexp=${cs.min_exp}&maxexp=${cs.max_exp}&roletype=${cs.role_type}`
-    : "https://cutshort.io/profile/all-jobs";
+    ? `https://cutshort.io/profile/all-jobs?${matchesFor ? `matchesfor=${encodeURIComponent(matchesFor)}&` : ""}minsal=${cs.min_salary_inr}&salaryCurrency=${cs.salary_currency}&minexp=${cs.min_exp}&maxexp=${cs.max_exp}&roletype=${encodeURIComponent(csRoleType)}`
+    : "";
 
   return {
-    linkedinJobPrefix: ps.linkedin?.job_url_prefix ?? "https://www.linkedin.com/jobs/view/",
-    linkedinSearchUrl: ps.linkedin?.search_url ?? "",
-    linkedinEasyApplySearchUrl: ps.linkedin?.easy_apply_search_url ?? "",
+    linkedinJobPrefix: ps.linkedin?.job_url_prefix ?? "",
+    linkedinSearchUrl: applyLinkedInJobTypeFilter(ps.linkedin?.search_url ?? "", b),
+    linkedinEasyApplySearchUrl: applyLinkedInJobTypeFilter(ps.linkedin?.easy_apply_search_url ?? "", b),
     instahyreSearchUrl: ps.instahyre?.search_url ?? "",
-    wellfoundJobPrefix: ps.wellfound?.job_url_prefix ?? "https://wellfound.com/jobs?job_listing_slug=",
+    wellfoundJobPrefix: ps.wellfound?.job_url_prefix ?? "",
     wellfoundSearchUrl: ps.wellfound?.search_url ?? "",
-    naukriJobPrefix: ps.naukri?.job_url_prefix ?? "https://www.naukri.com/job-listings-",
-    naukriSearchUrl: ps.naukri?.search_url_template ?? "",
+    naukriJobPrefix: ps.naukri?.job_url_prefix ?? "",
+    naukriSearchUrl: buildNaukriSearchUrl(b),
     cutshortSearchUrl: cutshortUrl,
-    cutshortJobPrefix: cs?.job_url_prefix ?? "https://cutshort.io/job/",
+    cutshortJobPrefix: cs?.job_url_prefix ?? "",
   };
 }
 
@@ -185,12 +257,27 @@ export function getPublicProfileSnapshot(bundle?: ProfileBundle): PublicProfileS
       links[k] = { url: entry.url, display: entry.display, label: entry.label };
     }
   }
+  const portals: PublicProfileSnapshot["portals"] = [];
+  for (const [key, cfg] of Object.entries(b.job_rules.portal_search)) {
+    if (key === "expected_ctc" || !cfg || typeof cfg !== "object") continue;
+    const rec = cfg as { display_name?: string; job_url_prefix?: string };
+    portals.push({
+      key,
+      display_name: rec.display_name || key.charAt(0).toUpperCase() + key.slice(1),
+      job_url_prefix: rec.job_url_prefix ?? null,
+    });
+  }
+  const sigTemplate = b.communication_rules.email?.signature_template ?? "Best regards,";
+  const signoffPrefix = sigTemplate.split(/\r?\n/)[0]?.replace(/[,!:\s]+$/g, "").trim() || "Best regards";
+  const bounds = b.resume_layout_rules.bounds ?? {};
+  const rc = b.workflow_policies.resume_creation;
   return {
     display_name: b.identity.display_name,
     preferred_first_name: b.identity.preferred_first_name,
     initials: b.identity.initials,
     current_location: b.identity.current_location.display,
     resume_download_filename: b.identity.resume_download_filename,
+    employment_types: [...b.preferences.employment_types],
     links,
     tracks: getTracksOrdered(b).map((t) => ({
       id: t.id,
@@ -199,6 +286,11 @@ export function getPublicProfileSnapshot(bundle?: ProfileBundle): PublicProfileS
       is_fallback: t.id === b.tracks.fallback_track,
     })),
     fallback_track: b.tracks.fallback_track,
+    portals,
+    target_pages: Number(bounds.target_pages ?? 1),
+    max_optimization_attempts: Number(rc.max_optimization_attempts ?? 3),
+    min_jd_chars: Number(rc.min_jd_chars ?? 30),
+    email_signoff_prefix: signoffPrefix,
     profile_hash: b.profileHash,
   };
 }
@@ -420,10 +512,30 @@ export function getProfileHealth(bundle?: ProfileBundle): {
     }
   }
 
-  // Geo consistency & current-location alignment check
-  const curLocRule = b.auto_apply_rules.rules.find((r) => r.id === "geo_current_pune_mh");
-  if (curLocRule && !curLocRule.pattern.toLowerCase().includes(b.identity.current_location.city.toLowerCase())) {
-    warnings.push(`geo_current_pune_mh pattern does not mention identity.current_location.city ('${b.identity.current_location.city}').`);
+  // Geo consistency & current-location alignment check (dynamic template expansion)
+  const curLocRule = b.auto_apply_rules.rules.find((r) => r.id === "geo_current_city_state");
+  if (curLocRule && !curLocRule.pattern.includes("{current_city_state_regex}") && !curLocRule.pattern.toLowerCase().includes(b.identity.current_location.city.toLowerCase())) {
+    warnings.push(`geo_current_city_state pattern does not mention identity.current_location.city ('${b.identity.current_location.city}').`);
+  }
+
+  // Employment type catalog & enabled portal parity checks
+  const empCat = b.job_rules.employment_type_catalog;
+  if (empCat) {
+    const empAliasSet = new Set<string>();
+    for (const [k, sp] of Object.entries(empCat)) {
+      empAliasSet.add(k.toLowerCase());
+      for (const a of sp.aliases) empAliasSet.add(a.toLowerCase());
+    }
+    for (const et of b.preferences.employment_types) {
+      if (!empAliasSet.has(et.trim().toLowerCase())) {
+        errors.push(`preferences.employment_types entry '${et}' missing from job_rules.employment_type_catalog.`);
+      }
+    }
+  }
+  for (const pk of b.workflow_policies.portal_automation.enabled_portals ?? []) {
+    if (!(pk in b.job_rules.portal_search)) {
+      errors.push(`workflow_policies.portal_automation.enabled_portals entry '${pk}' missing from job_rules.portal_search.`);
+    }
   }
 
   // Compensation, availability & role-date consistency
@@ -452,10 +564,10 @@ export function getProfileHealth(bundle?: ProfileBundle): {
   if (noCities.length > 0) {
     errors.push(`Geo contradiction: cities in both preferred_cities and explicit_no_cities: ${noCities.join(", ")}`);
   }
-  const kochiRule = b.auto_apply_rules.rules.find((r) => r.id === "geo_kochi_ernakulam");
-  const keralaRule = b.auto_apply_rules.rules.find((r) => r.id === "geo_kerala");
-  if (kochiRule && keralaRule && kochiRule.text_value !== keralaRule.text_value) {
-    errors.push("Geo rule contradiction: geo_kochi_ernakulam != geo_kerala.");
+  const blockedCityRule = b.auto_apply_rules.rules.find((r) => r.id === "geo_explicit_no_cities");
+  const blockedStateRule = b.auto_apply_rules.rules.find((r) => r.id === "geo_explicit_no_states");
+  if (blockedCityRule && blockedStateRule && blockedCityRule.text_value !== blockedStateRule.text_value) {
+    errors.push("Geo rule contradiction: geo_explicit_no_cities != geo_explicit_no_states.");
   }
   if (b.identity.phone.display_hyphenated !== `${b.identity.phone.country_code}-${b.identity.phone.national}`) {
     errors.push("identity.phone.display_hyphenated does not match country_code-national.");
@@ -483,7 +595,7 @@ export function getProfileHealth(bundle?: ProfileBundle): {
   const ruleIds = b.auto_apply_rules.rules.map((r) => r.id);
   const comfortIdx = ruleIds.indexOf("pref_comfortable_generic");
   if (comfortIdx !== -1) {
-    for (const mustPrecede of ["geo_kochi_ernakulam", "geo_kerala", "geo_willing_to_relocate", "ctc_within_budget_range"]) {
+    for (const mustPrecede of ["geo_explicit_no_cities", "geo_explicit_no_states", "geo_willing_to_relocate", "ctc_within_budget_range"]) {
       const mIdx = ruleIds.indexOf(mustPrecede);
       if (mIdx > comfortIdx) {
         errors.push(`Auto-apply ordering bug: pref_comfortable_generic shadows ${mustPrecede}.`);
@@ -498,7 +610,12 @@ export function getProfileHealth(bundle?: ProfileBundle): {
   }
   for (const rule of b.auto_apply_rules.rules) {
     try {
-      new RegExp(rule.pattern, "i");
+      const testPat = rule.pattern
+        .replace(/\{current_city_state_regex\}/g, "city|state")
+        .replace(/\{home_country_regex\}/g, "country")
+        .replace(/\{explicit_no_cities_regex\}/g, "blocked_city")
+        .replace(/\{explicit_no_states_regex\}/g, "blocked_state");
+      new RegExp(testPat, "i");
     } catch (err) {
       errors.push(`auto_apply rule '${rule.id}' has invalid regex: ${err instanceof Error ? err.message : String(err)}`);
     }

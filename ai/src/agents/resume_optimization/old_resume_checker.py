@@ -132,19 +132,34 @@ _DOMAIN_LEXICON: Tuple[str, ...] = (
     "telephony", "developer tooling", "platform engineering", "ai platform",
 )
 
-# Longest tokens first so multi-word tech names match before substrings
-_SORTED_KNOWN_TECH_TOKENS: Tuple[str, ...] = tuple(
-    sorted(
-        {tok for tok in _ALL_KNOWN_TECH_TOKENS if len(tok) >= 2 and tok not in {"ai", "ml"}},
-        key=lambda t: (-len(t), t),
-    )
-)
+_ORC_CACHE: Dict[str, Any] = {"hash": None, "sorted_tokens": (), "canon_map": {}}
 
-_TOKEN_CANONICAL_MAP: Dict[str, str] = {
-    syn: canon
-    for canon, syns in _STRICT_SYNONYMS.items()
-    for syn in (canon, *syns)
-}
+
+def _sync_reuse_taxonomies() -> Tuple[Tuple[str, ...], Dict[str, str]]:
+    from shared.resume_analysis import _sync_skills_taxonomies
+    import shared.resume_analysis as _ra
+    bundle = load_profile_bundle()
+    if _ORC_CACHE["hash"] != bundle.profile_hash or not _ORC_CACHE["sorted_tokens"]:
+        _sync_skills_taxonomies()
+        tokens = tuple(
+            sorted(
+                {tok for tok in _ra._ALL_KNOWN_TECH_TOKENS if len(tok) >= 2 and tok not in {"ai", "ml"}},
+                key=lambda t: (-len(t), t),
+            )
+        )
+        cmap = {
+            syn: canon
+            for canon, syns in _ra._STRICT_SYNONYMS.items()
+            for syn in (canon, *syns)
+        }
+        _ORC_CACHE["hash"] = bundle.profile_hash
+        _ORC_CACHE["sorted_tokens"] = tokens
+        _ORC_CACHE["canon_map"] = cmap
+    return _ORC_CACHE["sorted_tokens"], _ORC_CACHE["canon_map"]
+
+
+# Legacy module-level aliases kept populated for existing callers.
+_SORTED_KNOWN_TECH_TOKENS, _TOKEN_CANONICAL_MAP = _sync_reuse_taxonomies()
 
 _PDF_TEXT_CACHE: "OrderedDict[str, Tuple[Tuple[int, int], int, str]]" = OrderedDict()
 _RESUME_CTX_CACHE: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
@@ -481,7 +496,8 @@ def _expand_covered_skill_keys(skill_exprs: List[str]) -> Set[str]:
         if no_parens:
             covered.add(no_parens)
             covered.update(_strict_candidates_for_term(no_parens))
-        for tok in _SORTED_KNOWN_TECH_TOKENS:
+        sorted_tokens, _ = _sync_reuse_taxonomies()
+        for tok in sorted_tokens:
             if _term_present_in(s, tok, expr):
                 covered.add(tok)
                 covered.update(_strict_candidates_for_term(tok))
@@ -508,11 +524,12 @@ def _extract_tech_tokens_from_text(text: str) -> List[str]:
     low = text.lower()
     found: List[str] = []
     seen_groups: Set[str] = set()
-    for tok in _SORTED_KNOWN_TECH_TOKENS:
+    sorted_tokens, canon_map = _sync_reuse_taxonomies()
+    for tok in sorted_tokens:
         if tok in seen_groups:
             continue
         if _exact_token_match_in_text(low, tok, text):
-            canonical = tok if tok in _STRICT_SYNONYMS else _TOKEN_CANONICAL_MAP.get(tok, tok)
+            canonical = tok if tok in _STRICT_SYNONYMS else canon_map.get(tok, tok)
             cands = _strict_candidates_for_term(canonical)
             if not (cands & seen_groups):
                 found.append(canonical)

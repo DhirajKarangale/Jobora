@@ -129,7 +129,10 @@ def _pick_secondary_resume(
     others = [(k, v) for k, v in scores.items() if k != primary and v > 0]
     if not others:
         return None
-    others.sort(key=lambda kv: (-kv[1], ["AI", "MERN", "Java"].index(kv[0])))
+    from profile_store import load_profile_bundle
+    jr = load_profile_bundle().job_rules
+    tie_order = list(jr.classifier_rules.tie_break_order or sorted(load_profile_bundle().tracks.tracks.keys(), key=lambda k: load_profile_bundle().tracks.tracks[k].priority))
+    others.sort(key=lambda kv: (-kv[1], tie_order.index(kv[0]) if kv[0] in tie_order else 999))
     return others[0][0]
 
 

@@ -6,6 +6,7 @@ import re
 from typing import Optional, Tuple
 
 from profile_store import load_profile_bundle
+from profile_store.computed import get_employment_type_policy, is_blacklisted_company
 from shared.job_parsing import (
     _CANDIDATE_TITLE_TRACK_RE,
     _RAW_EXP_SKIP_SENTENCE_RE,
@@ -23,16 +24,28 @@ _HIGH_YOE_RE = re.compile(
 
 def _load_triage_rules() -> Tuple[Tuple[Tuple[str, str], ...], float, float]:
     bundle = load_profile_bundle()
-    patterns = tuple(
+    patterns = list(
         (r.pattern, r.label)
         for r in bundle.job_rules.pre_llm_triage.hard_skip_title_patterns
     )
+    # Dynamically reject disallowed employment types from preferences.employment_types + employment_type_catalog.
+    emp_pol = get_employment_type_policy(bundle, track=None)
+    disallowed_aliases = sorted(
+        {a for info in emp_pol["disallowed_types"].values() for a in info["aliases"] if a.strip()},
+        key=len,
+        reverse=True,
+    )
+    if disallowed_aliases:
+        alt = "|".join(re.escape(a).replace(r"\ ", r"[\s-]?").replace(r"\-", r"[\s-]?") for a in disallowed_aliases)
+        patterns.append((rf"\b(?:{alt})\b", "employment-type"))
     ep = bundle.job_rules.experience_policy
-    return patterns, float(ep.pre_llm_yoe_cutoff), float(ep.pre_llm_yoe_max)
+    return tuple(patterns), float(ep.pre_llm_yoe_cutoff), float(ep.pre_llm_yoe_max)
 
 
-def pre_llm_triage(job_role: str, raw_text: str) -> Optional[Tuple[str, str]]:
+def pre_llm_triage(job_role: str, raw_text: str, company: str = "") -> Optional[Tuple[str, str]]:
     """Return `(category, reason)` to reject obvious non-target jobs before any LLM call, else `None`."""
+    if company and is_blacklisted_company(company):
+        return ("OTHER", f"Pre-LLM triage rejected blacklisted company '{company}'.")
     hard_skip_patterns, pre_llm_yoe_cutoff, pre_llm_yoe_max = _load_triage_rules()
     cleaned_role = _clean_portal_role(job_role)
     if cleaned_role:
@@ -45,7 +58,7 @@ def pre_llm_triage(job_role: str, raw_text: str) -> Optional[Tuple[str, str]]:
             prefix = role_low[max(0, m.start() - 20) : m.start()]
             if _NEGATION_RE.search(prefix):
                 continue
-            if has_or_candidate and label not in ("non-full-time", "seniority", "management"):
+            if has_or_candidate and label not in ("employment-type", "seniority", "management"):
                 continue
             return (
                 "OTHER",

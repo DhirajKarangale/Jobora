@@ -67,7 +67,7 @@ export function EmailComposer({
             onSubmit();
           }
         }}
-        placeholder="Paste a Job Description, recruiter message, LinkedIn post, company name, role, recruiter name, or any notes..."
+        placeholder="Paste a Job Description, recruiter message, job post, company name, role, recruiter name, or any notes..."
         className="min-h-[190px] max-h-[380px] resize-y text-sm leading-relaxed bg-background"
         disabled={busy}
       />

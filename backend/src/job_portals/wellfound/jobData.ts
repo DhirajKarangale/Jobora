@@ -9,6 +9,7 @@ import {
 import { setTimeout as delay } from "node:timers/promises";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
 import { type DataJob, WELLFOUND_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
+import { evaluateEmploymentTypeFit, isUnpaidRoleText } from "../../profile/resolver.ts";
 import { incrementJobsScraped, incrementJobsAutoApplied } from "../../utils/automationState.ts";
 import { trackAndClosePopups, safeClosePage, closeChildTabs } from "../../utils/popupManager.ts";
 
@@ -154,15 +155,19 @@ async function extractData(page: Page, jobId: string) {
 
     let salary = '';
     let experience = '';
+    let employmentType = '';
 
     for (const li of topListItems) {
       const raw = li.textContent || '';
       const text = raw.replace(/^[|•\s]+/, '').replace(/[|•\s]+$/, '').trim();
-      if ((text.includes('₹') || text.includes('$')) && !salary) {
+      if ((text.includes('₹') || text.includes('$') || text.includes('€') || text.includes('£')) && !salary) {
         salary = text;
       }
       if ((text.toLowerCase().includes('exp') || text.toLowerCase().includes('year')) && !experience) {
         experience = text.replace(/^\|\s*/, '').trim();
+      }
+      if (/\b(?:full[\s-]?time|part[\s-]?time|contract|intern(?:ship)?|freelance|temporary|trainee|apprentice|co[\s-]?op)\b/i.test(text) && !employmentType) {
+        employmentType = text;
       }
     }
 
@@ -232,6 +237,7 @@ async function extractData(page: Page, jobId: string) {
       companyName,
       salary,
       experience,
+      employmentType,
       location,
       skills,
       about
@@ -497,7 +503,7 @@ export async function getJobData(resilientBrowser: ResilientBrowser, jobIds: str
             const data = await extractData(page, jobId);
             await delay(WAIT_TIME);
 
-            const { role, companyName, salary, experience, location, skills, about } = data;
+            const { role, companyName, salary, experience, employmentType, location, skills, about } = data;
             console.log(`[Wellfound] Job ID ${cleanJobId} parsed: Role="${role}", Company="${companyName}"`);
 
             if (!companyName || !about) {
@@ -507,6 +513,16 @@ export async function getJobData(resilientBrowser: ResilientBrowser, jobIds: str
 
             if (isBlacklistedCompany(companyName)) {
               console.log(`[Wellfound] Company ${companyName} is blacklisted for job ID: ${cleanJobId}. Skipping.`);
+              return;
+            }
+
+            const empCheck = evaluateEmploymentTypeFit(`${employmentType} ${role}`);
+            if (!empCheck.allowed) {
+              console.log(`[Wellfound] Skipping job ID ${cleanJobId}: ${empCheck.reason}`);
+              return;
+            }
+            if (isUnpaidRoleText(`${salary} ${role}`)) {
+              console.log(`[Wellfound] Skipping job ID ${cleanJobId}: unpaid/equity-only role excluded by profile.`);
               return;
             }
 

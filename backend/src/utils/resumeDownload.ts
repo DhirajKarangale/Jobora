@@ -10,7 +10,9 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 const AI_DIR = path.resolve(REPO_ROOT, "ai");
 
-export const DOWNLOAD_FILE_NAME = getResumeDownloadFilename();
+export function getCurrentDownloadFileName(): string {
+  return getResumeDownloadFilename();
+}
 
 export function resolveSafeResumePath(storedPath: string): string | null {
   const trimmed = storedPath.trim();
@@ -48,8 +50,9 @@ export async function saveResumeToDownloads(sourcePath: string): Promise<{
   const downloadsDir = path.join(os.homedir(), "Downloads");
   await fs.promises.mkdir(downloadsDir, { recursive: true });
 
+  const downloadFileName = getResumeDownloadFilename();
   const entries = await fs.promises.readdir(downloadsDir);
-  const targetLower = DOWNLOAD_FILE_NAME.toLowerCase();
+  const targetLower = downloadFileName.toLowerCase();
   for (const entry of entries) {
     if (entry.toLowerCase() === targetLower) {
       await fs.promises
@@ -62,11 +65,11 @@ export async function saveResumeToDownloads(sourcePath: string): Promise<{
     }
   }
 
-  const destinationPath = path.join(downloadsDir, DOWNLOAD_FILE_NAME);
+  const destinationPath = path.join(downloadsDir, downloadFileName);
   await fs.promises.copyFile(sourcePath, destinationPath);
 
   return {
-    fileName: DOWNLOAD_FILE_NAME,
+    fileName: downloadFileName,
     savedPath: destinationPath,
   };
 }

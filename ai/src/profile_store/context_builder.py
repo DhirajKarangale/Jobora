@@ -21,7 +21,8 @@ def build_compact_profile_summary(
     b = bundle or load_profile_bundle()
     exp = compute_experience_summary(b, as_of=as_of)
     comp = compute_compensation_displays(b)
-    edu = b.education.entries[0]
+    edu_entries = sorted(b.education.entries, key=lambda e: e.end_date or "", reverse=True)
+    edu = edu_entries[0] if edu_entries else None
 
     role_lines = []
     for r in b.experience.roles:
@@ -34,16 +35,35 @@ def build_compact_profile_summary(
     highlights = "; ".join(b.achievements.signature_highlights)
     pref_cities = ", ".join(c.title() for c in b.preferences.locations.preferred_cities)
     exp_ctc = comp.get("expected_qa_display") or ""
+    wm = b.preferences.work_modes
+    remote_modes = []
+    if wm.remote_india:
+        remote_modes.append(b.identity.current_location.country)
+    if wm.remote_international:
+        remote_modes.append("International")
+    onsite_modes = []
+    if wm.hybrid:
+        onsite_modes.append("Hybrid")
+    if wm.onsite:
+        onsite_modes.append("On-site")
+    mode_bits = []
+    if remote_modes:
+        mode_bits.append(f"Remote ({'/'.join(remote_modes)})")
+    if onsite_modes:
+        mode_bits.append(f"{'/'.join(onsite_modes)} ({pref_cities}; open to {b.identity.current_location.country}={b.preferences.locations.open_to_anywhere_in_india})")
+    edu_line = ""
+    if edu:
+        grade_lbl = "CGPA" if edu.grade.scale <= 10 else "Score"
+        edu_line = f"- Education: {edu.degree_short}, {edu.university} ({edu.start_date[:4]} - {edu.end_date[:4]}), {grade_lbl} {edu.grade.display}.\n"
 
     sections: List[str] = [
         "## Snapshot\n"
         f"- Experience: {exp['full_time_years']} yrs full-time + {exp['internship_months']} months internship "
         f"(effective {exp['effective_years']} yrs). Roles: {'; '.join(role_lines)}.\n"
-        f"- Education: {edu.degree_short}, {edu.university} ({edu.start_date[:4]} - {edu.end_date[:4]}), CGPA {edu.grade.display}.\n"
-        f"- Credentials: {highlights}.\n"
+        + edu_line
+        + f"- Credentials: {highlights}.\n"
         f"- Role Priorities: {priority_str}.\n"
-        f"- Preferences: {', '.join(b.preferences.employment_types)} | Remote (India/Worldwide) or "
-        f"On-site/Hybrid ({pref_cities}; open to India={b.preferences.locations.open_to_anywhere_in_india})"
+        f"- Preferences: {', '.join(b.preferences.employment_types)} | {' or '.join(mode_bits) if mode_bits else wm.preferred}"
         + (f" | Expected CTC: {exp_ctc}." if exp_ctc else ".")
     ]
 
@@ -156,10 +176,26 @@ def build_qa_sharing_slice(bundle: Optional[ProfileBundle] = None) -> Dict[str, 
         if is_allowed:
             if field_name == "current_ctc" and comp.get("current_lpa") is not None:
                 allowed["current_ctc"] = f"{comp['current_lpa']:.2f} LPA"
+            elif field_name == "current_ctc" and b.private.compensation_current.annual_ctc_inr is not None:
+                allowed["current_ctc"] = f"{b.private.compensation_current.currency} {b.private.compensation_current.annual_ctc_inr:,.0f}"
             elif field_name == "notice_period" and b.private.availability.notice_period_days is not None:
                 allowed["notice_period"] = f"{b.private.availability.notice_period_days} days"
             elif field_name == "last_working_day" and b.private.availability.last_working_day:
                 allowed["last_working_day"] = b.private.availability.last_working_day
+            elif field_name == "address" and b.private.address.line1:
+                allowed["address"] = ", ".join(
+                    p for p in (b.private.address.line1, b.private.address.city, b.private.address.state, b.private.address.postal_code, b.private.address.country) if p
+                )
+            elif field_name == "date_of_birth" and b.private.date_of_birth:
+                allowed["date_of_birth"] = b.private.date_of_birth
+            elif field_name == "eeo_demographics":
+                eeo_vals = {
+                    k: getattr(b.private.eeo_demographics, k).value
+                    for k in type(b.private.eeo_demographics).model_fields
+                    if getattr(b.private.eeo_demographics, k).value
+                }
+                if eeo_vals:
+                    allowed["eeo_demographics"] = eeo_vals
         else:
             restricted.append(field_name)
 

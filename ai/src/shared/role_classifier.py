@@ -53,9 +53,8 @@ def _sync_classifier_profile() -> None:
     _OFF_TARGET_STACKS = tuple(_JR.classifier_rules.off_target_stacks)
     _HARD_DISCIPLINE_OVERRIDE_STACKS = tuple(_JR.classifier_rules.hard_discipline_override_stacks)
     _NON_MERN_JAVA_PY_STACKS = tuple(_JR.classifier_rules.non_mern_java_py_stacks)
-    pref_terms = [c.lower() for c in bundle.preferences.locations.preferred_cities if c.strip()]
-    if "bangalore" in pref_terms and "bengaluru" not in pref_terms:
-        pref_terms.append("bengaluru")
+    from profile_store.computed import expand_city_aliases
+    pref_terms = expand_city_aliases(list(bundle.preferences.locations.preferred_cities), bundle)
     _PREFERRED_INDIA_CITIES_RE = re.compile(
         r"\b(?:" + "|".join(re.escape(t) for t in pref_terms) + r")\b",
         re.IGNORECASE,
@@ -260,21 +259,35 @@ def evaluate_location_fit(
         }
 
     from profile_store import load_profile_bundle as _load_pb
+    from profile_store.computed import expand_city_aliases
 
     _pb = _load_pb()
     _pref_cities = [c.title() for c in _pb.preferences.locations.preferred_cities]
     _pref_cities_label = "/".join(_pref_cities)
-    _pref_terms = [c.lower() for c in _pb.preferences.locations.preferred_cities if c.strip()]
-    if "bangalore" in _pref_terms and "bengaluru" not in _pref_terms:
-        _pref_terms.append("bengaluru")
+    _pref_terms = expand_city_aliases(list(_pb.preferences.locations.preferred_cities), _pb)
     _pref_cities_re = re.compile(
         r"\b(?:" + "|".join(re.escape(t) for t in _pref_terms) + r")\b",
         re.IGNORECASE,
     ) if _pref_terms else _PREFERRED_INDIA_CITIES_RE
-    _blocked_geo = [
-        x.lower() for x in (*_pb.preferences.locations.explicit_no_cities, *_pb.preferences.locations.explicit_no_states)
-    ]
-    if any(b and re.search(rf"\b{re.escape(b)}\b", combined.lower()) for b in _blocked_geo) and not _REMOTE_RE.search(combined):
+    _blocked_geo = expand_city_aliases(
+        [*_pb.preferences.locations.explicit_no_cities, *_pb.preferences.locations.explicit_no_states],
+        _pb,
+    )
+    _is_hybrid_or_onsite_txt = bool(re.search(r"\b(?:hybrid|on[\s-]?site|onsite|in[\s-]?office|in[\s-]?person)\b", combined, re.IGNORECASE))
+    _has_blocked_geo = any(b and re.search(rf"\b{re.escape(b)}\b", combined.lower()) for b in _blocked_geo)
+    _wm = _pb.preferences.work_modes
+    # Blocked city/state rejects whenever onsite/hybrid is mentioned OR it is not clearly remote-anywhere.
+    if _has_blocked_geo and (_is_hybrid_or_onsite_txt or not _REMOTE_RE.search(combined) or _EXPLICIT_REMOTE_RESTRICTION_RE.search(combined)):
+        return {
+            "status": "REJECT",
+            "is_remote": bool(_REMOTE_RE.search(combined)),
+            "is_india": True,
+            "is_preferred_city": False,
+            "is_restricted_non_india": False,
+            "location": loc or combined,
+            "reason": f"Location '{loc or combined}' is explicitly excluded in preferences.locations.",
+        }
+    if _is_hybrid_or_onsite_txt and not _wm.hybrid and "hybrid" in combined.lower() and not _REMOTE_RE.search(combined):
         return {
             "status": "REJECT",
             "is_remote": False,
@@ -282,7 +295,17 @@ def evaluate_location_fit(
             "is_preferred_city": False,
             "is_restricted_non_india": False,
             "location": loc or combined,
-            "reason": f"Location '{loc or combined}' is explicitly excluded in preferences.locations.",
+            "reason": "Hybrid work mode disabled in preferences.work_modes.hybrid.",
+        }
+    if re.search(r"\b(?:on[\s-]?site|onsite|in[\s-]?office|in[\s-]?person)\b", combined, re.IGNORECASE) and not _wm.onsite and not _REMOTE_RE.search(combined) and "hybrid" not in combined.lower():
+        return {
+            "status": "REJECT",
+            "is_remote": False,
+            "is_india": True,
+            "is_preferred_city": False,
+            "is_restricted_non_india": False,
+            "location": loc or combined,
+            "reason": "Onsite work mode disabled in preferences.work_modes.onsite.",
         }
 
     _locCat = _pb.job_rules.location_catalog
@@ -625,59 +648,62 @@ def classify_job_role(
                 "reason": f"Title '{raw_title}' targets '{non_target_title_hit[1]}' ({non_target_title_hit[0]}), outside AI/MERN/Java.",
             }
 
-    # 3. Compute semantic track scores (weighted: core skills + responsibilities + title; body only if sparse)
-    scores: Dict[str, float] = {"AI": 0.0, "MERN": 0.0, "Java": 0.0}
+    # 3. Compute semantic track scores using live weights from profile/rules/job_rules.json -> classifier_rules.score_weights
+    _w = _JR.classifier_rules.score_weights or {}
+    _guards = _JR.classifier_rules.override_guards or {}
+    _tie_order = list(_JR.classifier_rules.tie_break_order or sorted(_RC_BUNDLE.tracks.tracks.keys(), key=lambda k: _RC_BUNDLE.tracks.tracks[k].priority))
+    scores: Dict[str, float] = {k: 0.0 for k in ("AI", "MERN", "Java")}
     signals: List[str] = []
 
     if title_is_ai:
-        scores["AI"] += 6.0
+        scores["AI"] += float(_w.get("ai_title", 6.0))
         signals.append("title:ai")
     if domain_is_ai:
-        scores["AI"] += 4.0
+        scores["AI"] += float(_w.get("ai_domain", 4.0))
         signals.append("domain:ai")
     if req_deep_ai_cnt:
-        scores["AI"] += min(req_deep_ai_cnt, 5) * 3.0
+        scores["AI"] += min(req_deep_ai_cnt, int(_w.get("ai_req_deep_cap", 5))) * float(_w.get("ai_req_deep", 3.0))
         signals.append(f"req_deep_ai:{req_deep_ai_cnt}")
     if resp_deep_ai_cnt:
-        scores["AI"] += min(resp_deep_ai_cnt, 4) * 2.5
+        scores["AI"] += min(resp_deep_ai_cnt, int(_w.get("ai_resp_deep_cap", 4))) * float(_w.get("ai_resp_deep", 2.5))
         signals.append(f"resp_deep_ai:{resp_deep_ai_cnt}")
     if resp_ai_action_cnt:
-        scores["AI"] += min(resp_ai_action_cnt, 4) * 2.2
+        scores["AI"] += min(resp_ai_action_cnt, int(_w.get("ai_resp_action_cap", 4))) * float(_w.get("ai_resp_action", 2.2))
         signals.append(f"resp_ai_actions:{resp_ai_action_cnt}")
     # Light AI only adds modest score (won't hijack a React+Node or Java+Spring role)
     if req_light_ai_cnt:
-        scores["AI"] += min(req_light_ai_cnt, 4) * 1.1
+        scores["AI"] += min(req_light_ai_cnt, int(_w.get("ai_req_light_cap", 4))) * float(_w.get("ai_req_light", 1.1))
         signals.append(f"req_light_ai:{req_light_ai_cnt}")
     if resp_light_ai_cnt and (title_is_ai or req_deep_ai_cnt or resp_ai_action_cnt):
-        scores["AI"] += min(resp_light_ai_cnt, 3) * 1.0
+        scores["AI"] += min(resp_light_ai_cnt, int(_w.get("ai_resp_light_cap", 3))) * float(_w.get("ai_resp_light", 1.0))
 
     if title_is_mern:
-        scores["MERN"] += 4.5
+        scores["MERN"] += float(_w.get("mern_title", 4.5))
         signals.append("title:mern")
     if domain_is_mern:
-        scores["MERN"] += 3.0
+        scores["MERN"] += float(_w.get("mern_domain", 3.0))
         signals.append("domain:mern")
     if req_mern_core_cnt:
-        scores["MERN"] += min(req_mern_core_cnt, 6) * 2.2
+        scores["MERN"] += min(req_mern_core_cnt, int(_w.get("mern_req_core_cap", 6))) * float(_w.get("mern_req_core", 2.2))
         signals.append(f"req_mern:{req_mern_core_cnt}")
     if req_mern_node_exclusive:
-        scores["MERN"] += 3.0
+        scores["MERN"] += float(_w.get("mern_req_node_exclusive", 3.0))
         signals.append("req_mern_node_exclusive")
     if resp_mern_cnt or resp_mern_action_cnt:
-        scores["MERN"] += min(resp_mern_cnt, 4) * 1.5 + min(resp_mern_action_cnt, 3) * 1.5
+        scores["MERN"] += min(resp_mern_cnt, int(_w.get("mern_resp_kw_cap", 4))) * float(_w.get("mern_resp_kw", 1.5)) + min(resp_mern_action_cnt, int(_w.get("mern_resp_action_cap", 3))) * float(_w.get("mern_resp_action", 1.5))
         signals.append(f"resp_mern:{resp_mern_cnt}/{resp_mern_action_cnt}")
 
     if title_is_java and not has_or_java_node:
-        scores["Java"] += 5.0
+        scores["Java"] += float(_w.get("java_title", 5.0))
         signals.append("title:java")
     if domain_is_java:
-        scores["Java"] += 3.5
+        scores["Java"] += float(_w.get("java_domain", 3.5))
         signals.append("domain:java")
     if req_java_cnt:
-        scores["Java"] += min(req_java_cnt, 5) * 2.6
+        scores["Java"] += min(req_java_cnt, int(_w.get("java_req_cap", 5))) * float(_w.get("java_req", 2.6))
         signals.append(f"req_java:{req_java_cnt}")
     if resp_java_cnt or resp_java_action_cnt:
-        scores["Java"] += min(resp_java_cnt, 4) * 1.8 + min(resp_java_action_cnt, 3) * 1.8
+        scores["Java"] += min(resp_java_cnt, int(_w.get("java_resp_kw_cap", 4))) * float(_w.get("java_resp_kw", 1.8)) + min(resp_java_action_cnt, int(_w.get("java_resp_action_cap", 3))) * float(_w.get("java_resp_action", 1.8))
         signals.append(f"resp_java:{resp_java_cnt}/{resp_java_action_cnt}")
 
     if extraction_incomplete and body_text:
@@ -755,7 +781,7 @@ def classify_job_role(
         confidence = "MEDIUM" if has_or_java_python else "HIGH"
         reason = "Classified as Java (Priority 3) based on Java/Spring requirements or Java-compatible backend track."
     elif extraction_incomplete and max(scores.values()) > 0:
-        best_track = max(("AI", "MERN", "Java"), key=lambda k: (scores[k], -ROLE_CATEGORY_PRIORITY[k]))
+        best_track = max(_tie_order, key=lambda k: (scores.get(k, 0.0), -_tie_order.index(k)))
         category = best_track
         confidence = "LOW"
         reason = f"Tentatively classified as {best_track} from raw JD excerpt (structured extraction incomplete)."
@@ -855,8 +881,11 @@ def resolve_final_role_category(
     signals = set(role_info.get("signals") or [])
     llm_cat = normalize_role_category(llm_result.get("role_category"))
 
-    # Hard block from unrelated title/stack always wins
-    if det_cat == "OTHER" and role_info.get("is_unrelated_hard_block"):
+    _sync_classifier_profile()
+    _guards = _JR.classifier_rules.override_guards or {}
+
+    # Hard block from unrelated title/stack always wins (governed by override_guards)
+    if _guards.get("hard_unrelated_block_always_wins", True) and det_cat == "OTHER" and role_info.get("is_unrelated_hard_block"):
         if llm_cat and llm_cat != "OTHER":
             return "OTHER", f"Overrode LLM category '{llm_cat}' to 'OTHER': {role_info.get('reason', '')}"
         return "OTHER", None
@@ -866,16 +895,16 @@ def resolve_final_role_category(
         return det_cat, None
 
     # Prevent LLM from classifying pure Java/MERN roles with light/team-only AI as AI
-    if llm_cat == "AI" and det_cat in ("Java", "MERN") and det_conf == "HIGH":
+    if _guards.get("light_ai_or_ai_team_keeps_mern_java", True) and llm_cat == "AI" and det_cat in ("Java", "MERN") and det_conf == "HIGH":
         if "guard:light_ai_kept_mern" in signals or "guard:light_ai_kept_java" in signals or role_info.get("is_ai_team_only"):
             return det_cat, f"Overrode false-positive AI classification to '{det_cat}' (no deep AI responsibilities/skills)."
 
     # Prevent LLM from sending a mandatory Java/Spring role to MERN (MERN resume has zero Java/Spring!)
-    if llm_cat == "MERN" and det_cat == "Java" and det_conf == "HIGH":
+    if _guards.get("mandatory_java_spring_never_mern", True) and llm_cat == "MERN" and det_cat == "Java" and det_conf == "HIGH":
         return "Java", "Overrode LLM category 'MERN' to 'Java' because role requires Java/Spring (MERN resume has no Java/Spring)."
 
     # Prevent LLM from sending a Node/Express/NestJS role to Java (Java resume has zero Node/Express/NestJS!)
-    if llm_cat == "Java" and det_cat == "MERN" and "req_mern_node_exclusive" in signals:
+    if _guards.get("mandatory_node_express_nest_next_graphql_never_java", True) and llm_cat == "Java" and det_cat == "MERN" and "req_mern_node_exclusive" in signals:
         return "MERN", "Overrode LLM category 'Java' to 'MERN' because role requires Node.js/Express/NestJS/Next.js/GraphQL."
 
     return llm_cat, None

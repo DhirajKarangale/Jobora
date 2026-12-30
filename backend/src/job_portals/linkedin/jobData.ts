@@ -12,6 +12,7 @@ import {
 import { setTimeout as delay } from "node:timers/promises";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
 import { type DataJob, LINKEDIN_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
+import { evaluateEmploymentTypeFit, isUnpaidRoleText } from "../../profile/resolver.ts";
 import { incrementJobsScraped, incrementJobsAutoApplied } from "../../utils/automationState.ts";
 import { handleEasyApply } from "./auto_apply/index.ts";
 import { clickSafetyReminderContinue, isSafetyReminderModal } from "./auto_apply/safety.ts";
@@ -1409,6 +1410,16 @@ async function extractData(browser: ResilientBrowser, jobId: string, claim?: Act
 
     if (isBlacklistedCompany(companyName)) {
       console.log(`[LinkedIn] Company ${companyName} is blacklisted for job ${jobId}. Skipping.`);
+      return null;
+    }
+
+    const empCheck = evaluateEmploymentTypeFit(role || "");
+    if (!empCheck.allowed) {
+      console.log(`[LinkedIn] Skipping job ${jobId}: ${empCheck.reason}`);
+      return null;
+    }
+    if (isUnpaidRoleText(`${role || ""}`)) {
+      console.log(`[LinkedIn] Skipping job ${jobId}: unpaid/equity-only role excluded by profile.`);
       return null;
     }
 

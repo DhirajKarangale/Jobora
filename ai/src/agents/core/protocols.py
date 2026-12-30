@@ -326,7 +326,8 @@ class DefaultIterativeResumeRunnerAdapter:
                 eval_req: ResumeEvaluationRequest,
                 context: Any = None,
             ) -> ResumeEvaluationResult:
-                profile_name = eval_req.profile_name or "MERN"
+                from profile_store import load_profile_bundle
+                profile_name = eval_req.profile_name or load_profile_bundle().tracks.fallback_track
                 latex_source = eval_req.latex_source or ""
                 resume_text = eval_req.resume_text or ""
                 if not resume_text:

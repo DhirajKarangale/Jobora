@@ -148,9 +148,9 @@ class JobEligibilityAgent(BaseAgent[EligibilityRequest, EligibilityAssessment]):
 
         cleaned_text = _deterministic_clean_jd(raw_text) if raw_text else ""
 
-        # Layer -1: Conservative zero-token pre-LLM triage for obvious non-target titles/YOE.
+        # Layer -1: Conservative zero-token pre-LLM triage for obvious non-target titles/YOE/blacklist.
         if not pre_structured:
-            triage_hit = pre_llm_triage(job_role, cleaned_text or raw_text)
+            triage_hit = pre_llm_triage(job_role, cleaned_text or raw_text, company=company)
             if triage_hit is not None:
                 triage_cat, triage_reason = triage_hit
                 logger.info("[PreLLMTriage] Skipped job %s (%s): %s", jid, job_role, triage_reason)
@@ -200,6 +200,7 @@ class JobEligibilityAgent(BaseAgent[EligibilityRequest, EligibilityAssessment]):
             raw_text=effective_text,
             job_role=job_role,
             role_info=role_info,
+            company=company,
         )
         if hard_filter_result.get("override"):
             rej_cat = hard_filter_result.get("role_category", role_info.get("category", "OTHER"))

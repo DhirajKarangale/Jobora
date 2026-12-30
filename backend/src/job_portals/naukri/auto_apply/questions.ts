@@ -11,15 +11,15 @@ import {
 
 function resolveDynamicValue(value: string | undefined, noticeDays?: number | null): string {
   if (!value) return '';
-  if (value === 'DYNAMIC_NOTICE_DATE') {
+  if (value === 'DYNAMIC_NOTICE_DATE' && typeof noticeDays === 'number') {
     const date = new Date();
-    date.setDate(date.getDate() + (noticeDays ?? 30));
+    date.setDate(date.getDate() + noticeDays);
     const mm = String(date.getMonth() + 1).padStart(2, '0');
     const dd = String(date.getDate()).padStart(2, '0');
     const yyyy = date.getFullYear();
-    return `${mm}/${dd}/${yyyy}`;
+    return `${dd}/${mm}/${yyyy}`;
   }
-  return value;
+  return value === 'DYNAMIC_NOTICE_DATE' ? '' : value;
 }
 
 export async function handleNaukriQuestions(page: Page): Promise<boolean> {
@@ -73,15 +73,15 @@ export async function handleNaukriQuestions(page: Page): Promise<boolean> {
       const answeredConfigs = resolvedRules.map((r) => {
         if (r.verificationPolicy === "computed_skill_check") {
           const check = evaluateSkillCheck(questionText, bundle);
-          return check ? { ...r, textValue: check, numericValue: check, dropdownValue: check } : null;
+          return check ? { ...r, textValue: check, numericValue: check, dropdownValue: check, preferredOptions: [check] } : null;
         }
         if (r.verificationPolicy === "computed_availability_check") {
           const check = evaluateAvailabilityCheck(questionText, bundle);
-          return check ? { ...r, textValue: check, numericValue: check, dropdownValue: check } : null;
+          return check ? { ...r, textValue: check, numericValue: check, dropdownValue: check, preferredOptions: [check] } : null;
         }
         if (r.verificationPolicy === "computed_comfort_check") {
           const check = evaluateComfortCheck(questionText, bundle);
-          return check ? { ...r, textValue: check, numericValue: check, dropdownValue: check } : null;
+          return check ? { ...r, textValue: check, numericValue: check, dropdownValue: check, preferredOptions: [check] } : null;
         }
         return r;
       }).filter((x): x is NonNullable<typeof x> => x !== null);
@@ -104,21 +104,23 @@ export async function handleNaukriQuestions(page: Page): Promise<boolean> {
                  } catch(e) {}
              }
 
-             const matchesConfig = (optText: string) => {
-                 if (!matchedConfig) return false;
-                 const txt = optText.trim().toLowerCase();
-                 if (matchedConfig.preferredOptions) {
-                     for (const p of matchedConfig.preferredOptions) {
-                         if (txt.includes(p.toLowerCase())) return true;
-                     }
+             const pickBestOption = (items: string[]): number => {
+                 if (!matchedConfig) return -1;
+                 const targets = [
+                   ...(matchedConfig.preferredOptions || []),
+                   matchedConfig.textValue,
+                   matchedConfig.numericValue,
+                   matchedConfig.dropdownValue,
+                 ].filter((x: unknown): x is string => Boolean(x && String(x).trim())).map((x: string) => x.trim().toLowerCase());
+                 for (const tgt of targets) {
+                   const esc = tgt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                   const boundaryRe = new RegExp(`(?:^|[\\s(,/+_-])${esc}(?=$|[\\s),/+_-])`, 'i');
+                   const exactIdx = items.findIndex((t) => t.trim().toLowerCase() === tgt);
+                   if (exactIdx !== -1) return exactIdx;
+                   const boundIdx = items.findIndex((t) => boundaryRe.test(t.trim().toLowerCase()));
+                   if (boundIdx !== -1) return boundIdx;
                  }
-                 const tVal = (matchedConfig.textValue || '').toString().toLowerCase();
-                 const nVal = (matchedConfig.numericValue || '').toString().toLowerCase();
-                 const dVal = (matchedConfig.dropdownValue || '').toString().toLowerCase();
-                 if (tVal && txt.includes(tVal)) return true;
-                 if (nVal && txt.includes(nVal)) return true;
-                 if (dVal && txt.includes(dVal)) return true;
-                 return false;
+                 return -1;
              };
 
              // Check for <select> elements
@@ -126,20 +128,14 @@ export async function handleNaukriQuestions(page: Page): Promise<boolean> {
              if (selects.length > 0) {
                  for (const select of selects) {
                      const opts = Array.from(select.options);
-                     let targetOpt = opts.find(o => matchesConfig(o.text));
-                     
-             if (!targetOpt) {
-                 return false;
-             }
-
-                     select.value = targetOpt.value;
+                     const idx = pickBestOption(opts.map((o) => o.text));
+                     if (idx === -1) return false;
+                     select.value = opts[idx].value;
                      select.dispatchEvent(new Event('change', { bubbles: true }));
                  }
                  return true;
              }
 
-             const isLocation = qText.includes('resid') || qText.includes('locat') || qText.includes('relocat') || qText.includes('available for');
-             
              // Gather all likely clickable radio option elements in the active drawer
              const options = Array.from(drawer.querySelectorAll('.ssrc__radio-btn-container, button, li, div')).filter(el => {
                  const classList = el.className || '';
@@ -156,11 +152,9 @@ export async function handleNaukriQuestions(page: Page): Promise<boolean> {
              const uniqueOptions = options.filter(opt => !options.some(other => other !== opt && other.contains(opt)));
 
              if (uniqueOptions.length > 0) {
-                 let target = uniqueOptions.find(o => matchesConfig(o.textContent || ''));
-                 
-                 if (!target) {
-                     return false;
-                 }
+                 const idx = pickBestOption(uniqueOptions.map((o) => o.textContent || ''));
+                 if (idx === -1) return false;
+                 const target = uniqueOptions[idx];
 
                  if (target) {
                      const radioInput = target.querySelector('input[type="radio"]') as HTMLInputElement;

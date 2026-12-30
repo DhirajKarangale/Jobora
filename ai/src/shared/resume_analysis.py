@@ -83,6 +83,8 @@ def _sync_skills_taxonomies() -> None:
     _INDUSTRY_DOMAIN_TERMS.update({k: tuple(v) for k, v in sk.industry_domain_terms.items()})
     _UMBRELLA_EVIDENCE_MAP.clear()
     _UMBRELLA_EVIDENCE_MAP.update({k: tuple(v) for k, v in sk.umbrella_evidence_map.items()})
+    if "_is_concrete_tech_requirement_cached" in globals():
+        _is_concrete_tech_requirement_cached.cache_clear()
     _TAX_CACHE["hash"] = bundle.profile_hash
 
 _MONTH_MAP: Dict[str, int] = {
@@ -997,6 +999,7 @@ def _split_top_level_and_clauses(clause: str) -> List[str]:
 
 
 def _are_paren_items_same_family(items: List[str]) -> bool:
+    _sync_skills_taxonomies()
     if len(items) < 2:
         return False
     item_sets = [_strict_candidates_for_term(it) for it in items]
@@ -1356,6 +1359,7 @@ def _is_concrete_tech_requirement_cached(s: str) -> bool:
 
 def _is_concrete_tech_requirement(expr: str) -> bool:
     """Return True if a skill expression names concrete technical skills/tools (not abstract soft fluff)."""
+    _sync_skills_taxonomies()
     return _is_concrete_tech_requirement_cached(str(expr or "").strip())
 
 

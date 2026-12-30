@@ -5,16 +5,14 @@ export interface BrowserLike {
   getBrowser(): Promise<Browser>;
 }
 
+import { getJobPortalHosts } from "./constants.ts";
+
 /**
  * Known job portal domains that must NEVER be closed as unrelated concurrent worker tabs.
  */
-const PROTECTED_PORTAL_DOMAINS = [
-  "linkedin.com",
-  "naukri.com",
-  "wellfound.com",
-  "instahyre.com",
-  "cutshort.io"
-];
+function getProtectedPortalDomains(): string[] {
+  return getJobPortalHosts();
+}
 
 /**
  * Targets explicitly created by ResilientBrowser.newPage() for portal workers.
@@ -48,7 +46,7 @@ function isProtectedPortalPage(url: string | null | undefined): boolean {
   if (!url || url === "about:blank") return false;
   try {
     const host = new URL(url).hostname.toLowerCase();
-    return PROTECTED_PORTAL_DOMAINS.some(domain => host === domain || host.endsWith("." + domain));
+    return getProtectedPortalDomains().some(domain => host === domain || host.endsWith("." + domain));
   } catch {
     return false;
   }

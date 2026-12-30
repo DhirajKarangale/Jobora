@@ -176,7 +176,7 @@ export function WorkflowJobStatusControl({
                     setJobUrl(e.target.value);
                     if (formError) setFormError(null);
                   }}
-                  placeholder="https://www.linkedin.com/jobs/view/... or company careers URL"
+                  placeholder="https://... (job listing or company careers URL)"
                   className="pl-8 h-9 text-xs"
                   autoFocus
                 />
@@ -196,7 +196,7 @@ export function WorkflowJobStatusControl({
                     setExternalJobId(e.target.value);
                     if (formError) setFormError(null);
                   }}
-                  placeholder="e.g. 4482896082 or req-12345"
+                  placeholder="e.g. job-id or req-12345"
                   className="pl-8 h-9 text-xs"
                 />
               </div>

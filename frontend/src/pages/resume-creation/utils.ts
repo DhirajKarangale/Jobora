@@ -108,7 +108,7 @@ export interface PipelineStepView {
   state: "done" | "active" | "paused" | "failed" | "pending";
 }
 
-export function getPipelineSteps(workflow: ResumeCreationWorkflow): PipelineStepView[] {
+export function getPipelineSteps(workflow: ResumeCreationWorkflow, maxOptimizationAttempts = 3): PipelineStepView[] {
   const stage = workflow.currentStage;
   const status = workflow.status;
 
@@ -146,6 +146,10 @@ export function getPipelineSteps(workflow: ResumeCreationWorkflow): PipelineStep
     return -1;
   })();
 
+  const embeddingModelLabel =
+    typeof indexData?.embedding_model === "string" && indexData.embedding_model.trim()
+      ? `${indexData.embedding_model.trim()} (pgvector)`
+      : "pgvector";
   const indexAgentLabel =
     vectorIndexed === true
       ? indexingDurationMs !== null
@@ -153,13 +157,13 @@ export function getPipelineSteps(workflow: ResumeCreationWorkflow): PipelineStep
         : "Indexed in pgvector"
       : vectorIndexed === false
         ? "Skipped (non-fatal)"
-        : "Qwen3-0.6B (pgvector)";
+        : embeddingModelLabel;
 
   const defs = [
     { key: "eligibility", label: "Eligibility Check", agent: "JobEligibilityAgent" },
     { key: "selection", label: "Resume Selection", agent: "ResumeSelectionAgent" },
     { key: "evaluation", label: "Initial Evaluation", agent: "ResumeEvaluationAgent" },
-    { key: "optimization", label: "Critic & Optimize (≤2)", agent: "Optimization ↔ Evaluation" },
+    { key: "optimization", label: `Critic & Optimize (≤${maxOptimizationAttempts})`, agent: "Optimization ↔ Evaluation" },
     { key: "finalize", label: "Final PDF Saved", agent: "ResumeOptimizationAgent" },
     { key: "indexing", label: "Vector Index", agent: indexAgentLabel },
   ];

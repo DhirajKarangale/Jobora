@@ -27,6 +27,27 @@ _BLIND_YES_PAT_SUBSTRINGS = (
 )
 
 
+def _expand_rule_pattern_for_check(pattern: str, bundle) -> str:
+    from profile_store.computed import expand_city_aliases
+    city = bundle.identity.current_location.city
+    state = bundle.identity.current_location.state
+    country = bundle.identity.current_location.country
+    cur_terms = expand_city_aliases([city, state], bundle)
+    no_cities = expand_city_aliases(list(bundle.preferences.locations.explicit_no_cities), bundle)
+    no_states = [s.strip().lower() for s in bundle.preferences.locations.explicit_no_states if s.strip()]
+    repl = {
+        "{current_city_state_regex}": "|".join(re.escape(x) for x in cur_terms) or "$^",
+        "{home_country_regex}": re.escape(country.lower()) if country else "$^",
+        "{explicit_no_cities_regex}": "|".join(re.escape(x) for x in no_cities) or "$^",
+        "{explicit_no_states_regex}": "|".join(re.escape(x) for x in no_states) or "$^",
+    }
+    out = pattern
+    for k, v in repl.items():
+        if k in out:
+            out = out.replace(k, v)
+    return out
+
+
 def validate_profile(as_of: datetime.date | None = None) -> Dict[str, Any]:
     """Run all structural, cross-file, provenance, consistency, bounds, honesty & staleness checks."""
     errors: List[str] = []
@@ -122,9 +143,10 @@ def validate_profile(as_of: datetime.date | None = None) -> Dict[str, Any]:
                         errors.append(f"Evidence block '{eb.id}' references unknown metric '{mk}'.")
 
     for rule in bundle.auto_apply_rules.rules:
-        # Validate regex compiles cleanly
+        # Validate regex compiles cleanly (expanding dynamic template placeholders first)
+        expanded_pat = _expand_rule_pattern_for_check(rule.pattern, bundle)
         try:
-            re.compile(rule.pattern, re.IGNORECASE)
+            re.compile(expanded_pat, re.IGNORECASE)
         except re.error as exc:
             errors.append(f"auto_apply rule '{rule.id}' has invalid regex: {exc}")
         if rule.value_ref:
@@ -185,10 +207,24 @@ def validate_profile(as_of: datetime.date | None = None) -> Dict[str, Any]:
     if overlap:
         errors.append(f"Geo contradiction: cities in both preferred_cities and explicit_no_cities: {sorted(overlap)}")
 
-    kochi_rule = next((r for r in bundle.auto_apply_rules.rules if r.id == "geo_kochi_ernakulam"), None)
-    kerala_rule = next((r for r in bundle.auto_apply_rules.rules if r.id == "geo_kerala"), None)
-    if kochi_rule and kerala_rule and kochi_rule.text_value != kerala_rule.text_value:
-        errors.append(f"Geo rule contradiction: kochi/ernakulam='{kochi_rule.text_value}' vs kerala='{kerala_rule.text_value}'.")
+    blocked_city_rule = next((r for r in bundle.auto_apply_rules.rules if r.id == "geo_explicit_no_cities"), None)
+    blocked_state_rule = next((r for r in bundle.auto_apply_rules.rules if r.id == "geo_explicit_no_states"), None)
+    if blocked_city_rule and blocked_state_rule and blocked_city_rule.text_value != blocked_state_rule.text_value:
+        errors.append(f"Geo rule contradiction: geo_explicit_no_cities='{blocked_city_rule.text_value}' vs geo_explicit_no_states='{blocked_state_rule.text_value}'.")
+
+    # Employment type catalog parity check
+    emp_cat = bundle.job_rules.employment_type_catalog or {}
+    emp_alias_set = {k.lower() for k in emp_cat} | {
+        a.lower() for sp in emp_cat.values() for a in sp.aliases
+    }
+    for emp_t in bundle.preferences.employment_types:
+        if emp_cat and emp_t.strip().lower() not in emp_alias_set:
+            errors.append(f"preferences.employment_types entry '{emp_t}' is missing from job_rules.employment_type_catalog.")
+
+    # Enabled portals parity check
+    for portal_key in bundle.workflow_policies.portal_automation.enabled_portals:
+        if portal_key not in bundle.job_rules.portal_search:
+            errors.append(f"workflow_policies.portal_automation.enabled_portals entry '{portal_key}' missing from job_rules.portal_search.")
 
     # 8. URL & phone canonicality (A7)
     linkedin = bundle.identity.links.get("linkedin")
@@ -245,7 +281,7 @@ def validate_profile(as_of: datetime.date | None = None) -> Dict[str, Any]:
     rule_ids = [r.id for r in bundle.auto_apply_rules.rules]
     if "pref_comfortable_generic" in rule_ids:
         c_idx = rule_ids.index("pref_comfortable_generic")
-        for must_precede in ("geo_kochi_ernakulam", "geo_kerala", "geo_willing_to_relocate", "ctc_within_budget_range"):
+        for must_precede in ("geo_explicit_no_cities", "geo_explicit_no_states", "geo_willing_to_relocate", "ctc_within_budget_range"):
             if must_precede in rule_ids and rule_ids.index(must_precede) > c_idx:
                 errors.append(
                     f"Auto-apply rule ordering bug: 'pref_comfortable_generic' (idx {c_idx}) shadows '{must_precede}' (idx {rule_ids.index(must_precede)})."
@@ -254,11 +290,13 @@ def validate_profile(as_of: datetime.date | None = None) -> Dict[str, Any]:
     if notice_rule and avail.is_immediate_joiner is False:
         if any("immediate" in str(opt).lower() for opt in (notice_rule.preferred_options or [])):
             errors.append("availability_notice_period_days.preferred_options must not include 'Immediate' when is_immediate_joiner=false.")
-    cur_loc_rule = next((r for r in bundle.auto_apply_rules.rules if r.id == "geo_current_pune_mh"), None)
-    if cur_loc_rule and bundle.identity.current_location.city.lower() not in cur_loc_rule.pattern.lower():
-        warnings.append(
-            f"geo_current_pune_mh pattern does not mention identity.current_location.city ('{bundle.identity.current_location.city}')."
-        )
+    cur_loc_rule = next((r for r in bundle.auto_apply_rules.rules if r.id == "geo_current_city_state"), None)
+    if cur_loc_rule:
+        expanded_cur = _expand_rule_pattern_for_check(cur_loc_rule.pattern, bundle).lower()
+        if bundle.identity.current_location.city.lower() not in expanded_cur:
+            warnings.append(
+                f"geo_current_city_state expanded pattern does not mention identity.current_location.city ('{bundle.identity.current_location.city}')."
+            )
     for rule in bundle.auto_apply_rules.rules:
         if rule.verification_policy in ("static_policy", "verified_fact"):
             if str(rule.text_value or "").strip().lower() == "yes":

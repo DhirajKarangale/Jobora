@@ -101,9 +101,11 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
         raise last_err or ValueError("Failed to get valid JSON from LLM.")
 
     def _resolve_inputs(self, request: MatchEvaluationRequest) -> Tuple[str, str, str, Dict[str, Any]]:
+        from profile_store import load_profile_bundle
+        fb_track = load_profile_bundle().tracks.fallback_track
         available = list_available_resumes()
         valid_profile = request.profile_name if request.profile_name in available else (
-            request.profile_name or "MERN"
+            request.profile_name or fb_track
         )
         latex_source = request.latex_source or ""
         resume_text = request.resume_text or ""
@@ -112,7 +114,7 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
             if latex_source:
                 resume_text = extract_resume_text_for_matching(latex_source)
             else:
-                target_profile = valid_profile if valid_profile in available else "MERN"
+                target_profile = valid_profile if valid_profile in available else fb_track
                 try:
                     latex_source = load_resume_latex(target_profile)
                     resume_text = extract_resume_text_for_matching(latex_source)

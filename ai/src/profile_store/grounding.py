@@ -152,14 +152,18 @@ def _collect_pii_patterns(bundle: ProfileBundle, channel: str) -> List[Tuple[str
 
     if block_comp:
         cc = priv.compensation_current
+        is_inr = (cc.currency or "INR").upper() == "INR"
         if cc.annual_ctc_inr is not None:
-            _add_lpa_val("current_ctc", cc.annual_ctc_inr, include_rounded=True)
+            if is_inr:
+                _add_lpa_val("current_ctc", cc.annual_ctc_inr, include_rounded=True)
             _add_inr_val("current_ctc", cc.annual_ctc_inr)
         if cc.fixed_inr is not None:
-            _add_lpa_val("current_ctc_fixed", cc.fixed_inr)
+            if is_inr:
+                _add_lpa_val("current_ctc_fixed", cc.fixed_inr)
             _add_inr_val("current_ctc_fixed", cc.fixed_inr)
         if cc.variable_inr is not None:
-            _add_lpa_val("current_ctc_variable", cc.variable_inr)
+            if is_inr:
+                _add_lpa_val("current_ctc_variable", cc.variable_inr)
             _add_inr_val("current_ctc_variable", cc.variable_inr)
         if cc.monthly_in_hand_inr is not None:
             _add_inr_val("monthly_in_hand", cc.monthly_in_hand_inr)
@@ -177,11 +181,19 @@ def _collect_pii_patterns(bundle: ProfileBundle, channel: str) -> List[Tuple[str
 
     if block_notice and priv.availability.notice_period_days is not None:
         days = int(priv.availability.notice_period_days)
+        word_nums = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
+        months_approx = max(1, round(days / 30)) if days >= 25 else 0
+        if months_approx:
+            m_word = word_nums.get(months_approx)
+            month_alt = rf"(?:{months_approx}|{m_word})" if m_word else str(months_approx)
+            unit_pat = rf"(?:{days}[\s-]*(?:d|days?)|{month_alt}[\s-]*(?:mo|months?))"
+        else:
+            unit_pat = rf"(?:{days}[\s-]*(?:d|days?))"
         pats.append((
             "notice_period",
             re.compile(
-                rf"\b(?:(?:{days}|one|1)[\s-]*(?:d|days?|mo|months?)\s+(?:(?:of\s+)?notice(?:\s+period)?|left|remaining|to\s+go)|"
-                rf"notice(?:\s+period)?\s*(?:is|of|:|remains?|left)?\s*(?:{days}[\s-]*(?:d|days?)|(?:one|1)[\s-]*(?:mo|months?))|"
+                rf"\b(?:{unit_pat}\s+(?:(?:of\s+)?notice(?:\s+period)?|left|remaining|to\s+go)|"
+                rf"notice(?:\s+period)?\s*(?:is|of|:|remains?|left)?\s*{unit_pat}|"
                 rf"serving\s+(?:a\s+|my\s+)?notice|"
                 rf"(?:join|start|available|onboard)\b[^.;\n]{{0,20}}\b{days}[\s-]*(?:d|days?))\b",
                 re.IGNORECASE,

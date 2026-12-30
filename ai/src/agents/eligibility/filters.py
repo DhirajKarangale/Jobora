@@ -48,22 +48,44 @@ def _title_has_or_candidate_track(role_lower: str) -> bool:
 
 
 def _get_tier_config(rules_config: Dict[str, Any], role_category: str) -> Dict[str, Any]:
+    from profile_store import load_profile_bundle
+    bundle = load_profile_bundle()
     tiers = rules_config.get("role_tiers") or {}
     if role_category in tiers and isinstance(tiers[role_category], dict):
         return tiers[role_category]
+    fb_track = bundle.tracks.fallback_track
+    fb_spec = bundle.tracks.tracks.get(fb_track)
+    if fb_spec:
+        return {
+            "priority": fb_spec.priority,
+            "experience_hard_ceiling_years": float(fb_spec.experience_policy.experience_hard_ceiling_years),
+            "experience_senior_range_min": float(fb_spec.experience_policy.experience_senior_range_min),
+            "experience_senior_range_max": float(fb_spec.experience_policy.experience_senior_range_max),
+            "stretch_exp_threshold": float(fb_spec.experience_policy.stretch_exp_threshold),
+            "core_skill_match_min_ratio": float(fb_spec.experience_policy.core_skill_match_min_ratio),
+            "single_incompatible_min_ratio": float(fb_spec.experience_policy.single_incompatible_min_ratio),
+            "allow_non_india_location": bool(fb_spec.location_policy.allow_non_india_location),
+            "allow_other_india_cities": bool(fb_spec.location_policy.allow_other_india_cities),
+            "other_india_city_is_stretch": bool(fb_spec.location_policy.other_india_city_is_stretch),
+            "allow_contract": bool(fb_spec.allow_contract),
+            "allow_stretch_seniority_titles": bool(fb_spec.allow_stretch_seniority_titles),
+            "flexible_adjacent_stacks": list(fb_spec.flexible_adjacent_stacks),
+            "flexible_domains": list(fb_spec.flexible_domains),
+        }
+    ep = bundle.job_rules.experience_policy
     return {
-        "priority": ROLE_CATEGORY_PRIORITY.get(role_category, 4),
-        "experience_hard_ceiling_years": float(rules_config.get("experience_hard_ceiling_years", 6)),
-        "experience_senior_range_min": 5,
-        "experience_senior_range_max": 8,
-        "stretch_exp_threshold": 4,
-        "core_skill_match_min_ratio": float(rules_config.get("core_skill_match_min_ratio", 0.35)),
-        "single_incompatible_min_ratio": 0.50,
-        "allow_non_india_location": role_category == "AI",
+        "priority": ROLE_CATEGORY_PRIORITY.get(role_category, len(bundle.tracks.tracks) + 1),
+        "experience_hard_ceiling_years": float(ep.hard_ceiling_years),
+        "experience_senior_range_min": float(ep.hard_ceiling_years),
+        "experience_senior_range_max": float(ep.pre_llm_yoe_cutoff),
+        "stretch_exp_threshold": float(ep.hard_ceiling_years - ep.buffer_years),
+        "core_skill_match_min_ratio": float(bundle.job_rules.core_skill_match_min_ratio),
+        "single_incompatible_min_ratio": float(bundle.job_rules.core_skill_match_min_ratio),
+        "allow_non_india_location": False,
         "allow_other_india_cities": True,
-        "other_india_city_is_stretch": role_category == "Java",
+        "other_india_city_is_stretch": False,
         "allow_contract": False,
-        "allow_stretch_seniority_titles": role_category == "AI",
+        "allow_stretch_seniority_titles": False,
         "flexible_adjacent_stacks": [],
         "flexible_domains": [],
     }
@@ -76,7 +98,7 @@ def _is_domain_blocked_for_category(domain_str: str, rules_config: Dict[str, Any
     tier_cfg = _get_tier_config(rules_config, role_category)
     flex_domains = {d.strip().lower() for d in tier_cfg.get("flexible_domains", [])}
     d_clean = (domain_str or "").strip().lower()
-    if role_category == "AI" and any(fd in d_clean or d_clean in fd for fd in flex_domains if fd):
+    if flex_domains and any(fd in d_clean or d_clean in fd for fd in flex_domains if fd):
         return False, True
     return True, False
 
@@ -94,15 +116,30 @@ def apply_hard_filters(
     raw_text: str = "",
     job_role: str = "",
     role_info: Optional[Dict[str, Any]] = None,
+    company: str = "",
 ) -> Dict[str, Any]:
+    from profile_store import load_profile_bundle
+    from profile_store.computed import get_employment_type_policy, is_blacklisted_company
+
+    bundle = load_profile_bundle()
     parsed_profile = parse_candidate_profile()
     rules_config = parsed_profile["rules_config"]
+
+    comp_check = str(company or structured_data.get("company") or "").strip()
+    if comp_check and is_blacklisted_company(comp_check, bundle):
+        return {
+            "override": True,
+            "eligible": "NO",
+            "role_category": "OTHER",
+            "role_priority": ROLE_CATEGORY_PRIORITY["OTHER"],
+            "reason": f"Ineligible: company '{comp_check}' is blacklisted in job_rules.blacklisted_companies.",
+        }
 
     if role_info is None:
         role_info = classify_job_role(structured_data, job_role=job_role, raw_text=raw_text)
 
     role_category = role_info.get("category", "OTHER")
-    role_priority = int(role_info.get("priority", ROLE_CATEGORY_PRIORITY.get(role_category, 4)))
+    role_priority = int(role_info.get("priority", ROLE_CATEGORY_PRIORITY.get(role_category, len(bundle.tracks.tracks) + 1)))
 
     # 0. Incomplete / Empty Extraction Guard — NEVER silently drop without checking raw JD via LLM
     core_skills = structured_data.get("required_core_skills") or structured_data.get("core_skills") or []
@@ -110,18 +147,19 @@ def apply_hard_filters(
     responsibilities = structured_data.get("responsibilities") or []
     extraction_incomplete = not core_skills and not secondary_skills and not responsibilities
 
-    # Reject unambiguous non-AI / non-MERN / non-Java roles immediately
+    # Reject unambiguous non-target roles immediately
     if role_category == "OTHER" and role_info.get("is_unrelated_hard_block"):
         return {
             "override": True,
             "eligible": "NO",
             "role_category": "OTHER",
             "role_priority": ROLE_CATEGORY_PRIORITY["OTHER"],
-            "reason": f"Ineligible (OTHER — ignored): {role_info.get('reason', 'Unrelated to AI, MERN, or Java.')}",
+            "reason": f"Ineligible (OTHER — ignored): {role_info.get('reason', 'Unrelated to target tracks.')}",
         }
 
-    # For OTHER roles without a hard block, use strict baseline checks until LLM confirms category
-    effective_tier_cat = role_category if role_category in ("AI", "MERN", "Java") else "Java"
+    # For OTHER roles without a hard block, use configured fallback track baseline until LLM confirms category
+    fb_track = bundle.tracks.fallback_track
+    effective_tier_cat = role_category if role_category in bundle.tracks.tracks else fb_track
     tier_cfg = _get_tier_config(rules_config, effective_tier_cat)
 
     candidate_exp = parsed_profile["candidate_experience"]
@@ -307,45 +345,51 @@ def apply_hard_filters(
                 f"evaluate as STRETCH under {role_category} policy."
             )
 
-    # 5. Employment Type Check (STRICT full-time only across AI, MERN, and Java)
+    # 5. Dynamic Employment Type & Unpaid Compensation Checks (from preferences.json + job_rules.employment_type_catalog + tracks.json)
     emp_type_raw = str(structured_data.get("employment_type") or "").strip().lower()
     extra_notes_raw = " ".join(str(x) for x in (structured_data.get("extra") or []) if x).lower()
     emp_check_text = emp_type_raw if (emp_type_raw and emp_type_raw not in ("not provided", "none", "null", "n/a")) else ""
     combined_emp_text = f"{emp_check_text} {extra_notes_raw}".strip()
+    emp_pol = get_employment_type_policy(bundle, track=effective_tier_cat)
+    allowed_label = "/".join(emp_pol["allowed_types"])
     if combined_emp_text:
-        m_intern = re.search(r"\b(?:intern|internship|trainee|apprentice|apprenticeship|co[\s-]?op|fellowship)\b", combined_emp_text)
-        if m_intern and not _is_negated_match(combined_emp_text, m_intern.start()):
-            return {
-                "override": True,
-                "eligible": "NO",
-                "role_category": role_category,
-                "role_priority": role_priority,
-                "reason": f"Ineligible ({role_category}): full-time required; got '{emp_check_text or m_intern.group(0)}'.",
-            }
-        m_part = re.search(r"\b(?:part[\s-]?time)\b", combined_emp_text)
-        if m_part and not _is_negated_match(combined_emp_text, m_part.start()):
-            return {
-                "override": True,
-                "eligible": "NO",
-                "role_category": role_category,
-                "role_priority": role_priority,
-                "reason": f"Ineligible ({role_category}): full-time required; part-time roles are excluded ('{emp_check_text or m_part.group(0)}').",
-            }
-        non_perm_match = re.search(
-            r"\b(?:contract|contractor|contract[\s-]*to[\s-]*hire|c2h|c2c|freelance|freelancer|temporary|temp\s+role|gig|hourly)\b",
-            combined_emp_text,
-        )
-        if non_perm_match and not _is_negated_match(combined_emp_text, non_perm_match.start()):
-            label_val = emp_check_text or non_perm_match.group(0)
-            if not tier_cfg.get("allow_contract", False):
+        for canon_name, spec_info in emp_pol["disallowed_types"].items():
+            aliases = sorted(spec_info["aliases"], key=len, reverse=True)
+            if not aliases:
+                continue
+            pat = r"\b(?:" + "|".join(re.escape(a).replace(r"\ ", r"[\s-]?").replace(r"\-", r"[\s-]?") for a in aliases) + r")\b"
+            m_dis = re.search(pat, combined_emp_text)
+            if m_dis and not _is_negated_match(combined_emp_text, m_dis.start()):
                 return {
                     "override": True,
                     "eligible": "NO",
                     "role_category": role_category,
                     "role_priority": role_priority,
-                    "reason": f"Ineligible ({role_category}): full-time required; contract/freelance roles are excluded ('{label_val}').",
+                    "reason": (
+                        f"Ineligible ({role_category}): allowed employment type(s) [{allowed_label}]; "
+                        f"'{canon_name}' roles are excluded ('{emp_check_text or m_dis.group(0)}')."
+                    ),
                 }
-            stretch_reasons.append(f"Employment type '{label_val}' is non-permanent; flagged as STRETCH.")
+        for canon_name, spec_info in emp_pol["contract_relaxed_types"].items():
+            aliases = sorted(spec_info["aliases"], key=len, reverse=True)
+            if not aliases:
+                continue
+            pat = r"\b(?:" + "|".join(re.escape(a).replace(r"\ ", r"[\s-]?").replace(r"\-", r"[\s-]?") for a in aliases) + r")\b"
+            m_rel = re.search(pat, combined_emp_text)
+            if m_rel and not _is_negated_match(combined_emp_text, m_rel.start()):
+                stretch_reasons.append(f"Employment type '{emp_check_text or m_rel.group(0)}' ({canon_name}) allowed as STRETCH for {effective_tier_cat}.")
+
+    if not bundle.preferences.compensation_preference.accepts_unpaid:
+        sal_raw = f"{structured_data.get('salary') or ''} {extra_notes_raw} {portal_role}".lower()
+        m_unpaid = re.search(r"\b(?:unpaid|no\s+pay|non[\s-]?paid|volunteer(?:ing)?|equity[\s-]?only|commission[\s-]?only)\b", sal_raw)
+        if m_unpaid and not _is_negated_match(sal_raw, m_unpaid.start()):
+            return {
+                "override": True,
+                "eligible": "NO",
+                "role_category": role_category,
+                "role_priority": role_priority,
+                "reason": f"Ineligible ({role_category}): unpaid/equity-only role excluded by preferences.compensation_preference.accepts_unpaid=false ('{m_unpaid.group(0)}').",
+            }
 
     # 6. Location Compatibility Check (tiered: AI flexible, MERN moderate, Java strict)
     location_check = evaluate_location_fit(
@@ -510,7 +554,9 @@ def check_core_skill_overlap(
     configured in `profile/rules/job_rules.json` (defaults: AI 0.40, MERN 0.45, Java 0.50).
     """
     rules_config = rules_config or {}
-    effective_cat = role_category if role_category in ("AI", "MERN", "Java") else "MERN"
+    from profile_store import load_profile_bundle
+    _bundle = load_profile_bundle()
+    effective_cat = role_category if role_category in _bundle.tracks.tracks else _bundle.tracks.fallback_track
     tier_cfg = _get_tier_config(rules_config, effective_cat)
     core_skills = structured_data.get("required_core_skills") or structured_data.get("core_skills") or []
 
@@ -720,7 +766,9 @@ def validate_llm_eligibility(
     if final_category == "OTHER":
         hard_rejection_reasons.append("Role is unrelated to AI, MERN, or Java (classified as OTHER — ignored).")
 
-    tier_cfg = _get_tier_config(rules_config, final_category if final_category in ("AI", "MERN", "Java") else "Java")
+    from profile_store import load_profile_bundle as _load_pb_v
+    _bundle_v = _load_pb_v()
+    tier_cfg = _get_tier_config(rules_config, final_category if final_category in _bundle_v.tracks.tracks else _bundle_v.tracks.fallback_track)
     min_ratio = float(tier_cfg.get("core_skill_match_min_ratio", rules_config.get("core_skill_match_min_ratio", 0.35)))
     single_incompat_min_ratio = float(tier_cfg.get("single_incompatible_min_ratio", 0.50))
     exp_hard_ceiling = float(tier_cfg.get("experience_hard_ceiling_years", rules_config.get("experience_hard_ceiling_years", 6)))

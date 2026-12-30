@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { LoadingBar, ThinkingDots } from "@/components/LoadingState";
 import { EmptyState } from "@/components/FeedbackStates";
+import { usePublicProfile } from "@/api/profile";
 import type { EmailGeneration } from "@/types";
 import {
   copyFormattedEmailToClipboard,
@@ -99,7 +100,8 @@ function RichLine({ line, allowBold = true }: { line: string; allowBold?: boolea
 }
 
 function FormattedEmailBody({ body }: { body: string }) {
-  const { paragraphs, signatureLines } = splitEmailBodyAndSignature(body);
+  const { data: publicProfile } = usePublicProfile();
+  const { paragraphs, signatureLines } = splitEmailBodyAndSignature(body, publicProfile?.email_signoff_prefix);
 
   return (
     <div className="space-y-3.5 text-[14px] leading-[1.65] text-foreground select-text break-words font-sans">

@@ -136,12 +136,18 @@ export function getStructuredJobSections(data: ParsedJobData | null): Structured
   };
 }
 
-export function getSourceShortName(source: string | null): string {
-  if (!source) return "LinkedIn";
+export function getSourceShortName(
+  source: string | null,
+  knownPortals?: Array<{ key: string; display_name: string }>,
+): string {
+  if (!source) return "Unknown Portal";
   const upper = source.toUpperCase();
-  if (upper.includes("LINKEDIN")) return "LinkedIn";
-  if (upper.includes("INDEED")) return "Indeed";
-  if (upper.includes("GLASSDOOR")) return "Glassdoor";
+  if (knownPortals && knownPortals.length > 0) {
+    const match = knownPortals.find(
+      (p) => upper.includes(p.key.toUpperCase()) || upper.includes(p.display_name.toUpperCase()),
+    );
+    if (match) return match.display_name;
+  }
   return source;
 }
 

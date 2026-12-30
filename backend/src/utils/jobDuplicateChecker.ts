@@ -211,7 +211,7 @@ const SHARED_PORTAL_HOSTS = new Set([
   "breezy.hr",
 ]);
 
-const GENERIC_ID_TOKENS = new Set([
+const BASE_GENERIC_ID_TOKENS = [
   "null",
   "undefined",
   "none",
@@ -225,22 +225,26 @@ const GENERIC_ID_TOKENS = new Set([
   "openings",
   "home",
   "index",
-  "india",
-  ...(() => {
-    try {
-      const cities = loadProfileBundle().preferences.locations.preferred_cities.map((c) => c.toLowerCase());
-      if (cities.includes("bangalore") && !cities.includes("bengaluru")) cities.push("bengaluru");
-      return cities;
-    } catch {
-      return [];
-    }
-  })(),
   "remote",
-]);
+];
 
 function isGenericIdToken(val: string): boolean {
   const s = val.trim().toLowerCase();
-  return !s || s.length < 3 || GENERIC_ID_TOKENS.has(s);
+  if (!s || s.length < 3 || BASE_GENERIC_ID_TOKENS.includes(s)) return true;
+  try {
+    const b = loadProfileBundle();
+    const country = b.identity.current_location.country.toLowerCase();
+    if (country && s === country) return true;
+    const aliasMap = b.job_rules.location_catalog?.city_aliases ?? {};
+    for (const raw of b.preferences.locations.preferred_cities) {
+      const c = raw.toLowerCase().trim();
+      if (s === c) return true;
+      if ((aliasMap[c] ?? []).some((al) => al.toLowerCase().trim() === s)) return true;
+    }
+  } catch {
+    // ignore profile read failure in duplicate token helper
+  }
+  return false;
 }
 
 function unwrapRedirectUrl(rawUrl: string): string | null {

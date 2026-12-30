@@ -417,11 +417,15 @@ def _normalize_infy_role(raw_role: Any, orig_role: str) -> str:
         return orig_role
     if len(clean) > 72:
         clean = clean[:72].rsplit(" ", 1)[0].strip(" -(")
-    if orig_role.lower().startswith("specialist programmer"):
-        if clean.lower().startswith("specialist programmer"):
+    roles = load_profile_bundle().experience.roles
+    primary = next((r for r in roles if not r.is_internship and r.is_current), None) or next((r for r in roles if not r.is_internship), None)
+    base_title = primary.base_title if primary else ""
+    base_low = base_title.lower()
+    if base_low and orig_role.lower().startswith(base_low):
+        if clean.lower().startswith(base_low):
             return clean if len(clean) <= 72 else orig_role
         clean_spec = clean.strip("() ")
-        combined = f"Specialist Programmer ({clean_spec})"
+        combined = f"{base_title} ({clean_spec})"
         return combined if len(combined) <= 72 else orig_role
     return clean
 
@@ -497,9 +501,12 @@ def _coerce_slots_strictly(
     exp_roles_out: List[str] = []
     exp_headers_out: List[Dict[str, str]] = []
 
+    _bundle_roles = load_profile_bundle().experience.roles
+    _primary_role = next((r for r in _bundle_roles if not r.is_internship and r.is_current), None) or next((r for r in _bundle_roles if not r.is_internship), None)
+    _primary_company = _primary_role.company if _primary_role else ""
     infy_tpl = template.experiences[0]
     infy_cand = next(
-        (e for e in llm_exps if isinstance(e, dict) and "infosys" in str(e.get("company") or "").lower()),
+        (e for e in llm_exps if isinstance(e, dict) and _primary_company and _primary_company.lower() in str(e.get("company") or "").lower()),
         llm_exps[0] if llm_exps and isinstance(llm_exps[0], dict) else {},
     )
     infy_role = infy_tpl.role_title if shrink_mode else _normalize_infy_role(infy_cand.get("role"), infy_tpl.role_title)
@@ -511,7 +518,7 @@ def _coerce_slots_strictly(
     })
     default_infy_sum = _format_summary_with_prefix(infy_tpl.summary)
     exp_summaries_out.append(
-        _coerce_prefixed_summary(infy_cand.get("summary"), default_infy_sum, "Infosys", shrink_mode=shrink_mode)
+        _coerce_prefixed_summary(infy_cand.get("summary"), default_infy_sum, _primary_company or "Experience", shrink_mode=shrink_mode)
     )
 
     cand_infy_bullets = [
@@ -545,8 +552,13 @@ def _coerce_slots_strictly(
     )
     if _intern_role is not None and (saral_tpl is not None or (saral_cand is not None and not shrink_mode)):
         import datetime as _dt
-        _s_start = _dt.date.fromisoformat(_intern_role.start_date + "-01").strftime("%b %Y")
-        _s_end = "Present" if _intern_role.is_current else _dt.date.fromisoformat((_intern_role.end_date or _intern_role.start_date) + "-01").strftime("%b %Y")
+        def _fmt_ym(val: str) -> str:
+            if len(val) == 4:
+                return val
+            iso = val if len(val) >= 10 else f"{val}-01"
+            return _dt.date.fromisoformat(iso).strftime("%b %Y")
+        _s_start = _fmt_ym(_intern_role.start_date)
+        _s_end = "Present" if _intern_role.is_current else _fmt_ym(_intern_role.end_date or _intern_role.start_date)
         _date_lbl = f"{_s_start} - {_s_end}"
         s_cand = saral_cand or {}
         s_bullets_raw = [
@@ -604,8 +616,9 @@ def _coerce_slots_strictly(
             if not txt:
                 continue
             txt = _ensure_trailing_period(txt)
-            if len(re.sub(r"\*\*", "", txt)) > load_profile_bundle().resume_layout_rules.bounds.achievement_max_chars:
-                txt = _smart_trim_bullet_to_limit(txt, 155)
+            _ach_max = load_profile_bundle().resume_layout_rules.bounds.achievement_max_chars
+            if len(re.sub(r"\*\*", "", txt)) > _ach_max:
+                txt = _smart_trim_bullet_to_limit(txt, _ach_max)
             if len(re.sub(r"\*\*", "", txt)) >= 20:
                 cand_ach_texts.append(txt)
         if 3 <= len(cand_ach_texts) <= 6:
