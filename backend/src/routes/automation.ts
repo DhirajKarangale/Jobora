@@ -50,12 +50,25 @@ async function ackAndDeleteStreamEntry(streamKey: string, messageId: string): Pr
 const AUTO_STOP_CHECK_INTERVAL_MS = 3000;
 const AUTO_STOP_GRACE_MS = 3000;
 
+type AiWorkerAutoStopMode = "off" | "always" | "after_work";
+
 let globalBrowser: Browser | null = null;
-let autoStopArmed = false;
+let aiAutoStopMode: AiWorkerAutoStopMode = "off";
+let aiWorkerHadActivity = false;
+function isAiAutoStopArmed(): boolean {
+  return aiAutoStopMode !== "off";
+}
 let autoStartInFlight = false;
 let autoStopCheckInFlight = false;
 let autoStopInterval: NodeJS.Timeout | null = null;
 let emptyQueueSinceMs: number | null = null;
+
+onAiWorkerStateChange((state) => {
+  if (aiAutoStopMode !== "off" && state.processingWorkers > 0) {
+    aiWorkerHadActivity = true;
+    emptyQueueSinceMs = null;
+  }
+});
 
 let embeddingAutoStopArmed = false;
 let embeddingAutoStartInFlight = false;
@@ -150,9 +163,18 @@ async function maybeAutoStartEmbeddingWorker(): Promise<void> {
   embeddingAutoStartInFlight = true;
   try {
     await connectRedis();
-    const pendingCount = await redis.xlen(EMBEDDING_STREAM_KEY);
-    if (pendingCount <= 0) {
-      console.log("[embedding-worker] Automation & AI work complete, no pending embedding jobs.");
+    const [aiPendingCount, embPendingCount] = await Promise.all([
+      GLOBAL_STREAM_KEY ? redis.xlen(GLOBAL_STREAM_KEY) : Promise.resolve(0),
+      redis.xlen(EMBEDDING_STREAM_KEY),
+    ]);
+    if (aiPendingCount > 0) {
+      console.log(
+        `[embedding-worker] Deferring auto-start: AI job queue still has ${aiPendingCount} pending job(s).`
+      );
+      return;
+    }
+    if (embPendingCount <= 0) {
+      console.log("[embedding-worker] AI work complete and no pending embedding jobs.");
       return;
     }
     if (getProcessState().isRunning) return;
@@ -163,7 +185,7 @@ async function maybeAutoStartEmbeddingWorker(): Promise<void> {
     if (currentEmb.isRunning || currentEmb.isStopping) return;
 
     console.log(
-      `[embedding-worker] Automation & AI work complete. Auto-starting embedding worker for ${pendingCount} pending resume(s)...`
+      `[embedding-worker] AI worker finished and queue is empty. Auto-starting embedding worker for ${embPendingCount} pending resume(s)...`
     );
     embeddingAutoStopArmed = true;
     startEmbeddingAutoStopMonitor();
@@ -192,7 +214,7 @@ function stopAutoStopMonitor(): void {
 
 async function checkAutoStopAiWorker(): Promise<void> {
   if (autoStopCheckInFlight) return;
-  if (!autoStopArmed) {
+  if (aiAutoStopMode === "off") {
     stopAutoStopMonitor();
     return;
   }
@@ -203,11 +225,21 @@ async function checkAutoStopAiWorker(): Promise<void> {
 
   const workerState = getAiWorkerState();
   if (!workerState.isRunning && !workerState.isStopping) {
-    autoStopArmed = false;
+    const hadWork = aiAutoStopMode === "always" || aiWorkerHadActivity;
+    aiAutoStopMode = "off";
+    aiWorkerHadActivity = false;
     stopAutoStopMonitor();
+    if (hadWork) {
+      void maybeAutoStartEmbeddingWorker();
+    }
     return;
   }
-  if (workerState.isStopping || workerState.processingWorkers > 0) {
+  if (workerState.processingWorkers > 0) {
+    aiWorkerHadActivity = true;
+    emptyQueueSinceMs = null;
+    return;
+  }
+  if (workerState.isStopping) {
     emptyQueueSinceMs = null;
     return;
   }
@@ -220,18 +252,34 @@ async function checkAutoStopAiWorker(): Promise<void> {
     await connectRedis();
     const pendingCount = await redis.xlen(GLOBAL_STREAM_KEY);
 
-    if (!autoStopArmed || autoStartInFlight || getProcessState().isRunning) {
+    if (!isAiAutoStopArmed() || autoStartInFlight || getProcessState().isRunning) {
       emptyQueueSinceMs = null;
       return;
     }
 
     const latestWorkerState = getAiWorkerState();
     if (!latestWorkerState.isRunning && !latestWorkerState.isStopping) {
-      autoStopArmed = false;
+      const hadWork = aiAutoStopMode === "always" || aiWorkerHadActivity;
+      aiAutoStopMode = "off";
+      aiWorkerHadActivity = false;
       stopAutoStopMonitor();
+      if (hadWork) {
+        void maybeAutoStartEmbeddingWorker();
+      }
       return;
     }
-    if (latestWorkerState.isStopping || latestWorkerState.processingWorkers > 0 || pendingCount > 0) {
+    if (latestWorkerState.processingWorkers > 0 || pendingCount > 0) {
+      aiWorkerHadActivity = true;
+      emptyQueueSinceMs = null;
+      return;
+    }
+    if (latestWorkerState.isStopping) {
+      emptyQueueSinceMs = null;
+      return;
+    }
+
+    // Manual start with empty queue: stay running until work actually runs and finishes.
+    if (aiAutoStopMode === "after_work" && !aiWorkerHadActivity) {
       emptyQueueSinceMs = null;
       return;
     }
@@ -242,9 +290,10 @@ async function checkAutoStopAiWorker(): Promise<void> {
     }
 
     if (Date.now() - emptyQueueSinceMs >= AUTO_STOP_GRACE_MS) {
-      autoStopArmed = false;
+      aiAutoStopMode = "off";
+      aiWorkerHadActivity = false;
       stopAutoStopMonitor();
-      console.log("[ai-worker] Automation engine stopped and queue is empty. Auto-stopping AI worker...");
+      console.log("[ai-worker] Automation engine stopped and AI queue is empty. Auto-stopping AI worker...");
       await stopAiWorker();
       void maybeAutoStartEmbeddingWorker();
     }
@@ -276,7 +325,7 @@ async function autoStartAiWorker(): Promise<void> {
     if (getAiWorkerState().isStopping) {
       await stopAiWorker();
     }
-    if (!getProcessState().isRunning || !autoStopArmed) {
+    if (!getProcessState().isRunning || aiAutoStopMode !== "always") {
       return;
     }
     const result = await startAiWorker();
@@ -370,7 +419,8 @@ export async function startAutomationProcess(_req: Request, res: Response): Prom
   }
 
   resetProcessState();
-  autoStopArmed = true;
+  aiAutoStopMode = "always";
+  aiWorkerHadActivity = false;
   startAutoStopMonitor();
   void autoStartAiWorker();
   res.json({ success: true, message: "Automation started" });
@@ -412,7 +462,7 @@ const _portalRegistry: Record<string, (b: ResilientBrowser) => Promise<void>> = 
       const browserToClose = globalBrowser;
       globalBrowser = null;
       await closeBrowser(browserToClose);
-      if (autoStopArmed) {
+      if (isAiAutoStopArmed()) {
         startAutoStopMonitor();
         void checkAutoStopAiWorker();
       }
@@ -444,20 +494,22 @@ export async function stopAutomationProcess(_req: Request, res: Response): Promi
     }
 
     if (!queueCheckFailed && pendingCount === 0 && workerState.processingWorkers === 0) {
-      autoStopArmed = false;
+      aiAutoStopMode = "off";
+      aiWorkerHadActivity = false;
       stopAutoStopMonitor();
       console.log("[ai-worker] Automation engine stopped and queue is empty. Stopping AI workers...");
       await stopAiWorker();
       void maybeAutoStartEmbeddingWorker();
     } else {
-      autoStopArmed = true;
+      aiAutoStopMode = "always";
       startAutoStopMonitor();
       console.log(
         `[ai-worker] Automation engine stopped with ${pendingCount} pending job(s) and ${workerState.processingWorkers} active worker(s). Keeping AI workers running until queue drains.`
       );
     }
   } else {
-    autoStopArmed = false;
+    aiAutoStopMode = "off";
+    aiWorkerHadActivity = false;
     stopAutoStopMonitor();
   }
 
@@ -709,16 +761,46 @@ export async function updateEmbeddingWorkerConfig(req: Request, res: Response): 
 
 export async function startAiWorkerProcess(_req: Request, res: Response): Promise<void> {
   try {
+    if (embeddingAutoStopArmed && getEmbeddingWorkerState().isRunning) {
+      embeddingAutoStopArmed = false;
+      stopEmbeddingAutoStopMonitor();
+      console.log("[embedding-worker] Stopping auto-started embedding worker before AI worker starts...");
+      await stopEmbeddingWorker();
+    }
+
     if (getProcessState().isRunning) {
-      autoStopArmed = true;
-      startAutoStopMonitor();
+      aiAutoStopMode = "always";
+      aiWorkerHadActivity = false;
     } else {
-      autoStopArmed = false;
+      aiAutoStopMode = "after_work";
+      aiWorkerHadActivity = false;
+      if (GLOBAL_STREAM_KEY) {
+        try {
+          await connectRedis();
+          const pendingCount = await redis.xlen(GLOBAL_STREAM_KEY);
+          if (pendingCount > 0) {
+            aiWorkerHadActivity = true;
+          }
+        } catch (err) {
+          console.warn(
+            "[ai-worker] Could not inspect pending queue on manual start:",
+            err instanceof Error ? err.message : String(err)
+          );
+        }
+      }
+    }
+    startAutoStopMonitor();
+    const result = await startAiWorker();
+    if (!result.body.success) {
+      aiAutoStopMode = "off";
+      aiWorkerHadActivity = false;
       stopAutoStopMonitor();
     }
-    const result = await startAiWorker();
     res.status(result.statusCode).json(result.body);
   } catch (error) {
+    aiAutoStopMode = "off";
+    aiWorkerHadActivity = false;
+    stopAutoStopMonitor();
     console.error("Error in startAiWorkerProcess:", error);
     res.status(500).json({
       success: false,
@@ -730,9 +812,13 @@ export async function startAiWorkerProcess(_req: Request, res: Response): Promis
 
 export async function stopAiWorkerProcess(_req: Request, res: Response): Promise<void> {
   try {
-    autoStopArmed = false;
+    aiAutoStopMode = "off";
+    aiWorkerHadActivity = false;
     stopAutoStopMonitor();
     const result = await stopAiWorker();
+    if (!getProcessState().isRunning) {
+      void maybeAutoStartEmbeddingWorker();
+    }
     res.json(result);
   } catch (error) {
     console.error("Error in stopAiWorkerProcess:", error);
