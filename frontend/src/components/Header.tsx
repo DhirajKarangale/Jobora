@@ -42,12 +42,12 @@ export function Header() {
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                     <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
                   </span>
-                  Running | Found: {status.jobsScraped} | Applied: {status.jobsAutoApplied}
+                  Running | Found: {status.jobsScraped} | Auto Applied: {status.jobsAutoApplied}
                 </span>
               ) : showStoppedUI ? (
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 whitespace-nowrap">
                   <CheckCircle2 className="w-4 h-4 text-blue-500" />
-                  Stopped | Found: {stoppedStats.scraped} | Applied: {stoppedStats.applied}
+                  Stopped | Found: {stoppedStats.scraped} | Auto Applied: {stoppedStats.applied}
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400 whitespace-nowrap">

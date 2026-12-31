@@ -13,13 +13,15 @@ interface AnalyticsChartsProps {
 export function AnalyticsCharts({ data }: AnalyticsChartsProps) {
   const { summary } = data;
 
+  const expiredCount = summary.expiredJobs ?? (data.statusBreakdown.find(s => s.name === 'Expired')?.value || 0);
+
   const pipelineData = [
     { name: 'Total Found', count: summary.totalJobs },
     { name: 'Review Pending', count: summary.pendingAiJobs },
     { name: 'Not Eligible', count: summary.notEligibleJobs },
-    { name: 'Eligible', count: summary.eligibleJobs + summary.appliedJobs }, // Total eligible includes applied
+    { name: 'Eligible', count: summary.eligibleJobs + summary.appliedJobs + expiredCount }, // All jobs that passed eligibility
     { name: 'Applied', count: summary.appliedJobs },
-    { name: 'Expired', count: summary.expiredJobs ?? (data.statusBreakdown.find(s => s.name === 'Expired')?.value || 0) }
+    { name: 'Expired', count: expiredCount }
   ];
 
   const appBreakdownData = [
@@ -158,7 +160,7 @@ export function AnalyticsCharts({ data }: AnalyticsChartsProps) {
                 stroke="currentColor"
                 opacity={0.5}
               />
-              <YAxis tick={{ fontSize: 12 }} stroke="currentColor" opacity={0.5} />
+              <YAxis tick={{ fontSize: 12 }} stroke="currentColor" opacity={0.5} allowDecimals={false} />
               <Tooltip
                 contentStyle={{ borderRadius: '12px', border: '1px solid var(--border)', backgroundColor: 'var(--card)' }}
                 labelStyle={{ fontWeight: 'bold', color: 'var(--foreground)', marginBottom: '8px' }}

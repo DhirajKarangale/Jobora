@@ -70,11 +70,15 @@ onAiWorkerStateChange((state) => {
   }
 });
 
-let embeddingAutoStopArmed = false;
-let embeddingAutoStartInFlight = false;
 let embeddingAutoStopCheckInFlight = false;
 let embeddingAutoStopInterval: NodeJS.Timeout | null = null;
 let embeddingEmptyQueueSinceMs: number | null = null;
+
+onEmbeddingWorkerStateChange((state) => {
+  if (state.processingWorkers > 0) {
+    embeddingEmptyQueueSinceMs = null;
+  }
+});
 
 function stopEmbeddingAutoStopMonitor(): void {
   if (embeddingAutoStopInterval) {
@@ -86,18 +90,9 @@ function stopEmbeddingAutoStopMonitor(): void {
 
 async function checkAutoStopEmbeddingWorker(): Promise<void> {
   if (embeddingAutoStopCheckInFlight) return;
-  if (!embeddingAutoStopArmed) {
-    stopEmbeddingAutoStopMonitor();
-    return;
-  }
-  if (embeddingAutoStartInFlight) {
-    embeddingEmptyQueueSinceMs = null;
-    return;
-  }
 
   const embState = getEmbeddingWorkerState();
   if (!embState.isRunning && !embState.isStopping) {
-    embeddingAutoStopArmed = false;
     stopEmbeddingAutoStopMonitor();
     return;
   }
@@ -109,20 +104,29 @@ async function checkAutoStopEmbeddingWorker(): Promise<void> {
   embeddingAutoStopCheckInFlight = true;
   try {
     await connectRedis();
-    const pendingCount = await redis.xlen(EMBEDDING_STREAM_KEY);
+    const [pendingCount, activeMap] = await Promise.all([
+      redis.xlen(EMBEDDING_STREAM_KEY),
+      redis.hgetall(EMBEDDING_ACTIVE_KEY),
+    ]);
 
-    if (!embeddingAutoStopArmed || embeddingAutoStartInFlight) {
-      embeddingEmptyQueueSinceMs = null;
-      return;
-    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    const hasActiveWork = Object.values(activeMap || {}).some((rawValue) => {
+      const sepIdx = rawValue.indexOf("|");
+      const ts = Number(sepIdx >= 0 ? rawValue.slice(0, sepIdx) : rawValue);
+      return Number.isFinite(ts) && nowSec - ts <= EMBEDDING_ACTIVE_STALE_SECONDS;
+    });
 
     const latestEmbState = getEmbeddingWorkerState();
     if (!latestEmbState.isRunning && !latestEmbState.isStopping) {
-      embeddingAutoStopArmed = false;
       stopEmbeddingAutoStopMonitor();
       return;
     }
-    if (latestEmbState.isStopping || latestEmbState.processingWorkers > 0 || pendingCount > 0) {
+    if (
+      latestEmbState.isStopping ||
+      latestEmbState.processingWorkers > 0 ||
+      pendingCount > 0 ||
+      hasActiveWork
+    ) {
       embeddingEmptyQueueSinceMs = null;
       return;
     }
@@ -133,13 +137,14 @@ async function checkAutoStopEmbeddingWorker(): Promise<void> {
     }
 
     if (Date.now() - embeddingEmptyQueueSinceMs >= AUTO_STOP_GRACE_MS) {
-      embeddingAutoStopArmed = false;
       stopEmbeddingAutoStopMonitor();
-      console.log("[embedding-worker] Embedding stream is empty. Auto-stopping embedding worker...");
+      console.log(
+        "[embedding-worker] All embedding work is done and queue is empty. Auto-stopping embedding worker..."
+      );
       await stopEmbeddingWorker();
     }
   } catch (error) {
-    console.error("[embedding-worker] Failed to check pending embedding stream for auto-stop:", error);
+    console.error("[embedding-worker] Failed to check embedding stream for auto-stop:", error);
   } finally {
     embeddingAutoStopCheckInFlight = false;
   }
@@ -152,56 +157,6 @@ function startEmbeddingAutoStopMonitor(): void {
     void checkAutoStopEmbeddingWorker();
   }, AUTO_STOP_CHECK_INTERVAL_MS);
   embeddingAutoStopInterval.unref();
-}
-
-async function maybeAutoStartEmbeddingWorker(): Promise<void> {
-  if (embeddingAutoStartInFlight) return;
-  if (getProcessState().isRunning) return;
-  const aiState = getAiWorkerState();
-  if (aiState.isRunning || aiState.isStopping) return;
-
-  embeddingAutoStartInFlight = true;
-  try {
-    await connectRedis();
-    const [aiPendingCount, embPendingCount] = await Promise.all([
-      GLOBAL_STREAM_KEY ? redis.xlen(GLOBAL_STREAM_KEY) : Promise.resolve(0),
-      redis.xlen(EMBEDDING_STREAM_KEY),
-    ]);
-    if (aiPendingCount > 0) {
-      console.log(
-        `[embedding-worker] Deferring auto-start: AI job queue still has ${aiPendingCount} pending job(s).`
-      );
-      return;
-    }
-    if (embPendingCount <= 0) {
-      console.log("[embedding-worker] AI work complete and no pending embedding jobs.");
-      return;
-    }
-    if (getProcessState().isRunning) return;
-    const latestAiState = getAiWorkerState();
-    if (latestAiState.isRunning || latestAiState.isStopping) return;
-
-    const currentEmb = getEmbeddingWorkerState();
-    if (currentEmb.isRunning || currentEmb.isStopping) return;
-
-    console.log(
-      `[embedding-worker] AI worker finished and queue is empty. Auto-starting embedding worker for ${embPendingCount} pending resume(s)...`
-    );
-    embeddingAutoStopArmed = true;
-    startEmbeddingAutoStopMonitor();
-    const result = await startEmbeddingWorker();
-    if (!result.body.success) {
-      embeddingAutoStopArmed = false;
-      stopEmbeddingAutoStopMonitor();
-      console.error("[embedding-worker] Auto-start failed:", result.body.message);
-    }
-  } catch (error) {
-    embeddingAutoStopArmed = false;
-    stopEmbeddingAutoStopMonitor();
-    console.error("[embedding-worker] Auto-start error:", error);
-  } finally {
-    embeddingAutoStartInFlight = false;
-  }
 }
 
 function stopAutoStopMonitor(): void {
@@ -225,13 +180,9 @@ async function checkAutoStopAiWorker(): Promise<void> {
 
   const workerState = getAiWorkerState();
   if (!workerState.isRunning && !workerState.isStopping) {
-    const hadWork = aiAutoStopMode === "always" || aiWorkerHadActivity;
     aiAutoStopMode = "off";
     aiWorkerHadActivity = false;
     stopAutoStopMonitor();
-    if (hadWork) {
-      void maybeAutoStartEmbeddingWorker();
-    }
     return;
   }
   if (workerState.processingWorkers > 0) {
@@ -259,13 +210,9 @@ async function checkAutoStopAiWorker(): Promise<void> {
 
     const latestWorkerState = getAiWorkerState();
     if (!latestWorkerState.isRunning && !latestWorkerState.isStopping) {
-      const hadWork = aiAutoStopMode === "always" || aiWorkerHadActivity;
       aiAutoStopMode = "off";
       aiWorkerHadActivity = false;
       stopAutoStopMonitor();
-      if (hadWork) {
-        void maybeAutoStartEmbeddingWorker();
-      }
       return;
     }
     if (latestWorkerState.processingWorkers > 0 || pendingCount > 0) {
@@ -295,7 +242,6 @@ async function checkAutoStopAiWorker(): Promise<void> {
       stopAutoStopMonitor();
       console.log("[ai-worker] Automation engine stopped and AI queue is empty. Auto-stopping AI worker...");
       await stopAiWorker();
-      void maybeAutoStartEmbeddingWorker();
     }
   } catch (error) {
     console.error("[ai-worker] Failed to check pending queue for auto-stop:", error);
@@ -316,12 +262,6 @@ function startAutoStopMonitor(): void {
 async function autoStartAiWorker(): Promise<void> {
   autoStartInFlight = true;
   try {
-    if (embeddingAutoStopArmed && getEmbeddingWorkerState().isRunning) {
-      embeddingAutoStopArmed = false;
-      stopEmbeddingAutoStopMonitor();
-      console.log("[embedding-worker] Stopping auto-started embedding worker before AI worker starts...");
-      await stopEmbeddingWorker();
-    }
     if (getAiWorkerState().isStopping) {
       await stopAiWorker();
     }
@@ -499,7 +439,6 @@ export async function stopAutomationProcess(_req: Request, res: Response): Promi
       stopAutoStopMonitor();
       console.log("[ai-worker] Automation engine stopped and queue is empty. Stopping AI workers...");
       await stopAiWorker();
-      void maybeAutoStartEmbeddingWorker();
     } else {
       aiAutoStopMode = "always";
       startAutoStopMonitor();
@@ -690,8 +629,6 @@ export async function getEmbeddingWorkerStatus(_req: Request, res: Response): Pr
 
 export async function startEmbeddingWorkerProcess(req: Request, res: Response): Promise<void> {
   try {
-    embeddingAutoStopArmed = false;
-    stopEmbeddingAutoStopMonitor();
     const rawMax = req.body?.maxWorkers;
     const overrideMax =
       rawMax !== undefined && rawMax !== null && rawMax !== "" ? Number(rawMax) : undefined;
@@ -709,6 +646,11 @@ export async function startEmbeddingWorkerProcess(req: Request, res: Response): 
       return;
     }
     const result = await startEmbeddingWorker(overrideMax);
+    if (result.body.success) {
+      startEmbeddingAutoStopMonitor();
+    } else {
+      stopEmbeddingAutoStopMonitor();
+    }
     res.status(result.statusCode).json(result.body);
   } catch (error) {
     console.error("Error in startEmbeddingWorkerProcess:", error);
@@ -722,7 +664,6 @@ export async function startEmbeddingWorkerProcess(req: Request, res: Response): 
 
 export async function stopEmbeddingWorkerProcess(_req: Request, res: Response): Promise<void> {
   try {
-    embeddingAutoStopArmed = false;
     stopEmbeddingAutoStopMonitor();
     const result = await stopEmbeddingWorker();
     res.json(result);
@@ -761,13 +702,6 @@ export async function updateEmbeddingWorkerConfig(req: Request, res: Response): 
 
 export async function startAiWorkerProcess(_req: Request, res: Response): Promise<void> {
   try {
-    if (embeddingAutoStopArmed && getEmbeddingWorkerState().isRunning) {
-      embeddingAutoStopArmed = false;
-      stopEmbeddingAutoStopMonitor();
-      console.log("[embedding-worker] Stopping auto-started embedding worker before AI worker starts...");
-      await stopEmbeddingWorker();
-    }
-
     if (getProcessState().isRunning) {
       aiAutoStopMode = "always";
       aiWorkerHadActivity = false;
@@ -816,9 +750,6 @@ export async function stopAiWorkerProcess(_req: Request, res: Response): Promise
     aiWorkerHadActivity = false;
     stopAutoStopMonitor();
     const result = await stopAiWorker();
-    if (!getProcessState().isRunning) {
-      void maybeAutoStartEmbeddingWorker();
-    }
     res.json(result);
   } catch (error) {
     console.error("Error in stopAiWorkerProcess:", error);
@@ -837,50 +768,116 @@ export async function getPendingJobs(_req: Request, res: Response): Promise<void
       res.json([]);
       return;
     }
-    const items = await redis.xrange(GLOBAL_STREAM_KEY, '-', '+') as any[];
 
-    if (items.length === 0) {
+    const [items, pendingEntries] = await Promise.all([
+      redis.xrange(GLOBAL_STREAM_KEY, '-', '+') as Promise<any[]>,
+      GLOBAL_CONSUMER_GROUP
+        ? (redis.xpending(GLOBAL_STREAM_KEY, GLOBAL_CONSUMER_GROUP, '-', '+', 1000) as Promise<any[]>).catch((err: unknown) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            if (!msg.includes("NOGROUP")) {
+              console.warn(`[Queue] Failed XPENDING lookup: ${msg}`);
+            }
+            return [] as any[];
+          })
+        : Promise.resolve([] as any[]),
+    ]);
+
+    if (!items || items.length === 0) {
       res.json([]);
       return;
     }
 
-    const dbIdMap = new Map<string, string>();
+    const inFlightMessageIds = new Set<string>();
+    for (const entry of pendingEntries || []) {
+      if (Array.isArray(entry) && entry[0]) {
+        inFlightMessageIds.add(String(entry[0]));
+      }
+    }
+
+    const streamEntries: Array<{ messageId: string; dbId: string; inProgress: boolean }> = [];
+    const dbIds: string[] = [];
 
     for (const item of items) {
-      const messageId = item[0];
-      const fields = item[1];
+      const messageId = String(item[0] || "");
+      const fields = Array.isArray(item[1]) ? item[1] : [];
+      let dbId = "";
       for (let i = 0; i < fields.length; i += 2) {
         if (fields[i] === 'id') {
-          dbIdMap.set(messageId, fields[i + 1]);
+          dbId = String(fields[i + 1] || "");
           break;
         }
       }
+      if (!messageId || !dbId) continue;
+      streamEntries.push({
+        messageId,
+        dbId,
+        inProgress: inFlightMessageIds.has(messageId),
+      });
+      dbIds.push(dbId);
     }
 
-    const dbIds = Array.from(dbIdMap.values());
+    if (dbIds.length === 0) {
+      res.json([]);
+      return;
+    }
+
     const jobsData = await getJobsByIds(dbIds);
-
-    const results = [];
-    for (const [messageId, dbId] of dbIdMap.entries()) {
-      const jobDbData = jobsData.find(j => String(j.id) === dbId);
-      if (jobDbData) {
-        results.push({
-          messageId,
-          dbId,
-          role: jobDbData.role || "Unknown Role",
-          companyName: jobDbData.company || "Unknown Company",
-          sourceName: jobDbData.source || "Unknown Portal",
-          link: jobDbData.link || null,
-          portalLink: jobDbData.portal_link || null
-        });
-      } else {
-        if (GLOBAL_STREAM_KEY) {
-          ackAndDeleteStreamEntry(GLOBAL_STREAM_KEY, messageId).catch(() => { });
-        }
-      }
+    const jobById = new Map<string, any>();
+    for (const job of jobsData) {
+      jobById.set(String(job.id), job);
     }
 
-    res.json(results);
+    const dedupedByDbId = new Map<
+      string,
+      {
+        messageId: string;
+        dbId: string;
+        role: string;
+        companyName: string;
+        sourceName: string;
+        link: string | null;
+        portalLink: string | null;
+        status: string;
+        isAutoApply: boolean;
+        inProgress: boolean;
+      }
+    >();
+
+    for (const entry of streamEntries) {
+      const jobDbData = jobById.get(entry.dbId);
+      if (!jobDbData) {
+        if (GLOBAL_STREAM_KEY && !entry.inProgress) {
+          ackAndDeleteStreamEntry(GLOBAL_STREAM_KEY, entry.messageId).catch(() => { });
+        }
+        continue;
+      }
+
+      const jobStatus = String(jobDbData.status || "review_pending");
+      const isQueuedStatus = jobStatus === "review_pending" || jobStatus === "applied";
+      if (!isQueuedStatus && !entry.inProgress) {
+        continue;
+      }
+
+      const existing = dedupedByDbId.get(entry.dbId);
+      if (existing && (existing.inProgress || !entry.inProgress)) {
+        continue;
+      }
+
+      dedupedByDbId.set(entry.dbId, {
+        messageId: entry.messageId,
+        dbId: entry.dbId,
+        role: jobDbData.role || "Unknown Role",
+        companyName: jobDbData.company || "Unknown Company",
+        sourceName: jobDbData.source || "Unknown Portal",
+        link: jobDbData.link || null,
+        portalLink: jobDbData.portal_link || null,
+        status: jobStatus,
+        isAutoApply: jobDbData.is_auto_apply !== null ? Boolean(jobDbData.is_auto_apply) : false,
+        inProgress: entry.inProgress,
+      });
+    }
+
+    res.json(Array.from(dedupedByDbId.values()));
   } catch (error) {
     console.error("Error in getPendingJobs:", error);
     res.status(500).json({ error: "Failed to fetch pending jobs", details: String(error) });
@@ -900,7 +897,7 @@ export async function removePendingJob(req: Request, res: Response): Promise<voi
     await connectRedis();
     await ackAndDeleteStreamEntry(GLOBAL_STREAM_KEY, messageId);
     invalidateRedisQueueCache();
-    await setJobsIneligibleStatus([dbId]);
+    await setJobsIneligibleStatus([String(dbId)]);
 
     res.json({ success: true, messageId });
   } catch (error) {

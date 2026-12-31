@@ -174,6 +174,7 @@ export async function ensureExternalResumeService(): Promise<void> {
         PYTHONUNBUFFERED: "1",
         PYTHONIOENCODING: "utf-8",
         PYTHONUTF8: "1",
+        JOBORA_EMBEDDING_WORKER: "0",
         EXTERNAL_RESUME_SERVICE_PORT: String(SERVICE_PORT),
         EXTERNAL_RESUME_MAX_WORKERS: process.env.EXTERNAL_RESUME_MAX_WORKERS || "4",
         NODE_CALLBACK_URL: `http://127.0.0.1:${backendPort}/api/resume-creation/internal/events`,

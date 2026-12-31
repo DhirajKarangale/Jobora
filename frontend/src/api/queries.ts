@@ -306,8 +306,11 @@ export interface PendingJob {
   role: string;
   companyName: string;
   sourceName: string;
-  link?: string;
-  portalLink?: string;
+  link?: string | null;
+  portalLink?: string | null;
+  status?: JobStatus;
+  isAutoApply?: boolean;
+  inProgress?: boolean;
 }
 
 export async function fetchPendingJobs(): Promise<PendingJob[]> {
@@ -1034,16 +1037,25 @@ export function usePendingJobs() {
     placeholderData: keepPreviousData,
   });
 
+  const invalidateJobMetrics = () => {
+    queryClient.invalidateQueries({ queryKey: ["pendingJobs"] });
+    queryClient.invalidateQueries({ queryKey: ["analytics"] });
+    queryClient.invalidateQueries({ queryKey: ["eligibleJobs"] });
+  };
+
   const removeMutation = useMutation({
     mutationFn: ({ messageId, dbId }: { messageId: string; dbId: string }) => removePendingJob(messageId, dbId),
+    onSettled: invalidateJobMetrics,
   });
 
   const applyMutation = useMutation({
     mutationFn: ({ messageId, dbId }: { messageId: string; dbId: string }) => markPendingJobApplied(messageId, dbId),
+    onSettled: invalidateJobMetrics,
   });
 
   const undoMutation = useMutation({
     mutationFn: ({ dbId }: { dbId: string }) => undoPendingJob(dbId),
+    onSettled: invalidateJobMetrics,
   });
 
   const clearAllMutation = useMutation({
@@ -1051,6 +1063,7 @@ export function usePendingJobs() {
     onSuccess: () => {
       queryClient.setQueryData<PendingJob[]>(["pendingJobs"], []);
     },
+    onSettled: invalidateJobMetrics,
   });
 
   return {

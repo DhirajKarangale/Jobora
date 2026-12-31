@@ -17,7 +17,7 @@ const ERROR_LINE_PATTERN = /\b(CRITICAL|ERROR|Traceback|Exception)\b|Error:/;
 const WORKER_POOL_STARTED_PATTERN = /Successfully started (\d+) worker\(s\)\./;
 const WORKER_PICKED_UP_PATTERN = /\[Worker (\d+)\] Picked up job:/;
 const WORKER_FINISHED_PATTERN =
-  /\[Worker (\d+)\] (?:Updated job:|Job .+ not found in DB;|Processing failed for job )/;
+  /\[Worker (\d+)\] (?:Updated job:|Job .+ not found in DB;|Processing failed for job |All LLM providers temporarily exhausted\b)/;
 const WORKER_STOPPED_PATTERN =
   /\[Worker (\d+)(?:\s*\(PID:\s*\d+\))?\] Stopping worker\b/;
 
@@ -323,6 +323,7 @@ export async function startAiWorker(): Promise<StartAiWorkerResult> {
     PYTHONUNBUFFERED: "1",
     PYTHONIOENCODING: "utf-8",
     PYTHONUTF8: "1",
+    JOBORA_EMBEDDING_WORKER: "0",
   };
 
   let child: ChildProcess;

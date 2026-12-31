@@ -45,9 +45,9 @@ import { EmptyState, ErrorBanner } from "@/components/FeedbackStates";
 import { JobDetailModal } from "@/components/JobDetailModal";
 import { SubTabBar, type SubTabOption } from "@/components/SubTabBar";
 
-type AutomationTab = "workers" | "queue" | "indexing";
+type AutomationTab = "workers" | "indexing";
 
-const VALID_TABS: AutomationTab[] = ["workers", "queue", "indexing"];
+const VALID_TABS: AutomationTab[] = ["workers", "indexing"];
 
 export function Automation() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -127,6 +127,39 @@ export function Automation() {
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const busyIdsRef = useRef<Set<string>>(new Set());
 
+  const uniqueLiveJobs = React.useMemo(() => {
+    const byDbId = new Map<string, PendingJob>();
+    for (const j of jobs || []) {
+      const existing = byDbId.get(j.dbId);
+      if (existing && (existing.inProgress || !j.inProgress)) continue;
+      byDbId.set(j.dbId, j);
+    }
+    return Array.from(byDbId.values());
+  }, [jobs]);
+
+  const isStaleActedState = React.useCallback(
+    (job: PendingJob) => {
+      const acted = actionStates[job.dbId];
+      if (!acted) return false;
+      const actedJob = actedJobsMap[job.dbId];
+      return Boolean(actedJob && actedJob.messageId !== job.messageId);
+    },
+    [actionStates, actedJobsMap]
+  );
+
+  const livePendingJobs = React.useMemo(
+    () =>
+      uniqueLiveJobs.filter(
+        (j) => !actionStates[j.dbId] || isStaleActedState(j)
+      ),
+    [uniqueLiveJobs, actionStates, isStaleActedState]
+  );
+
+  const pendingCount = livePendingJobs.length;
+  const processingInQueueCount = livePendingJobs.filter((j) => j.inProgress).length;
+  const waitingInQueueCount = pendingCount - processingInQueueCount;
+  const autoAppliedInQueueCount = livePendingJobs.filter((j) => j.status === "applied").length;
+
   const displayJobs = React.useMemo(() => {
     const merged = new Map<string, PendingJob>();
     for (const [dbId, job] of Object.entries(actedJobsMap)) {
@@ -134,23 +167,22 @@ export function Automation() {
         merged.set(dbId, job);
       }
     }
-    for (const j of jobs || []) {
+    for (const j of uniqueLiveJobs) {
       merged.set(j.dbId, j);
     }
     return Array.from(merged.values());
-  }, [jobs, actionStates, actedJobsMap]);
-  const pendingCount = (jobs || []).filter((j) => !actionStates[j.dbId]).length;
+  }, [uniqueLiveJobs, actionStates, actedJobsMap]);
+
+  const actedRowCount = displayJobs.length - pendingCount;
 
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
   const totalPages = Math.ceil(displayJobs.length / itemsPerPage);
-  if (currentPage > totalPages && totalPages > 0) {
-    setCurrentPage(totalPages);
-  }
+  const safeCurrentPage = totalPages > 0 ? Math.min(currentPage, totalPages) : 1;
   const currentJobs = displayJobs.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
+    (safeCurrentPage - 1) * itemsPerPage,
+    safeCurrentPage * itemsPerPage
   );
 
   const isRunning = status.isRunning;
@@ -193,7 +225,7 @@ export function Automation() {
   };
 
   const handleRemoveAll = () => {
-    if (displayJobs.length === 0 || isClearingAll) return;
+    if (pendingCount === 0 || isClearingAll) return;
     setConfirmClearAllOpen(true);
   };
 
@@ -303,15 +335,9 @@ export function Automation() {
     {
       id: "workers",
       label: "Scraper & AI Worker",
-      description: "Start or stop job scraping and AI eligibility evaluation workers, and track run totals.",
+      description: "Start or stop job scraping and AI evaluation workers, monitor run totals, and triage the pending check queue.",
       icon: Cpu,
-    },
-    {
-      id: "queue",
-      label: "Pending AI Queue",
-      description: "Review, mark applied, or remove scraped jobs waiting for AI evaluation.",
-      icon: ShieldAlert,
-      badge: pendingCount,
+      badge: pendingCount > 0 ? pendingCount : null,
     },
     {
       id: "indexing",
@@ -580,7 +606,7 @@ export function Automation() {
           </div>
 
           {/* Current Run Summary Stats */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 md:gap-6">
             <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex flex-col gap-1 select-none cursor-default">
               <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Total Jobs Found (Run)
@@ -603,30 +629,29 @@ export function Automation() {
                 </span>
               )}
             </div>
-          </div>
-        </div>
-      )}
-
-      {activeTab === "queue" && (
-        <div className="space-y-6">
-          <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between gap-4 select-none cursor-default">
-            <div>
-              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
+            <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex flex-col gap-1 select-none cursor-default">
+              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Pending AI Check
               </span>
               {isPendingJobsLoading ? (
                 <Skeleton className="h-8 w-16 mt-1" />
               ) : (
-                <span className="text-3xl font-black text-amber-500 tabular-nums">
-                  {pendingCount}
-                </span>
+                <>
+                  <span className="text-3xl font-black text-amber-500 tabular-nums">
+                    {pendingCount}
+                  </span>
+                  {pendingCount > 0 && (
+                    <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                      {processingInQueueCount} processing · {waitingInQueueCount} waiting
+                      {autoAppliedInQueueCount > 0 ? ` · ${autoAppliedInQueueCount} auto-applied` : ""}
+                    </span>
+                  )}
+                </>
               )}
             </div>
-            <p className="text-xs text-muted-foreground max-w-md text-right">
-              Jobs listed here are waiting in Redis to be evaluated by the AI worker. You can mark them applied manually or remove them before evaluation.
-            </p>
           </div>
 
+          {/* Pending Check Queue */}
           <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden flex flex-col">
             <div className="p-5 md:p-6 border-b border-border/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div>
@@ -635,18 +660,18 @@ export function Automation() {
                   Jobs Pending AI Check
                 </h3>
                 <p className="text-xs text-muted-foreground mt-1">
-                  These jobs are waiting in the queue to be analyzed by AI.
+                  Jobs waiting in Redis for AI evaluation or JD analysis. Mark review-pending jobs applied manually or remove them before evaluation.
                 </p>
               </div>
               <DeleteAllButton
-                count={displayJobs.length}
+                count={pendingCount}
                 isLoading={isClearingAll}
                 loadingLabel="Removing..."
-                disabled={displayJobs.length === 0 || isClearingAll}
+                disabled={pendingCount === 0 || isClearingAll}
                 title={
-                  displayJobs.length === 0
+                  pendingCount === 0
                     ? "No pending jobs to remove"
-                    : `Remove all ${displayJobs.length} pending job(s)`
+                    : `Remove all ${pendingCount} pending job(s) from the queue`
                 }
                 onClick={handleRemoveAll}
               />
@@ -670,9 +695,11 @@ export function Automation() {
                     </thead>
                     <tbody className="divide-y divide-border/50">
                       {currentJobs.map((job) => {
-                        const state = actionStates[job.dbId];
+                        const rawState = actionStates[job.dbId];
+                        const state = rawState && !isStaleActedState(job) ? rawState : undefined;
                         const busyKind = busyActionByDbId[job.dbId];
                         const isBusy = Boolean(busyKind);
+                        const isAppliedInQueue = job.status === "applied" && !state;
 
                         return (
                           <tr
@@ -698,7 +725,19 @@ export function Automation() {
                                 state === "removed" ? "line-through text-muted-foreground" : ""
                               }`}
                             >
-                              {job.role}
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span>{job.role}</span>
+                                {!state && job.inProgress && (
+                                  <span className="px-2 py-0.5 bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold uppercase tracking-wider rounded-full border border-amber-500/30">
+                                    Processing
+                                  </span>
+                                )}
+                                {isAppliedInQueue && (
+                                  <span className="px-2 py-0.5 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold uppercase tracking-wider rounded-full border border-emerald-500/25">
+                                    {job.isAutoApply ? "Auto Applied" : "Applied"}
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="px-6 py-4 text-muted-foreground">{job.companyName}</td>
                             <td className="px-6 py-4">
@@ -767,7 +806,7 @@ export function Automation() {
                                     )}
                                     <span>{busyKind === "undo" ? "Undoing..." : "Removed (Undo)"}</span>
                                   </button>
-                                ) : (
+                                ) : isAppliedInQueue ? null : (
                                   <>
                                     <button
                                       onClick={() => handleApplyClick(job)}
@@ -808,15 +847,16 @@ export function Automation() {
                       <div className="text-xs sm:text-sm text-muted-foreground">
                         Showing{" "}
                         <span className="font-medium text-foreground">
-                          {(currentPage - 1) * itemsPerPage + 1}
+                          {(safeCurrentPage - 1) * itemsPerPage + 1}
                         </span>{" "}
                         to{" "}
                         <span className="font-medium text-foreground">
-                          {Math.min(currentPage * itemsPerPage, displayJobs.length)}
+                          {Math.min(safeCurrentPage * itemsPerPage, displayJobs.length)}
                         </span>{" "}
                         of{" "}
                         <span className="font-medium text-foreground">{displayJobs.length}</span>{" "}
                         entries
+                        {actedRowCount > 0 ? ` (${pendingCount} pending, ${actedRowCount} acted)` : ""}
                       </div>
                       <div className="flex items-center gap-2">
                         <Button
@@ -824,19 +864,19 @@ export function Automation() {
                           variant="outline"
                           size="sm"
                           onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                          disabled={currentPage === 1}
+                          disabled={safeCurrentPage === 1}
                         >
                           <ChevronLeft className="w-4 h-4 mr-1" /> Previous
                         </Button>
                         <span className="text-xs sm:text-sm text-muted-foreground px-1">
-                          Page {currentPage} of {totalPages}
+                          Page {safeCurrentPage} of {totalPages}
                         </span>
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
                           onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                          disabled={currentPage === totalPages}
+                          disabled={safeCurrentPage === totalPages}
                         >
                           Next <ChevronRight className="w-4 h-4 ml-1" />
                         </Button>
@@ -1223,12 +1263,11 @@ export function Automation() {
         onOpenChange={setConfirmClearAllOpen}
         variant="destructive"
         title="Remove all pending jobs?"
-        description="All pending jobs in the queue will be removed and marked as not eligible. This action cannot be undone."
+        description="All pending jobs in the queue will be removed. Review-pending jobs will be marked as not eligible; already-applied jobs keep their applied status. This action cannot be undone."
         details={
           <p className="font-semibold text-foreground">
-            {jobs?.length ?? displayJobs.length}{" "}
-            {(jobs?.length ?? displayJobs.length) === 1 ? "pending job" : "pending jobs"} in the
-            queue
+            {pendingCount}{" "}
+            {pendingCount === 1 ? "pending job" : "pending jobs"} in the queue
           </p>
         }
         confirmLabel="Remove All"

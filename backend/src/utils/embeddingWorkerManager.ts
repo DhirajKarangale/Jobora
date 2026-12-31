@@ -407,6 +407,7 @@ export async function startEmbeddingWorker(
     PYTHONUTF8: "1",
     EMBEDDING_WORKERS: String(configuredMaxWorkers),
     REDIS_EMBEDDING_STREAM: EMBEDDING_STREAM_KEY,
+    JOBORA_EMBEDDING_WORKER: "1",
   };
 
   let child: ChildProcess;

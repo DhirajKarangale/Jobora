@@ -14,8 +14,8 @@ import { AnalyticsCharts } from "./components/AnalyticsCharts";
 function AnalyticsDashboardSkeleton() {
   return (
     <div role="status" aria-label="Loading analytics dashboard" className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 sm:gap-6">
-        {[1, 2, 3, 4].map((i) => (
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 sm:gap-5">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
           <div key={i} className="bg-card p-5 rounded-2xl border border-border shadow-xs flex flex-col justify-between h-32">
             <div className="flex items-center gap-3">
               <Skeleton className="h-10 w-10 rounded-xl shrink-0" />

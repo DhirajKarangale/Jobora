@@ -694,6 +694,7 @@ export async function setJobsIneligibleStatus(jobIds: string[]): Promise<boolean
         is_auto_apply = NULL,
         fit_resume = NULL
     WHERE id = ANY($1::uuid[])
+      AND status = 'review_pending'::job_status
   `;
 
   const { rowCount } = await pool.query(query, [uuidIds]);
@@ -703,14 +704,13 @@ export async function setJobsIneligibleStatus(jobIds: string[]): Promise<boolean
 export async function getJobsByIds(jobIds: string[]): Promise<any[]> {
   if (!jobIds || jobIds.length === 0) return [];
 
-  const uuidIds = jobIds.filter(id => isUuid(id));
+  const uuidIds = Array.from(new Set(jobIds.filter(id => isUuid(id))));
   if (uuidIds.length === 0) return [];
 
   const query = `
-    SELECT id, role, company, source, apply_link AS link, portal_link, status
+    SELECT id, role, company, source, apply_link AS link, portal_link, status, is_auto_apply
     FROM jobs
     WHERE id = ANY($1::uuid[])
-      AND status = 'review_pending'
   `;
 
   const { rows } = await pool.query(query, [uuidIds]);
@@ -745,7 +745,7 @@ export async function setJobAppliedFromPending(jobId: string): Promise<boolean> 
   const query = `
     UPDATE jobs
     SET status = 'applied'::job_status,
-        applied_date = CURRENT_DATE,
+        applied_date = COALESCE(applied_date, CURRENT_DATE),
         fit_resume = COALESCE(NULLIF(fit_resume, 'NONE'), 'General')
     WHERE id = $1
   `;
