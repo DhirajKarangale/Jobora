@@ -299,6 +299,51 @@ export async function getAllEligibleJobs(): Promise<DataJobFrontend[]> {
   }));
 }
 
+export async function getJobById(jobId: string): Promise<DataJobFrontend | null> {
+  const cleanId = String(jobId || "").trim();
+  if (!cleanId) return null;
+
+  await ensureSelectionProbabilityColumn();
+
+  const whereClause = isUuid(cleanId)
+    ? "id = $1::uuid OR source_job_id = $1::text OR external_job_id = $1::text"
+    : "source_job_id = $1 OR external_job_id = $1";
+
+  const { rows } = await pool.query(
+    `
+    SELECT id, source, company, description, apply_link, status, added_date, applied_date, portal_link, role, is_auto_apply, fit_resume, resume_path, matched_role, resume_match_score, selection_probability, shortlisting_chances
+    FROM jobs
+    WHERE ${whereClause}
+    LIMIT 1
+    `,
+    [cleanId]
+  );
+
+  if (rows.length === 0) return null;
+  const r = rows[0];
+  return {
+    id: String(r.id),
+    sourceName: r.source,
+    companyName: r.company,
+    description: r.description,
+    link: r.apply_link,
+    status: r.status as JobStatus,
+    addedDate: r.added_date ? new Date(r.added_date).toISOString() : null,
+    appliedDate: r.applied_date ? new Date(r.applied_date).toISOString() : null,
+    portal_link: r.portal_link,
+    role: r.role,
+    isAutoApply: r.is_auto_apply !== null ? Boolean(r.is_auto_apply) : undefined,
+    fitResume: r.fit_resume,
+    resumePath: r.resume_path || null,
+    matchedRole: r.matched_role || null,
+    resumeMatchScore: r.resume_match_score !== null && r.resume_match_score !== undefined ? Number(r.resume_match_score) : null,
+    selectionProbability: r.selection_probability !== null && r.selection_probability !== undefined
+      ? Number(r.selection_probability)
+      : parseSelectionProbabilityFromDesc(r.description),
+    shortlistingChances: r.shortlisting_chances || null,
+  };
+}
+
 export async function updateJobStatus(
   jobId: string,
   status: JobStatus

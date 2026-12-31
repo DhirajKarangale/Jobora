@@ -842,6 +842,7 @@ interface DiskResumeItem {
     finalSelectionProbability: number | null;
     shortlistingChances: string | null;
     jobStatus: string | null;
+    jobRecordId: string | null;
     status: string;
     pageCount: number;
     createdAt: string | null;
@@ -938,6 +939,7 @@ export async function collectCreatedResumesList(): Promise<DiskResumeItem[]> {
       final_selection_probability: string | number | null;
       shortlisting_chances: string | null;
       job_status: string | null;
+      job_record_id: string | null;
       status: string;
       page_count: number;
       created_at: string | Date | null;
@@ -945,7 +947,7 @@ export async function collectCreatedResumesList(): Promise<DiskResumeItem[]> {
     }>(`
       SELECT id, title, company, role, selected_profile, match_tier,
              final_match_score, final_selection_probability, shortlisting_chances,
-             job_status, status, page_count, created_at, resume_path
+             job_status, job_record_id, status, page_count, created_at, resume_path
       FROM resume_creation_workflows
       WHERE resume_path IS NOT NULL AND TRIM(resume_path) <> ''
     `);
@@ -965,6 +967,7 @@ export async function collectCreatedResumesList(): Promise<DiskResumeItem[]> {
           row.final_selection_probability !== null ? Number(row.final_selection_probability) : null,
         shortlistingChances: row.shortlisting_chances,
         jobStatus: row.job_status,
+        jobRecordId: row.job_record_id ? String(row.job_record_id) : null,
         status: row.status,
         pageCount: Number(row.page_count ?? 1),
         createdAt: row.created_at ? new Date(row.created_at).toISOString() : null,

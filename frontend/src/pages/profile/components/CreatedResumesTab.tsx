@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState, ErrorBanner } from "@/components/FeedbackStates";
+import { JobDetailModal } from "@/components/JobDetailModal";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   deleteCreatedResume,
@@ -28,6 +29,7 @@ export function CreatedResumesTab({ onCountChanged }: { onCountChanged?: () => v
   const [categoryFilter, setCategoryFilter] = React.useState<"all" | "pipeline" | "external">("all");
   const [search, setSearch] = React.useState("");
   const [previewItem, setPreviewItem] = React.useState<CreatedResumeItem | null>(null);
+  const [selectedJobId, setSelectedJobId] = React.useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<CreatedResumeItem | null>(null);
   const [toast, setToast] = React.useState<{ type: "success" | "error"; message: string } | null>(null);
 
@@ -162,16 +164,39 @@ export function CreatedResumesTab({ onCountChanged }: { onCountChanged?: () => v
               const score = item.linkedWorkflow?.finalMatchScore;
               const prob = item.linkedWorkflow?.finalSelectionProbability ?? item.linkedJob?.selectionProbability;
               const status = item.linkedJob?.status || item.linkedWorkflow?.jobStatus || item.linkedWorkflow?.status;
+              const linkedJobId = item.linkedJob?.id || item.linkedWorkflow?.jobRecordId || null;
 
               return (
                 <div
                   key={item.id}
                   className="rounded-xl border border-border/60 bg-background/60 p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
                 >
-                  <div className="min-w-0 space-y-1">
+                  <div
+                    role={linkedJobId ? "button" : undefined}
+                    tabIndex={linkedJobId ? 0 : undefined}
+                    onClick={() => {
+                      if (linkedJobId) setSelectedJobId(linkedJobId);
+                    }}
+                    onKeyDown={(e) => {
+                      if (linkedJobId && (e.key === "Enter" || e.key === " ")) {
+                        e.preventDefault();
+                        setSelectedJobId(linkedJobId);
+                      }
+                    }}
+                    title={linkedJobId ? "Click to view job details" : undefined}
+                    className={cn(
+                      "min-w-0 space-y-1 flex-1",
+                      linkedJobId && "cursor-pointer group rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50"
+                    )}
+                  >
                     <div className="flex items-center gap-2 flex-wrap">
                       <FileText className="w-4 h-4 text-indigo-500 shrink-0" />
-                      <span className="text-sm font-bold text-foreground truncate">
+                      <span
+                        className={cn(
+                          "text-sm font-bold text-foreground truncate",
+                          linkedJobId && "group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors"
+                        )}
+                      >
                         {company || role ? `${company ?? "Unknown Company"} — ${role ?? "Role"}` : item.fileName}
                       </span>
                       <Badge variant="outline" className="text-[10px] uppercase">
@@ -271,6 +296,14 @@ export function CreatedResumesTab({ onCountChanged }: { onCountChanged?: () => v
         }
         confirmLabel={deleteTarget?.isReferenced ? "Force Delete PDF" : "Delete PDF"}
         onConfirm={handleDelete}
+      />
+
+      <JobDetailModal
+        jobId={selectedJobId}
+        open={Boolean(selectedJobId)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedJobId(null);
+        }}
       />
     </div>
   );

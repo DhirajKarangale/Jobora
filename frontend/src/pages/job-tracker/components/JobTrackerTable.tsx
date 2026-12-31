@@ -50,7 +50,18 @@ export function JobTrackerTable({ jobsList, pagination, onPageChange, onSelectJo
           </thead>
           <tbody className="divide-y divide-border">
             {jobsList.map((job) => (
-              <tr key={job.id} className="hover:bg-muted/30 transition-colors">
+              <tr
+                key={job.id}
+                tabIndex={0}
+                onClick={() => onSelectJob(job)}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    onSelectJob(job);
+                  }
+                }}
+                className="hover:bg-muted/30 transition-colors cursor-pointer focus-visible:outline-none focus-visible:bg-muted/40"
+              >
                 <td className="px-6 py-4 whitespace-nowrap text-muted-foreground">
                   {job.addedDate ? new Date(job.addedDate).toLocaleDateString() : "-"}
                 </td>
@@ -109,7 +120,7 @@ export function JobTrackerTable({ jobsList, pagination, onPageChange, onSelectJo
                     size="sm"
                   />
                 </td>
-                <td className="px-6 py-4 text-right">
+                <td className="px-6 py-4 text-right" onClick={(e) => e.stopPropagation()}>
                   <div className="flex justify-end items-center gap-1">
                     <DownloadResumeButton
                       jobId={job.id}
@@ -141,7 +152,7 @@ export function JobTrackerTable({ jobsList, pagination, onPageChange, onSelectJo
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-8 text-indigo-500 hover:text-indigo-600 hover:bg-indigo-500/10 ml-2"
+                      className="h-8 text-indigo-500 hover:text-indigo-600 hover:bg-indigo-500/10 ml-2 cursor-pointer"
                       onClick={() => onSelectJob(job)}
                     >
                       <Eye className="w-4 h-4 mr-1.5" />

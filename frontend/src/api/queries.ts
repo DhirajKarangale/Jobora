@@ -330,6 +330,21 @@ export async function fetchEligibleJobs(): Promise<Job[] | null> {
   return response.data;
 }
 
+export async function fetchJobById(jobId: string): Promise<Job> {
+  const response = await api.get<Job>(ENDPOINTS.JOB_DETAIL(jobId));
+  return response.data;
+}
+
+export function useJobDetail(jobId: string | null, enabled = true) {
+  return useQuery<Job, Error>({
+    queryKey: ["jobDetail", jobId],
+    queryFn: () => fetchJobById(jobId!),
+    enabled: Boolean(jobId) && enabled,
+    staleTime: 15_000,
+    retry: 1,
+  });
+}
+
 export async function updateJobStatus(jobId: string, status: JobStatus): Promise<UpdateJobStatusResponse> {
   const response = await api.patch<UpdateJobStatusResponse>(ENDPOINTS.JOB_STATUS(jobId), { status });
   return response.data;
@@ -404,10 +419,12 @@ export function useUpdateJobStatus() {
       await Promise.all([
         queryClient.cancelQueries({ queryKey: ["eligibleJobs"] }),
         queryClient.cancelQueries({ queryKey: ["analytics"] }),
+        queryClient.cancelQueries({ queryKey: ["jobDetail", jobId] }),
       ]);
 
       const previousEligible = queryClient.getQueryData<Job[] | null>(["eligibleJobs"]);
       const previousAnalytics = queryClient.getQueriesData<AnalyticsData>({ queryKey: ["analytics"] });
+      const previousDetail = queryClient.getQueryData<Job>(["jobDetail", jobId]);
 
       const patchJob = (job: Job): Job => {
         if (job.id !== jobId) return job;
@@ -432,9 +449,13 @@ export function useUpdateJobStatus() {
           : old
       );
 
-      return { previousEligible, previousAnalytics };
+      if (previousDetail) {
+        queryClient.setQueryData<Job>(["jobDetail", jobId], patchJob(previousDetail));
+      }
+
+      return { previousEligible, previousAnalytics, previousDetail };
     },
-    onError: (_err, _vars, context) => {
+    onError: (_err, vars, context) => {
       if (context?.previousEligible !== undefined) {
         queryClient.setQueryData(["eligibleJobs"], context.previousEligible);
       }
@@ -442,6 +463,9 @@ export function useUpdateJobStatus() {
         for (const [key, data] of context.previousAnalytics) {
           queryClient.setQueryData(key, data);
         }
+      }
+      if (context?.previousDetail !== undefined) {
+        queryClient.setQueryData(["jobDetail", vars.jobId], context.previousDetail);
       }
     },
     onSuccess: (data) => {
@@ -467,6 +491,10 @@ export function useUpdateJobStatus() {
             }
           : old
       );
+
+      queryClient.setQueryData<Job>(["jobDetail", data.jobId], (old) =>
+        old ? applyServerPatch(old) : old
+      );
     },
     onSettled: (_data, _err, vars) => {
       setUpdatingJobIds((prev) => {
@@ -476,6 +504,8 @@ export function useUpdateJobStatus() {
         return next;
       });
       queryClient.invalidateQueries({ queryKey: ["analytics"] });
+      queryClient.invalidateQueries({ queryKey: ["jobDetail", vars.jobId] });
+      queryClient.invalidateQueries({ queryKey: ["pendingJobs"] });
     },
   });
 

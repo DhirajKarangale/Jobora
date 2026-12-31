@@ -14,6 +14,7 @@ export const ENDPOINTS = {
   EMBEDDING_WORKER_STOP: "/api/automation/embeddings/worker/stop",
   EMBEDDING_WORKER_CONFIG: "/api/automation/embeddings/worker/config",
   JOBS_ELIGIBLE: "/api/jobs/eligible",
+  JOB_DETAIL: (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}`,
   JOB_STATUS: (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}/status`,
   JOB_RESUME_DOWNLOAD: (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}/resume/download`,
   ANALYTICS: "/api/analytics",

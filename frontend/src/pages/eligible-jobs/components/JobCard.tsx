@@ -44,7 +44,15 @@ export function JobCard({
 
   return (
     <Card
-      className={`group relative flex flex-col justify-between border transition-all duration-300 rounded-xl shadow-xs hover:shadow-lg overflow-hidden min-w-0 ${statusMeta.cardClass}`}
+      tabIndex={0}
+      onClick={() => onOpenDetail(job)}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          onOpenDetail(job);
+        }
+      }}
+      className={`group relative flex flex-col justify-between border transition-all duration-300 rounded-xl shadow-xs hover:shadow-lg overflow-hidden min-w-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 ${statusMeta.cardClass}`}
     >
       <CardHeader className="pt-4 pb-2 px-4 space-y-1">
         <div className="flex items-center justify-between w-full">
@@ -128,7 +136,11 @@ export function JobCard({
 
         <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
           <button
-            onClick={() => onOpenDetail(job)}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenDetail(job);
+            }}
             className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 hover:bg-indigo-500/20 px-2.5 py-1 rounded-md transition-colors cursor-pointer focus:outline-none"
           >
             <Eye className="w-3 h-3" />
@@ -151,7 +163,7 @@ export function JobCard({
         </div>
       </CardContent>
 
-      <CardFooter className="pt-2 pb-4 px-4 w-full flex items-center gap-2">
+      <CardFooter className="pt-2 pb-4 px-4 w-full flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
         {job.portal_link ? (
           <a href={job.portal_link} target="_blank" rel="noopener noreferrer" className="flex-1 min-w-0">
             <Button

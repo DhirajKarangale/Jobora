@@ -16,6 +16,7 @@ import {
   ShieldAlert,
   CheckSquare,
   ExternalLink,
+  Eye,
   ChevronLeft,
   ChevronRight,
   Globe,
@@ -41,6 +42,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DeleteAllButton } from "@/components/DeleteAllButton";
 import { PageContainer, PageHeader } from "@/components/PageLayout";
 import { EmptyState, ErrorBanner } from "@/components/FeedbackStates";
+import { JobDetailModal } from "@/components/JobDetailModal";
 import { SubTabBar, type SubTabOption } from "@/components/SubTabBar";
 
 type AutomationTab = "workers" | "queue" | "indexing";
@@ -122,6 +124,7 @@ export function Automation() {
   >({});
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmClearAllOpen, setConfirmClearAllOpen] = useState(false);
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const busyIdsRef = useRef<Set<string>>(new Set());
 
   const displayJobs = React.useMemo(() => {
@@ -674,7 +677,15 @@ export function Automation() {
                         return (
                           <tr
                             key={job.messageId || job.dbId}
-                            className={`transition-colors ${
+                            tabIndex={0}
+                            onClick={() => setSelectedJobId(job.dbId)}
+                            onKeyDown={(e) => {
+                              if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                                e.preventDefault();
+                                setSelectedJobId(job.dbId);
+                              }
+                            }}
+                            className={`transition-colors cursor-pointer focus-visible:outline-none focus-visible:bg-muted/40 ${
                               state === "applied"
                                 ? "bg-emerald-500/5 hover:bg-emerald-500/10"
                                 : state === "removed"
@@ -695,8 +706,16 @@ export function Automation() {
                                 {getSourceShortName(job.sourceName)}
                               </span>
                             </td>
-                            <td className="px-6 py-4 text-right">
+                            <td className="px-6 py-4 text-right" onClick={(e) => e.stopPropagation()}>
                               <div className="flex justify-end items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedJobId(job.dbId)}
+                                  className="p-2 text-muted-foreground hover:text-indigo-500 hover:bg-indigo-500/10 rounded-lg transition-colors cursor-pointer"
+                                  title="View Job Details"
+                                >
+                                  <Eye className="w-4 h-4" />
+                                </button>
                                 {job.portalLink && (
                                   <a
                                     href={job.portalLink}
@@ -1153,8 +1172,21 @@ export function Automation() {
                 {embeddingStatus.pendingJobs.map((item) => (
                   <div
                     key={item.messageId}
-                    className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-muted/20"
-                    title={item.resumePath}
+                    role={item.jobId ? "button" : undefined}
+                    tabIndex={item.jobId ? 0 : undefined}
+                    onClick={() => {
+                      if (item.jobId) setSelectedJobId(item.jobId);
+                    }}
+                    onKeyDown={(e) => {
+                      if (item.jobId && (e.key === "Enter" || e.key === " ")) {
+                        e.preventDefault();
+                        setSelectedJobId(item.jobId);
+                      }
+                    }}
+                    className={`px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-muted/20 ${
+                      item.jobId ? "cursor-pointer focus-visible:outline-none focus-visible:bg-muted/40" : ""
+                    }`}
+                    title={item.jobId ? "Click to view linked job details" : item.resumePath}
                   >
                     <div className="min-w-0 flex items-center gap-2">
                       <span className="font-medium text-foreground truncate">{item.filename}</span>
@@ -1203,6 +1235,14 @@ export function Automation() {
         loadingLabel="Removing..."
         isLoading={isClearingAll}
         onConfirm={confirmRemoveAll}
+      />
+
+      <JobDetailModal
+        jobId={selectedJobId}
+        open={Boolean(selectedJobId)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedJobId(null);
+        }}
       />
     </PageContainer>
   );

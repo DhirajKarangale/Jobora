@@ -38,6 +38,7 @@ import {
 import { useProfileTracks, usePublicProfile } from "@/api/profile";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DownloadResumeButton } from "@/components/DownloadResumeButton";
+import { JobDetailModal } from "@/components/JobDetailModal";
 import { JOB_STATUS_CONFIG } from "@/components/jobStatusMeta";
 import type { JobStatus, ResumeCreationWorkflow } from "@/types";
 import { WorkflowJobStatusControl } from "./WorkflowJobStatusControl";
@@ -88,6 +89,7 @@ export function WorkflowDetail({
   const [previewError, setPreviewError] = useState(false);
   const [showJd, setShowJd] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [jobModalOpen, setJobModalOpen] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const decidingRef = useRef(false);
   const { data: profileTracksData } = useProfileTracks();
@@ -189,7 +191,25 @@ export function WorkflowDetail({
                 )}
               </div>
 
-              <CardTitle className="text-xl font-extrabold tracking-tight break-words">
+              <CardTitle
+                role={workflow.jobRecordId ? "button" : undefined}
+                tabIndex={workflow.jobRecordId ? 0 : undefined}
+                onClick={() => {
+                  if (workflow.jobRecordId) setJobModalOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (workflow.jobRecordId && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    setJobModalOpen(true);
+                  }
+                }}
+                title={workflow.jobRecordId ? "Click to view saved job details" : undefined}
+                className={`text-xl font-extrabold tracking-tight break-words ${
+                  workflow.jobRecordId
+                    ? "cursor-pointer hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                    : ""
+                }`}
+              >
                 {workflow.title}
               </CardTitle>
 
@@ -214,6 +234,19 @@ export function WorkflowDetail({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {workflow.jobRecordId && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setJobModalOpen(true)}
+                  className="text-xs h-8 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/10 border-indigo-500/25 shrink-0 cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5 mr-1.5" />
+                  Job Details
+                </Button>
+              )}
+
               <WorkflowJobStatusControl
                 workflow={workflow}
                 onSaveStatus={onSaveJobStatus}
@@ -760,6 +793,12 @@ export function WorkflowDetail({
         loadingLabel="Deleting..."
         isLoading={isDeleting}
         onConfirm={() => onDelete(workflow.id)}
+      />
+
+      <JobDetailModal
+        jobId={workflow.jobRecordId}
+        open={jobModalOpen}
+        onOpenChange={setJobModalOpen}
       />
     </div>
   );

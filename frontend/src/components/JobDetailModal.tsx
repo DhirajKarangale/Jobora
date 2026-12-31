@@ -1,12 +1,15 @@
 import type { Job, JobStatus } from "@/types";
-import { parseJobDescription, getStructuredJobSections, useUpdateJobStatus } from "@/api/queries";
+import { parseJobDescription, getStructuredJobSections, useJobDetail, useUpdateJobStatus } from "@/api/queries";
 import { getJobStatusMeta } from "@/components/jobStatusMeta";
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ErrorBanner } from "@/components/FeedbackStates";
 import { JobStatusBadge } from "@/components/JobStatusBadge";
 import { JobStatusDropdown } from "@/components/JobStatusDropdown";
 import { DownloadResumeButton } from "@/components/DownloadResumeButton";
+import { getApiErrorMessage } from "@/lib/utils";
 import {
   ExternalLink,
   Building2,
@@ -25,15 +28,67 @@ import {
 } from "lucide-react";
 
 interface JobDetailModalProps {
-  job: Job | null;
+  job?: Job | null;
+  jobId?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps) {
+export function JobDetailModal({ job: jobProp = null, jobId = null, open, onOpenChange }: JobDetailModalProps) {
   const { updateStatus, updatingJobIds } = useUpdateJobStatus();
+  const shouldFetch = open && !jobProp && Boolean(jobId);
+  const {
+    data: fetchedJob,
+    isLoading,
+    error,
+    refetch,
+  } = useJobDetail(shouldFetch ? jobId : null, shouldFetch);
 
-  if (!job) return null;
+  const job = jobProp ?? fetchedJob ?? null;
+
+  if (!open && !job && !jobId) return null;
+
+  if (!job) {
+    if (!open) return null;
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-[850px] max-h-[90vh] overflow-y-auto overflow-x-hidden flex flex-col gap-5 p-6 bg-background border border-border">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-bold text-foreground">Job Details</DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              {isLoading ? "Loading full job details..." : "Unable to display this job."}
+            </DialogDescription>
+          </DialogHeader>
+          {isLoading ? (
+            <div role="status" aria-label="Loading job details" className="space-y-4">
+              <Skeleton className="h-7 w-2/3" />
+              <div className="flex gap-2">
+                <Skeleton className="h-5 w-28 rounded-full" />
+                <Skeleton className="h-5 w-24 rounded-full" />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl border border-border/50 bg-muted/30">
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+              </div>
+              <Skeleton className="h-32 w-full rounded-xl" />
+            </div>
+          ) : error ? (
+            <ErrorBanner
+              variant="panel"
+              title="Failed to load job details"
+              message={getApiErrorMessage(error, "Could not fetch job details from the server.")}
+              onRetry={() => void refetch()}
+              className="py-10"
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground py-8 text-center">Job record not found.</p>
+          )}
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   const parsed = parseJobDescription(job.description);
   const data = parsed.data;

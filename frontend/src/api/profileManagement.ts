@@ -123,6 +123,7 @@ export interface CreatedResumeItem {
     finalSelectionProbability: number | null;
     shortlistingChances: string | null;
     jobStatus: string | null;
+    jobRecordId: string | null;
     status: string;
     pageCount: number;
     createdAt: string | null;
