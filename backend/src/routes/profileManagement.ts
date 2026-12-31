@@ -547,6 +547,14 @@ export function saveProfileFileHandler(req: Request, res: Response): void {
         return;
       }
 
+      if (rel === "core/private.json" && parsedData && typeof parsedData === "object" && !Array.isArray(parsedData)) {
+        const priv = parsedData as { availability?: { is_immediate_joiner?: boolean | null; notice_period_days?: number | null } };
+        if (priv.availability?.is_immediate_joiner === true) {
+          priv.availability.notice_period_days = 0;
+          finalContent = `${JSON.stringify(parsedData, null, 2)}\n`;
+        }
+      }
+
       const schemaPath = findSchemaPathForFile(root, rel);
       if (schemaPath) {
         try {

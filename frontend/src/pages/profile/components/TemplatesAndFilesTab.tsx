@@ -41,16 +41,14 @@ function TextFileEditor({
   const [mdMode, setMdMode] = React.useState<"preview" | "split" | "edit">("preview");
 
   const keyRef = React.useRef("");
+  const fileKey = fileRes ? `${fileRes.path}::${fileRes.updatedAt ?? ""}` : "";
   React.useEffect(() => {
-    if (!fileRes) return;
-    const nextKey = `${fileRes.path}::${fileRes.updatedAt ?? ""}`;
-    if (keyRef.current !== nextKey) {
-      setDraft(fileRes.content);
-      setBaseline(fileRes.content);
-      setStatus(null);
-      keyRef.current = nextKey;
-    }
-  }, [fileRes]);
+    if (!fileRes || !fileKey || keyRef.current === fileKey) return;
+    keyRef.current = fileKey;
+    setDraft(fileRes.content);
+    setBaseline(fileRes.content);
+    setStatus(null);
+  }, [fileKey, fileRes]);
 
   const dirty = draft !== baseline;
 
@@ -58,7 +56,11 @@ function TextFileEditor({
     setStatus(null);
     try {
       const payload = { path: filePath, content: draft };
-      const res = await saveMutation.mutateAsync(payload);
+      const res = await saveMutation.mutateAsync(payload, {
+        onSuccess: (saved) => {
+          keyRef.current = `${saved.path}::${saved.updatedAt ?? ""}`;
+        },
+      });
       keyRef.current = `${res.path}::${res.updatedAt ?? ""}`;
       setBaseline(res.content);
       setDraft(res.content);

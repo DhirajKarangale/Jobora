@@ -32,22 +32,21 @@ export function ProfileFileEditorShell<T extends Record<string, unknown>>({
 
   const exampleQuery = useProfileFile(inspectModal === "example" ? (fileRes?.examplePath ?? null) : null);
 
-  // Sync draft when filePath changes or fresh server data loads while clean
+  // Sync draft when filePath changes or a newer server version arrives.
+  // Skip resetting when we just saved this exact version locally.
   const lastFileKeyRef = React.useRef<string>("");
+  const fileKey = fileRes ? `${fileRes.path}::${fileRes.updatedAt ?? ""}` : "";
   React.useEffect(() => {
-    if (!fileRes) return;
-    const serverKey = `${fileRes.path}::${fileRes.updatedAt ?? ""}`;
-    if (lastFileKeyRef.current !== serverKey) {
-      const normalized = fileRes.data
-        ? `${JSON.stringify(fileRes.data, null, 2)}\n`
-        : fileRes.content;
-      setDraftObj(fileRes.data ? structuredClone(fileRes.data) : null);
-      setDraftRaw(normalized);
-      setBaselineRaw(normalized);
-      setSaveStatus(null);
-      lastFileKeyRef.current = serverKey;
-    }
-  }, [fileRes]);
+    if (!fileRes || !fileKey || lastFileKeyRef.current === fileKey) return;
+    lastFileKeyRef.current = fileKey;
+    const normalized = fileRes.data
+      ? `${JSON.stringify(fileRes.data, null, 2)}\n`
+      : fileRes.content;
+    setDraftObj(fileRes.data ? structuredClone(fileRes.data) : null);
+    setDraftRaw(normalized);
+    setBaselineRaw(normalized);
+    setSaveStatus(null);
+  }, [fileKey, fileRes]);
 
   const dirty = draftRaw !== baselineRaw;
 
@@ -107,10 +106,17 @@ export function ProfileFileEditorShell<T extends Record<string, unknown>>({
     }
 
     try {
-      const res = await saveMutation.mutateAsync({
-        path: filePath,
-        data: parsed,
-      });
+      const res = await saveMutation.mutateAsync(
+        {
+          path: filePath,
+          data: parsed,
+        },
+        {
+          onSuccess: (saved) => {
+            lastFileKeyRef.current = `${saved.path}::${saved.updatedAt ?? ""}`;
+          },
+        }
+      );
       const normalized = res.content || `${JSON.stringify(parsed, null, 2)}\n`;
       lastFileKeyRef.current = `${res.path}::${res.updatedAt ?? ""}`;
       setDraftObj(parsed);

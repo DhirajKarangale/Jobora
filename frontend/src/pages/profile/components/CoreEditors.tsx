@@ -576,12 +576,24 @@ export function PrivateEditor() {
 
             <SectionCard title="Availability & Notice Period">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                <FormField label="Notice Period (Days)">
+                <FormField
+                  label="Notice Period (Days)"
+                  hint={
+                    data.availability?.is_immediate_joiner === true
+                      ? "Set to 0 (immediate joiner)"
+                      : undefined
+                  }
+                >
                   <SensitiveInput
                     inputType="number"
                     min={0}
                     mono
-                    value={data.availability?.notice_period_days ?? ""}
+                    disabled={data.availability?.is_immediate_joiner === true}
+                    value={
+                      data.availability?.is_immediate_joiner === true
+                        ? 0
+                        : (data.availability?.notice_period_days ?? "")
+                    }
                     revealed={reveal.isRevealed("availability.notice_period_days")}
                     onToggleReveal={() => reveal.toggle("availability.notice_period_days")}
                     onChange={(val) =>
@@ -631,7 +643,16 @@ export function PrivateEditor() {
                   nullable
                   label="Immediate Joiner"
                   checked={data.availability?.is_immediate_joiner}
-                  onChange={(v) => onChange({ ...data, availability: { ...data.availability, is_immediate_joiner: v } })}
+                  onChange={(v) =>
+                    onChange({
+                      ...data,
+                      availability: {
+                        ...data.availability,
+                        is_immediate_joiner: v,
+                        notice_period_days: v === true ? 0 : data.availability?.notice_period_days,
+                      },
+                    })
+                  }
                 />
               </div>
             </SectionCard>

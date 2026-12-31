@@ -57,17 +57,31 @@ export function ShadcnSelect({
   ariaLabel?: string;
   id?: string;
 }) {
+  const optionsKey = options
+    .map((opt) => (typeof opt === "string" ? `s:${opt}` : `o:${opt.value}\0${opt.label}`))
+    .join("\x01");
   const normalized: SelectOption[] = React.useMemo(
-    () => options.map((opt) => (typeof opt === "string" ? { value: opt, label: opt } : opt)),
-    [options]
+    () =>
+      optionsKey
+        ? optionsKey.split("\x01").map((entry) => {
+            if (entry.startsWith("s:")) {
+              const v = entry.slice(2);
+              return { value: v, label: v };
+            }
+            const sep = entry.indexOf("\0");
+            return { value: entry.slice(2, sep), label: entry.slice(sep + 1) };
+          })
+        : [],
+    [optionsKey]
   );
   const selected = normalized.find((opt) => opt.value === value);
+  const displayText = selected?.label ?? (value || placeholder);
 
   return (
     <Select
       value={value}
       onValueChange={(next) => {
-        if (next !== null) onValueChange(next);
+        if (next !== null && next !== value) onValueChange(next);
       }}
       disabled={disabled}
       modal={false}
@@ -78,7 +92,7 @@ export function ShadcnSelect({
         aria-label={ariaLabel}
         className={cn("bg-background", className)}
       >
-        <SelectValue>{() => selected?.label ?? (value || placeholder)}</SelectValue>
+        <SelectValue placeholder={placeholder}>{displayText}</SelectValue>
       </SelectTrigger>
       <SelectContent align="start" className={contentClassName}>
         {normalized.map((opt) => (
@@ -178,6 +192,7 @@ export function SensitiveInput({
   max,
   step,
   mono = false,
+  disabled = false,
 }: {
   value: string | number | null | undefined;
   onChange: (rawValue: string) => void;
@@ -191,6 +206,7 @@ export function SensitiveInput({
   max?: number;
   step?: string | number;
   mono?: boolean;
+  disabled?: boolean;
 }) {
   const hasValue = value !== null && value !== undefined && String(value) !== "";
 
@@ -203,6 +219,7 @@ export function SensitiveInput({
           min={min}
           max={max}
           step={step}
+          disabled={disabled}
           placeholder={placeholder}
           aria-label={ariaLabel}
           onChange={(e) => onChange(e.target.value)}
@@ -211,11 +228,13 @@ export function SensitiveInput({
       ) : (
         <button
           type="button"
+          disabled={disabled}
           onClick={onToggleReveal}
-          title="Click eye icon to reveal and edit"
+          title={disabled ? "Disabled" : "Click eye icon to reveal and edit"}
           aria-label={ariaLabel ? `Reveal ${ariaLabel}` : "Reveal value"}
           className={cn(
-            "h-8 flex-1 min-w-0 rounded-md border border-input bg-muted/40 px-2.5 text-left text-xs flex items-center justify-between gap-2 hover:bg-muted/70 transition-colors cursor-pointer",
+            "h-8 flex-1 min-w-0 rounded-md border border-input bg-muted/40 px-2.5 text-left text-xs flex items-center justify-between gap-2 transition-colors",
+            disabled ? "opacity-50 cursor-not-allowed" : "hover:bg-muted/70 cursor-pointer",
             hasValue ? "text-foreground/75 tracking-widest font-mono" : "text-muted-foreground italic"
           )}
         >
@@ -626,16 +645,18 @@ function JsonFallbackTextarea({
   value: unknown;
   onCommit: (next: unknown) => void;
 }) {
-  const serialized = React.useMemo(() => JSON.stringify(value, null, 2), [value]);
-  const [prevSerialized, setPrevSerialized] = React.useState(serialized);
+  const serialized = React.useMemo(() => JSON.stringify(value, null, 2) ?? "", [value]);
   const [draft, setDraft] = React.useState(serialized);
   const [error, setError] = React.useState<string | null>(null);
+  const lastCommittedRef = React.useRef(serialized);
 
-  if (serialized !== prevSerialized) {
-    setPrevSerialized(serialized);
-    setDraft(serialized);
-    setError(null);
-  }
+  React.useEffect(() => {
+    if (serialized !== lastCommittedRef.current) {
+      lastCommittedRef.current = serialized;
+      setDraft(serialized);
+      setError(null);
+    }
+  }, [serialized]);
 
   return (
     <div className="space-y-1">
@@ -646,6 +667,8 @@ function JsonFallbackTextarea({
           setDraft(next);
           try {
             const parsed = JSON.parse(next);
+            const canonical = JSON.stringify(parsed, null, 2) ?? "";
+            lastCommittedRef.current = canonical;
             setError(null);
             onCommit(parsed);
           } catch (err) {
