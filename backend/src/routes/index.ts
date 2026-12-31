@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { getAutomationStatus, streamAutomationStatus, startAutomationProcess, stopAutomationProcess, getAiWorkerStatus, startAiWorkerProcess, stopAiWorkerProcess, getEmbeddingIndexStatus, getEmbeddingWorkerStatus, startEmbeddingWorkerProcess, stopEmbeddingWorkerProcess, updateEmbeddingWorkerConfig, getPendingJobs, removePendingJob, clearAllPendingJobs, markPendingJobApplied, undoPendingJob } from "./automation.ts";
 import { getEligibleJobs, getJobByIdHandler, updateJobStatusHandler } from "./eligibleJobs.ts";
+import { validateJobHandler } from "./jobValidation.ts";
 import { getAnalytics, getFilterOptionsHandler } from "./analytics.ts";
 import { downloadResume } from "./resume.ts";
 import { getProfileHealthHandler, getProfileTracksHandler, getPublicProfileHandler } from "./profile.ts";
@@ -114,6 +115,7 @@ router.delete("/automation/pending-jobs/:messageId", removePendingJob);
 router.post("/automation/pending-jobs/:messageId/apply", markPendingJobApplied);
 router.post("/automation/pending-jobs/undo", undoPendingJob);
 router.get("/jobs/eligible", getEligibleJobs);
+router.post("/jobs/validate", validateJobHandler);
 router.get("/jobs/:jobId", getJobByIdHandler);
 router.patch("/jobs/:jobId/status", updateJobStatusHandler);
 router.post("/jobs/:jobId/resume/download", downloadResume);

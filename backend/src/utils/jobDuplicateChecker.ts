@@ -39,6 +39,7 @@ export interface JobDuplicateCheckResult {
   isInQueue: boolean;
   isApplying: boolean;
   status?: JobDuplicateStatus;
+  existingStatus?: string | null;
   matchSource?: JobDuplicateMatchSource;
   matchedBy?: "jobId" | "link";
   matchedValue?: string;
@@ -330,6 +331,16 @@ export function extractPortalJobIdFromUrl(rawUrl: string): string | null {
         if (!isGenericIdToken(slug)) return slug;
       }
     }
+
+    if (host.endsWith("instahyre.com")) {
+      const ihJobMatch = path.match(/\/job-(\d+)(?:-[^/?#]*)?(?:\/|$)/i);
+      if (ihJobMatch && ihJobMatch[1]) return ihJobMatch[1].trim().toLowerCase();
+      const ihOppMatch = path.match(/\/opportunity\/([^/?#]+)/i);
+      if (ihOppMatch && ihOppMatch[1]) {
+        const oppId = ihOppMatch[1].trim().toLowerCase();
+        if (!isGenericIdToken(oppId)) return oppId;
+      }
+    }
   } catch {
     return null;
   }
@@ -526,6 +537,9 @@ export function analyzeJobUrl(rawUrl: string | null | undefined): AnalyzedJobUrl
     sqlPatterns.add(`%${portalJobId}%`);
   } else if (host.endsWith("cutshort.io") && portalJobId) {
     canonicalKeys.add(`portal::cutshort::${portalJobId}`);
+    sqlPatterns.add(`%${portalJobId}%`);
+  } else if (host.endsWith("instahyre.com") && portalJobId) {
+    canonicalKeys.add(`portal::instahyre::${portalJobId}`);
     sqlPatterns.add(`%${portalJobId}%`);
   }
 
@@ -967,6 +981,7 @@ async function checkRedisAndDbDuplicate(
       isInQueue: inRedisQueue,
       isApplying: false,
       status,
+      existingStatus: row.status ? String(row.status).trim().toLowerCase() : null,
       matchSource,
       matchedBy,
       matchedValue,

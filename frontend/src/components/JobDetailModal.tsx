@@ -1,14 +1,18 @@
-import type { Job, JobStatus } from "@/types";
+import { useEffect, useState } from "react";
+import type { Job, JobStatus, JobValidationResult } from "@/types";
 import { parseJobDescription, getStructuredJobSections, useJobDetail, useUpdateJobStatus } from "@/api/queries";
+import { useValidateJob } from "@/api/jobValidation";
 import { getJobStatusMeta } from "@/components/jobStatusMeta";
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { ErrorBanner } from "@/components/FeedbackStates";
 import { JobStatusBadge } from "@/components/JobStatusBadge";
 import { JobStatusDropdown } from "@/components/JobStatusDropdown";
 import { DownloadResumeButton } from "@/components/DownloadResumeButton";
+import { JobValidationPanel } from "@/components/JobValidationPanel";
 import { getApiErrorMessage } from "@/lib/utils";
 import {
   ExternalLink,
@@ -25,6 +29,7 @@ import {
   FileText,
   ListChecks,
   Layers,
+  ShieldCheck,
 } from "lucide-react";
 
 interface JobDetailModalProps {
@@ -36,6 +41,9 @@ interface JobDetailModalProps {
 
 export function JobDetailModal({ job: jobProp = null, jobId = null, open, onOpenChange }: JobDetailModalProps) {
   const { updateStatus, updatingJobIds } = useUpdateJobStatus();
+  const validateJobMutation = useValidateJob();
+  const [validationResult, setValidationResult] = useState<JobValidationResult | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const shouldFetch = open && !jobProp && Boolean(jobId);
   const {
     data: fetchedJob,
@@ -45,6 +53,26 @@ export function JobDetailModal({ job: jobProp = null, jobId = null, open, onOpen
   } = useJobDetail(shouldFetch ? jobId : null, shouldFetch);
 
   const job = jobProp ?? fetchedJob ?? null;
+
+  useEffect(() => {
+    setValidationResult(null);
+    setValidationError(null);
+  }, [job?.id, open]);
+
+  const handleValidateJob = async () => {
+    if (!job || validateJobMutation.isPending) return;
+    setValidationError(null);
+    try {
+      const res = await validateJobMutation.mutateAsync({
+        jobRecordId: job.id,
+        requireLiveCheck: true,
+        runAiEvaluation: true,
+      });
+      setValidationResult(res);
+    } catch (err: unknown) {
+      setValidationError(getApiErrorMessage(err, "Failed to validate job."));
+    }
+  };
 
   if (!open && !job && !jobId) return null;
 
@@ -174,6 +202,16 @@ export function JobDetailModal({ job: jobProp = null, jobId = null, open, onOpen
             </div>
           )}
         </DialogHeader>
+
+        {validationError && <ErrorBanner variant="inline" message={validationError} />}
+        {validationResult && (
+          <JobValidationPanel
+            result={validationResult}
+            onRevalidate={() => void handleValidateJob()}
+            isRevalidating={validateJobMutation.isPending}
+            compact
+          />
+        )}
 
         {parsed.isJson && data ? (
           <div className="space-y-5 text-sm">
@@ -431,6 +469,27 @@ export function JobDetailModal({ job: jobProp = null, jobId = null, open, onOpen
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={validateJobMutation.isPending}
+              onClick={() => void handleValidateJob()}
+              className="font-semibold text-xs h-8 px-2.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {validateJobMutation.isPending ? (
+                <>
+                  <Spinner size="xs" className="mr-1.5" label="Validating job" />
+                  Validating...
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="w-3.5 h-3.5 mr-1.5 text-indigo-500" />
+                  Validate Job
+                </>
+              )}
+            </Button>
+
             <JobStatusDropdown
               jobId={job.id}
               status={job.status}
@@ -473,9 +532,22 @@ export function JobDetailModal({ job: jobProp = null, jobId = null, open, onOpen
               <a href={job.link} target="_blank" rel="noopener noreferrer">
                 <Button
                   size="sm"
-                  className="bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-semibold shadow-xs hover:shadow-indigo-500/20 text-xs h-8 px-2.5 whitespace-nowrap shrink-0"
+                  className={
+                    validationResult && !validationResult.canProceed
+                      ? "bg-amber-600 hover:bg-amber-700 text-white font-semibold shadow-xs text-xs h-8 px-2.5 whitespace-nowrap shrink-0"
+                      : "bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-semibold shadow-xs hover:shadow-indigo-500/20 text-xs h-8 px-2.5 whitespace-nowrap shrink-0"
+                  }
+                  title={
+                    validationResult && !validationResult.canProceed
+                      ? `Validation status: ${validationResult.overallStatus.replace(/_/g, " ")}. Review validation results above before applying.`
+                      : undefined
+                  }
                 >
-                  Apply Now
+                  {validationResult?.overallStatus === "already_applied"
+                    ? "View (Applied)"
+                    : validationResult && (validationResult.overallStatus === "expired" || validationResult.overallStatus === "closed" || validationResult.overallStatus === "unavailable")
+                      ? "View (Unavailable)"
+                      : "Apply Now"}
                   <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
                 </Button>
               </a>

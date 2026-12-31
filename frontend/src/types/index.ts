@@ -280,3 +280,111 @@ export interface EmailGeneration {
   createdAt: string | null;
   updatedAt: string | null;
 }
+
+export type JobAvailabilityStatus =
+  | "available"
+  | "already_applied"
+  | "expired"
+  | "closed"
+  | "unavailable"
+  | "unverified";
+
+export type JobValidationOverallStatus =
+  | "valid"
+  | "already_applied"
+  | "duplicate"
+  | "expired"
+  | "closed"
+  | "unavailable"
+  | "ineligible"
+  | "blocked_by_rules"
+  | "unverified";
+
+export type ValidationCheckState = "pass" | "fail" | "warn" | "skipped";
+
+export interface ValidationCheckItem {
+  key:
+    | "availability"
+    | "already_applied"
+    | "duplicate"
+    | "rules"
+    | "eligibility"
+    | "jd_match";
+  label: string;
+  status: ValidationCheckState;
+  detail: string;
+}
+
+export interface JobAiValidationSummary {
+  checked: boolean;
+  error?: string | null;
+  isEligible: boolean | null;
+  matchTier: string | null;
+  roleCategory: string | null;
+  selectedProfile: string | null;
+  secondaryProfile: string | null;
+  eligibilityReasoning: string | null;
+  selectionReasoning: string | null;
+  jdMatchScore: number | null;
+  selectionProbability: number | null;
+  shortlistingChances: string | null;
+  matchedRole: string | null;
+  matchedKeywords: string[];
+  missingKeywords: string[];
+  missingMandatory: string[];
+  criticalBlockers: string[];
+  appliedCaps: string[];
+  dimensionScores: Record<string, number> | null;
+  scoreExplanation: ScoreExplanation | null;
+  validationFlags: string[];
+  scoringVersion?: string | null;
+  probabilityCalibrationStatus?: string | null;
+}
+
+export interface JobValidationResult {
+  overallStatus: JobValidationOverallStatus;
+  canProceed: boolean;
+  portalName: string;
+  normalizedUrl: string | null;
+  portalJobId: string | null;
+  availability: {
+    status: JobAvailabilityStatus;
+    isAvailable: boolean | null;
+    isAlreadyApplied: boolean;
+    isExpired: boolean;
+    isClosed: boolean;
+    isUnavailable: boolean;
+    checked: boolean;
+    skipped?: boolean;
+    reason: string;
+    finalUrl?: string | null;
+    httpStatus?: number | null;
+  };
+  duplicate: {
+    checked: boolean;
+    exists: boolean;
+    isApplied: boolean;
+    isInQueue: boolean;
+    isApplying: boolean;
+    status?: string | null;
+    existingStatus?: string | null;
+    matchSource?: string | null;
+    matchedBy?: "jobId" | "link" | null;
+    matchedValue?: string | null;
+    existingRowId?: string | null;
+  };
+  rules: {
+    passed: boolean;
+    isBlacklisted: boolean;
+    employmentTypeAllowed: boolean;
+    matchedDisallowedType: string | null;
+    isUnpaid: boolean;
+    missingFields: string[];
+    reasons: string[];
+  };
+  aiEvaluation: JobAiValidationSummary | null;
+  checks: ValidationCheckItem[];
+  blockingReasons: string[];
+  warnings: string[];
+  verifiedAt: string;
+}

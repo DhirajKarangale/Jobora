@@ -538,3 +538,71 @@ export async function dispatchProfileChatApply(payload: {
   }
   return (await res.json()) as ProfileChatTurnResult;
 }
+
+export interface ValidateJobAiPayload {
+  jdText: string;
+  company?: string | null;
+  role?: string | null;
+  jobUrl?: string | null;
+  externalJobId?: string | null;
+  portalName?: string | null;
+  deterministicOnly?: boolean;
+}
+
+export interface ValidateJobAiResult {
+  checked: boolean;
+  error?: string | null;
+  isEligible: boolean | null;
+  matchTier: string | null;
+  roleCategory: string | null;
+  selectedProfile: string | null;
+  secondaryProfile: string | null;
+  eligibilityReasoning: string | null;
+  selectionReasoning: string | null;
+  jdMatchScore: number | null;
+  selectionProbability: number | null;
+  shortlistingChances: string | null;
+  matchedRole: string | null;
+  matchedKeywords: string[];
+  missingKeywords: string[];
+  missingMandatory: string[];
+  criticalBlockers: string[];
+  appliedCaps: string[];
+  dimensionScores: Record<string, number> | null;
+  scoreExplanation: Record<string, unknown> | null;
+  validationFlags: string[];
+  scoringVersion?: string | null;
+  probabilityCalibrationStatus?: string | null;
+}
+
+export async function dispatchValidateJob(
+  payload: ValidateJobAiPayload
+): Promise<ValidateJobAiResult> {
+  await ensureExternalResumeService();
+  const res = await fetch(`${SERVICE_BASE_URL}/jobs/validate`, {
+    method: "POST",
+    headers: buildInternalHeaders(),
+    body: JSON.stringify({
+      jd_text: payload.jdText,
+      company: payload.company || null,
+      role: payload.role || null,
+      job_url: payload.jobUrl || null,
+      external_job_id: payload.externalJobId || null,
+      portal_name: payload.portalName || null,
+      deterministic_only: payload.deterministicOnly ?? true,
+    }),
+    signal: AbortSignal.timeout(60000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let detail = text;
+    try {
+      const parsed = JSON.parse(text) as { detail?: string };
+      if (parsed?.detail) detail = parsed.detail;
+    } catch {
+      // keep raw text
+    }
+    throw new Error(`Job validation AI service failed (${res.status}): ${detail}`);
+  }
+  return (await res.json()) as ValidateJobAiResult;
+}

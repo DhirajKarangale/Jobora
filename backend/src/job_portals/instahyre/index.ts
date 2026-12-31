@@ -31,6 +31,10 @@ import {
   closeChildTabs,
   type TrackPopupsResult,
 } from "../../utils/popupManager.ts";
+import {
+  detectPageAvailability,
+  verifyApplicationSubmitted,
+} from "../../utils/jobValidator.ts";
 
 async function isAnyModalOpen(page: Page): Promise<boolean> {
   try {
@@ -100,8 +104,6 @@ async function isModalShowingApplied(page: Page): Promise<boolean> {
         "already applied",
         "you have applied",
         "you have already applied",
-        "already marked this job as not interested",
-        "marked this job as not interested",
         "application submitted",
         "applied successfully",
         "application received",
@@ -144,8 +146,7 @@ async function isModalShowingApplied(page: Page): Promise<boolean> {
       const bodyText = (document.body.innerText || document.body.textContent || "").toLowerCase();
       if (
         bodyText.includes("already applied to this job") ||
-        bodyText.includes("you have already applied") ||
-        bodyText.includes("already marked this job as not interested")
+        bodyText.includes("you have already applied")
       ) {
         return true;
       }
@@ -1013,39 +1014,18 @@ async function dismissModalAndMoveAhead(page: Page): Promise<boolean> {
 }
 
 async function handleAlreadyNotInterested(
-  resilientBrowser: ResilientBrowser,
+  _resilientBrowser: ResilientBrowser,
   page: Page,
   companyName: string | null
 ): Promise<void> {
+  // Do NOT mark a "not interested" job as applied or increment auto-applied counters.
   console.log(
     `[Instahyre] Detected 'already marked this job as not interested' banner for ${
       companyName || "current job"
-    }.`
+    }. Dismissing modal without marking as applied.`
   );
-  console.log("[Instahyre] Considering job as applied & incrementing counters...");
-
-  incrementJobsAutoApplied();
-  incrementJobsScraped();
-
-  console.log("[Instahyre] Hitting apply button again...");
-  await clickApplyButton(resilientBrowser, page, false);
+  await dismissModalAndMoveAhead(page);
   await delay(WAIT_TIME);
-
-  const stillSameJob = await page.evaluate((old) => {
-    const applyBtnExists = !!document.querySelector(".apply button");
-    if (!applyBtnExists) return false;
-    if (!old) return true;
-    const current = document.querySelector("h2.company-name")?.textContent?.trim();
-    return current === old;
-  }, companyName);
-
-  if (stillSameJob) {
-    console.log("[Instahyre] Job modal still open. Dismissing modal to move ahead...");
-    await dismissModalAndMoveAhead(page);
-    await delay(WAIT_TIME);
-  } else {
-    console.log("[Instahyre] Successfully moved ahead after re-hitting apply.");
-  }
 }
 
 async function applyJobs(
@@ -1123,18 +1103,18 @@ async function applyJobs(
           break;
         }
         lastStuckCompany = modalInfo.companyName;
-        if (modalInfo.companyName && modalInfo.jobData && !modalInfo.isAlreadyProcessed && !modalInfo.isBlacklisted) {
-          await saveInstahyreAppliedJob(modalInfo.jobData, resilientBrowser);
-        }
         await handleAlreadyNotInterested(resilientBrowser, page, modalInfo.companyName);
         continue;
       }
 
       const modalInfo = await extractModalJobData(page);
-      const { companyName, cleanJobId, isAlreadyProcessed, isBlacklisted, jobData } = modalInfo;
+      const { companyName, cleanJobId, isAlreadyProcessed, isBlacklisted, isRuleBlocked, ruleBlockReasons, jobData } = modalInfo;
 
-      // 3. Skip if already processed or blacklisted
-      if (isAlreadyProcessed || isBlacklisted) {
+      // 3. Skip if already processed, blacklisted, or blocked by centralized profile job rules
+      if (isAlreadyProcessed || isBlacklisted || isRuleBlocked) {
+        if (isRuleBlocked && ruleBlockReasons.length > 0) {
+          console.log(`[Instahyre] Skipping ${companyName || cleanJobId}: ${ruleBlockReasons.join(" ")}`);
+        }
         if (await hasAlreadyNotInterestedBanner(page)) {
           if (companyName && lastStuckCompany === companyName) {
             await dismissModalAndMoveAhead(page);
@@ -1191,6 +1171,7 @@ async function applyJobs(
         break;
       }
 
+      // 4. Centralized availability / expired / closed / already-applied validation
       let applyStatus = await checkInstahyreApplyStatus(page);
       if (!applyStatus.hasApplyButton && !applyStatus.isExpired) {
         for (let w = 0; w < 3; w++) {
@@ -1200,8 +1181,21 @@ async function applyJobs(
         }
       }
 
-      if (applyStatus.isExpired || !applyStatus.hasApplyButton) {
-        console.log(`[Instahyre] No Easy Apply or Apply on site button found for ${companyName} (closed/expired). Dismissing modal.`);
+      const modalAvailability = await detectPageAvailability(page, {
+        rootSelector: ".modal.in, .modal.show, .application-modal-wrap, #application-modal, div[role='dialog'], .modal-dialog",
+        applyControlOverride: {
+          hasApplyButton: applyStatus.hasApplyButton,
+          isEasyApply: applyStatus.isEasyApply,
+          isExternalApply: applyStatus.isExternalApply,
+          externalLink: applyStatus.externalLink,
+          isClosedSignal: applyStatus.isExpired && !applyStatus.hasApplyButton ? undefined : false,
+        },
+      });
+
+      if (modalAvailability.status !== "available" || !applyStatus.hasApplyButton) {
+        console.log(
+          `[Instahyre] ${companyName} failed availability check (${modalAvailability.status}: ${modalAvailability.reason}). Dismissing modal.`
+        );
         await dismissModalAndMoveAhead(page);
         break;
       }
@@ -1271,7 +1265,6 @@ async function applyJobs(
               return "break";
             }
             lastStuckCompany = companyName;
-            await saveInstahyreAppliedJob(jobData, resilientBrowser);
             await handleAlreadyNotInterested(resilientBrowser, page, companyName);
             return "continue";
           }
@@ -1280,29 +1273,20 @@ async function applyJobs(
           await handleInterferingModals(page);
           await delay(500);
 
-          const modalOpenNow = await isAnyModalOpen(page);
-          const currentNameNow = modalOpenNow
-            ? await page.evaluate(() => document.querySelector("h2.company-name")?.textContent?.trim() || null)
-            : null;
-          const postClickStatus = modalOpenNow && currentNameNow === companyName
-            ? await checkInstahyreApplyStatus(page)
-            : null;
-          const isSuccess =
-            !modalOpenNow ||
-            currentNameNow !== companyName ||
-            (postClickStatus !== null && !postClickStatus.hasApplyButton);
+          // Never assume submission succeeded solely because a modal closed or button vanished!
+          const modalVerify = await verifyApplicationSubmitted(page);
+          const confirmedApplied = (await isModalShowingApplied(page)) || modalVerify.verified;
 
-          if (isSuccess) {
+          if (confirmedApplied) {
+            console.log(`[Instahyre] Verified application submitted for ${companyName} (${modalVerify.reason}).`);
             await saveInstahyreAppliedJob(jobData, resilientBrowser);
             recordAutoApplied(sessionState);
+            await dismissModalAndMoveAhead(page);
             return hasReachedApplyLimit(sessionState) ? "break" : "continue";
           } else {
-            if (await isModalShowingApplied(page)) {
-              await saveInstahyreAppliedJob(jobData, resilientBrowser);
-              recordAutoApplied(sessionState);
-              await dismissModalAndMoveAhead(page);
-              return hasReachedApplyLimit(sessionState) ? "break" : "continue";
-            }
+            console.log(
+              `[Instahyre] Could not verify application submission for ${companyName} (${modalVerify.reason}). Saving as unapplied instead of marking applied.`
+            );
             if (clickRes.clicked) {
               const saved = await saveInstahyreExternalJob(
                 jobData,

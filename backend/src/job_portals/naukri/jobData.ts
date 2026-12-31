@@ -8,7 +8,12 @@ import {
 } from "../../utils/jobDuplicateChecker.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
-import { type DataJob, NAUKRI_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
+import { type DataJob, NAUKRI_URL_JOB, WAIT_TIME } from "../../utils/constants.ts";
+import {
+  detectPageAvailability,
+  validateJobRules,
+  verifyApplicationSubmitted,
+} from "../../utils/jobValidator.ts";
 import { incrementJobsScraped, incrementJobsAutoApplied } from "../../utils/automationState.ts";
 import { trackAndClosePopups, safeClosePage, closeChildTabs } from "../../utils/popupManager.ts";
 
@@ -230,18 +235,17 @@ async function handleApply(browser: ResilientBrowser, page: Page, currentUrl: st
     await delay(WAIT_TIME);
 
     try {
-      const isApplied = await page.waitForFunction(() => {
-        const successDiv = document.querySelector('.applied-job-content');
-        if (successDiv) {
-          return true;
+      for (let attempt = 0; attempt < 14; attempt++) {
+        const verification = await verifyApplicationSubmitted(page, {
+          extraSuccessSelectors: ['.applied-job-content', '.already-applied'],
+        });
+        if (verification.verified) {
+          await delay(WAIT_TIME);
+          return { applied: true, applyLink: currentUrl };
         }
-        return document.body.textContent?.includes('Applied to') || false;
-      }, { timeout: 7000 });
-
-      if (isApplied) {
-        await delay(WAIT_TIME);
-        return { applied: true, applyLink: currentUrl };
+        await delay(500);
       }
+      return { applied: false, applyLink: currentUrl };
     } catch {
       await delay(WAIT_TIME);
       return { applied: false, applyLink: currentUrl };
@@ -288,20 +292,35 @@ export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
             await waitForNaukriJobReady(page);
             await delay(WAIT_TIME);
 
-            const isAlreadyApplied = await page.evaluate(() => {
-              const companyBtn = document.querySelector('#company-site-button');
-              if (companyBtn) return false;
-
-              const btn = document.querySelector('.apply-button, #apply-button');
-              if (btn) {
-                const text = btn.textContent?.trim().toLowerCase() || '';
-                if (text === 'already applied' || text === 'applied') return true;
-              }
-              return !!document.querySelector('.already-applied') || !!document.querySelector('.applied-job-content');
+            const applyControlState = await page.evaluate(() => {
+              const companyBtn = document.querySelector('#company-site-button, a.company-site-button, button.company-site-button');
+              const applyBtn = document.querySelector('.apply-button, #apply-button');
+              const btnText = (applyBtn?.textContent || '').trim().toLowerCase();
+              const isAppliedBtn = !companyBtn && (btnText === 'already applied' || btnText === 'applied');
+              const hasEnabledApply = Boolean(
+                (companyBtn && !(companyBtn as HTMLButtonElement).disabled) ||
+                (applyBtn && !isAppliedBtn && !(applyBtn as HTMLButtonElement).disabled)
+              );
+              const isDisabledApply = Boolean(
+                !hasEnabledApply &&
+                ((companyBtn && (companyBtn as HTMLButtonElement).disabled) ||
+                 (applyBtn && (applyBtn as HTMLButtonElement).disabled))
+              );
+              return {
+                isAlreadyAppliedSignal:
+                  isAppliedBtn ||
+                  (!companyBtn && (Boolean(document.querySelector('.already-applied')) || Boolean(document.querySelector('.applied-job-content')))),
+                hasApplyButton: hasEnabledApply,
+                isExternalApply: Boolean(companyBtn),
+                isApplyButtonDisabled: isDisabledApply,
+              };
             });
 
-            if (isAlreadyApplied) {
-              console.log(`[Naukri] Job ${cleanJobId} is already applied. Skipping.`);
+            const availability = await detectPageAvailability(page, {
+              applyControlOverride: applyControlState,
+            });
+            if (availability.status !== "available") {
+              console.log(`[Naukri] Job ${cleanJobId} failed availability check (${availability.status}: ${availability.reason}). Skipping.`);
               return;
             }
 
@@ -314,14 +333,16 @@ export async function getJobData(browser: ResilientBrowser, jobIds: string[]) {
 
             const { role, companyName, salary, experience, location, skills, about } = data;
 
-            if (!companyName || !about) {
-              console.warn(`[Naukri] Skipping job ${cleanJobId}: missing required fields (companyName=${Boolean(companyName)}, aboutLen=${about.length}, role=${Boolean(role)}).`);
-              await delay(WAIT_TIME);
-              return;
-            }
-
-            if (isBlacklistedCompany(companyName)) {
-              console.log(`[Naukri] Skipping blacklisted company "${companyName}" for job ${cleanJobId}.`);
+            const ruleCheck = validateJobRules({
+              companyName,
+              role,
+              description: about,
+              salary,
+              requireCompany: true,
+              requireDescription: true,
+            });
+            if (!ruleCheck.passed) {
+              console.log(`[Naukri] Skipping job ${cleanJobId}: ${ruleCheck.reasons.join(" ")}`);
               await delay(WAIT_TIME);
               return;
             }

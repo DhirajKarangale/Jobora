@@ -8,8 +8,12 @@ import {
 } from "../../utils/jobDuplicateChecker.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
-import { type DataJob, WELLFOUND_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
-import { evaluateEmploymentTypeFit, isUnpaidRoleText } from "../../profile/resolver.ts";
+import { type DataJob, WELLFOUND_URL_JOB, WAIT_TIME } from "../../utils/constants.ts";
+import {
+  detectPageAvailability,
+  validateJobRules,
+  verifyApplicationSubmitted,
+} from "../../utils/jobValidator.ts";
 import { incrementJobsScraped, incrementJobsAutoApplied } from "../../utils/automationState.ts";
 import { trackAndClosePopups, safeClosePage, closeChildTabs } from "../../utils/popupManager.ts";
 
@@ -331,19 +335,26 @@ async function isApplicationSubmitted(page: Page): Promise<boolean> {
   }
 }
 
-async function tryApplyJob(page: Page, resilientBrowser: ResilientBrowser, jobData: DataJob): Promise<boolean> {
+type WellfoundApplyOutcome =
+  | "applied"
+  | "already_applied"
+  | "closed_or_unavailable"
+  | "external"
+  | "not_applied";
+
+async function tryApplyJob(page: Page, resilientBrowser: ResilientBrowser, jobData: DataJob): Promise<WellfoundApplyOutcome> {
   try {
     const submitBtnSelector = 'button[data-test="JobDescriptionSlideIn--SubmitButton"]';
 
-    // 1. Poll for either application status (already applied) or the Apply button
+    // 1. Poll for either explicit application status (already applied) or the Apply button
     // Wellfound fetches user application status via GraphQL on client mount, which takes 1-3 seconds.
     let applyBtn: import('puppeteer-core').ElementHandle<Element> | null = null;
     const maxPollAttempts = 10;
 
     for (let attempt = 0; attempt < maxPollAttempts; attempt++) {
       if (await isApplicationSubmitted(page)) {
-        console.log("[Wellfound] Application is already submitted (detected on page load/hydration).");
-        return true;
+        console.log("[Wellfound] Application is explicitly already submitted (detected on page load/hydration).");
+        return "already_applied";
       }
 
       applyBtn = await page.$(submitBtnSelector);
@@ -372,17 +383,22 @@ async function tryApplyJob(page: Page, resilientBrowser: ResilientBrowser, jobDa
       await delay(500);
     }
 
-    // Final check for already applied
+    // Final explicit check for already applied before treating missing button as closed/unavailable
     if (await isApplicationSubmitted(page)) {
-      console.log("[Wellfound] Application is already submitted.");
-      return true;
+      console.log("[Wellfound] Application is explicitly already submitted.");
+      return "already_applied";
     }
 
     if (!applyBtn) {
-      // If no apply button exists after 5 seconds of polling and the job description is loaded,
-      // the job is either already applied or closed/no longer accepting applications.
-      console.log("[Wellfound] No Apply button found after polling. Considering job as already applied / closed.");
-      return true;
+      const av = await detectPageAvailability(page, {
+        applyControlOverride: { hasApplyButton: false },
+      });
+      if (av.isAlreadyApplied) {
+        console.log(`[Wellfound] Verified already applied (${av.reason}).`);
+        return "already_applied";
+      }
+      console.log(`[Wellfound] No Apply button found after polling (${av.status}: ${av.reason}). Treating as closed/unavailable — NOT marking as applied.`);
+      return "closed_or_unavailable";
     }
 
     const isExternal = await page.evaluate((btn) => {
@@ -400,10 +416,15 @@ async function tryApplyJob(page: Page, resilientBrowser: ResilientBrowser, jobDa
       );
     }, applyBtn);
 
-    const isDisabled = await page.evaluate((btn) => (btn as HTMLButtonElement).disabled, applyBtn);
+    const isDisabled = await page.evaluate((btn) => (btn as HTMLButtonElement).disabled || btn.getAttribute('aria-disabled') === 'true', applyBtn);
     if (isDisabled) {
-      console.log("[Wellfound] Apply button is disabled. Considering job as already applied.");
-      return true;
+      const btnText = await page.evaluate((btn) => (btn.textContent || '').trim().toLowerCase(), applyBtn);
+      if (btnText.includes('applied') || btnText.includes('submitted')) {
+        console.log("[Wellfound] Apply button is disabled with explicit Applied label.");
+        return "already_applied";
+      }
+      console.log("[Wellfound] Apply button is disabled without Applied confirmation. Treating as closed/unavailable — NOT marking as applied.");
+      return "closed_or_unavailable";
     }
 
     // Scroll into view & click with real CDP mouse events, tracking and closing any newly opened popup/external site
@@ -424,27 +445,29 @@ async function tryApplyJob(page: Page, resilientBrowser: ResilientBrowser, jobDa
       if (popupRes.finalUrl) {
         jobData.link = popupRes.finalUrl;
       }
-      return false; // Not applied on Wellfound since it's an external apply
+      return "external"; // Not applied on Wellfound since it's an external apply
     }
 
-    // 2. Poll for confirmation banner
+    // 2. Poll for explicit confirmation banner (never assume submitted without verification)
     const maxWaitMs = 10000;
     const intervalMs = 500;
     const iterations = maxWaitMs / intervalMs;
 
     for (let i = 0; i < iterations; i++) {
       await delay(intervalMs);
-      if (await isApplicationSubmitted(page)) {
-        console.log("[Wellfound] Application confirmed via success banner!");
+      const verified = await verifyApplicationSubmitted(page);
+      if (verified.verified || (await isApplicationSubmitted(page))) {
+        console.log(`[Wellfound] Application confirmed via verification (${verified.reason})!`);
         await delay(WAIT_TIME);
-        return true;
+        return "applied";
       }
     }
 
-    return await isApplicationSubmitted(page);
+    const finalVerified = await verifyApplicationSubmitted(page);
+    return finalVerified.verified || (await isApplicationSubmitted(page)) ? "applied" : "not_applied";
   } catch (error) {
     console.error("[Wellfound] Error in tryApplyJob:", error);
-    return false;
+    return "not_applied";
   } finally {
     await closeChildTabs(resilientBrowser, page);
   }
@@ -506,23 +529,32 @@ export async function getJobData(resilientBrowser: ResilientBrowser, jobIds: str
             const { role, companyName, salary, experience, employmentType, location, skills, about } = data;
             console.log(`[Wellfound] Job ID ${cleanJobId} parsed: Role="${role}", Company="${companyName}"`);
 
-            if (!companyName || !about) {
-              console.log(`[Wellfound] Missing company name or description for job ID: ${cleanJobId}. Skipping. (company=${companyName}, about=${!!about})`);
+            const ruleCheck = validateJobRules({
+              companyName,
+              role,
+              description: about,
+              salary,
+              employmentType,
+              requireCompany: true,
+              requireDescription: true,
+            });
+            if (!ruleCheck.passed) {
+              console.log(`[Wellfound] Skipping job ID ${cleanJobId}: ${ruleCheck.reasons.join(" ")}`);
               return;
             }
 
-            if (isBlacklistedCompany(companyName)) {
-              console.log(`[Wellfound] Company ${companyName} is blacklisted for job ID: ${cleanJobId}. Skipping.`);
+            // Check centralized availability/closed/expired signals before attempting apply
+            const preAvailability = await detectPageAvailability(page, {
+              applyControlOverride: {
+                isAlreadyAppliedSignal: await isApplicationSubmitted(page),
+              },
+            });
+            if (preAvailability.isExpired || preAvailability.isClosed) {
+              console.log(`[Wellfound] Skipping job ID ${cleanJobId}: job is ${preAvailability.status} (${preAvailability.reason}).`);
               return;
             }
-
-            const empCheck = evaluateEmploymentTypeFit(`${employmentType} ${role}`);
-            if (!empCheck.allowed) {
-              console.log(`[Wellfound] Skipping job ID ${cleanJobId}: ${empCheck.reason}`);
-              return;
-            }
-            if (isUnpaidRoleText(`${salary} ${role}`)) {
-              console.log(`[Wellfound] Skipping job ID ${cleanJobId}: unpaid/equity-only role excluded by profile.`);
+            if (preAvailability.isAlreadyApplied) {
+              console.log(`[Wellfound] Job ID ${cleanJobId} is already applied. Skipping.`);
               return;
             }
 
@@ -573,10 +605,28 @@ export async function getJobData(resilientBrowser: ResilientBrowser, jobIds: str
               role
             };
 
-            const applied = await tryApplyJob(page, resilientBrowser, jobData);
+            const applyOutcome = await tryApplyJob(page, resilientBrowser, jobData);
 
-            if (applied) {
-              console.log(`[Wellfound] Applied successfully for job ID: ${cleanJobId}`);
+            if (applyOutcome === "closed_or_unavailable") {
+              console.log(`[Wellfound] Skipping job ID ${cleanJobId}: job is closed or unavailable (not marked applied).`);
+              return;
+            }
+
+            if (applyOutcome === "already_applied") {
+              console.log(`[Wellfound] Job ID ${cleanJobId} was explicitly already applied. Recording as applied.`);
+              const id = await saveEligibleAndAppliedJob(jobData);
+              if (id) {
+                await addToProcessStream(
+                  { id },
+                  { portal_link: jobData.portal_link, apply_link: jobData.link },
+                  { browser: resilientBrowser }
+                );
+              }
+              return;
+            }
+
+            if (applyOutcome === "applied") {
+              console.log(`[Wellfound] Applied successfully (verified) for job ID: ${cleanJobId}`);
               const id = await saveEligibleAndAppliedJob(jobData);
               if (id) {
                 await addToProcessStream(
@@ -598,7 +648,7 @@ export async function getJobData(resilientBrowser: ResilientBrowser, jobIds: str
                 console.log(`[Wellfound] Skipping ${cleanJobId} after resolving apply link: already tracked (${postDup.status || "duplicate"}, ${postDup.matchedBy}: ${postDup.matchedValue}, applied=${postDup.isApplied}).`);
                 return;
               }
-              console.log(`[Wellfound] Failed to auto-apply for job ID: ${cleanJobId}. Saving to DB and stream.`);
+              console.log(`[Wellfound] Not auto-applied (${applyOutcome}) for job ID: ${cleanJobId}. Saving to DB and stream.`);
               const id = await saveJob(jobData);
               if (id) {
                 await addToProcessStream(

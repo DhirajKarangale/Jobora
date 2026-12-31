@@ -11,8 +11,8 @@ import {
 } from "../../utils/jobDuplicateChecker.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
-import { type DataJob, LINKEDIN_URL_JOB, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
-import { evaluateEmploymentTypeFit, isUnpaidRoleText } from "../../profile/resolver.ts";
+import { type DataJob, LINKEDIN_URL_JOB, WAIT_TIME } from "../../utils/constants.ts";
+import { detectPageAvailability, validateJobRules } from "../../utils/jobValidator.ts";
 import { incrementJobsScraped, incrementJobsAutoApplied } from "../../utils/automationState.ts";
 import { handleEasyApply } from "./auto_apply/index.ts";
 import { clickSafetyReminderContinue, isSafetyReminderModal } from "./auto_apply/safety.ts";
@@ -1384,17 +1384,32 @@ async function extractData(browser: ResilientBrowser, jobId: string, claim?: Act
     await waitForLinkedInJobControls(page);
     await delay(WAIT_TIME);
 
-    // 1. Check apply status immediately before running heavier extractions
+    // 1. Check apply status immediately using centralized availability/applied/closed/expired rules
     const status = await checkLinkedInApplyStatus(page);
+    const availability = await detectPageAvailability(page, {
+      excludeSelectors: EXCLUDED_LINK_CONTAINERS,
+      applyControlOverride: {
+        hasApplyButton: status.hasApplyButton,
+        isEasyApply: status.isEasyApply,
+        isExternalApply: status.isExternalApply,
+        externalLink: status.externalLink,
+        isAlreadyAppliedSignal: status.isAlreadyApplied,
+        isClosedSignal: status.isExpired && !status.hasApplyButton ? undefined : false,
+      },
+    });
 
-    if (status.isAlreadyApplied) {
-      console.log(`[LinkedIn] Job ${jobId} is already applied. Skipping.`);
+    if (availability.isAlreadyApplied) {
+      console.log(`[LinkedIn] Job ${jobId} is already applied (${availability.reason}). Skipping.`);
       return null;
     }
 
-    // For any job without an Easy Apply or Apply on site button, consider it expired, ignore, close tab and move on
-    if (status.isExpired || !status.hasApplyButton || (!status.isEasyApply && !status.isExternalApply)) {
-      console.log(`[LinkedIn] Job ${jobId} has no Easy Apply or Apply on site button / is expired or closed. Ignoring and moving on.`);
+    // For any job without an Easy Apply or Apply on site button, or closed/expired/unavailable, ignore and move on
+    if (
+      availability.status !== "available" ||
+      !status.hasApplyButton ||
+      (!status.isEasyApply && !status.isExternalApply)
+    ) {
+      console.log(`[LinkedIn] Job ${jobId} failed availability check (${availability.status}: ${availability.reason}). Ignoring and moving on.`);
       return null;
     }
 
@@ -1403,23 +1418,15 @@ async function extractData(browser: ResilientBrowser, jobId: string, claim?: Act
     const description = (await extractDescription(page))?.trim();
     const role = (await extractRole(page, companyName))?.trim() || '';
 
-    if (!companyName || !description) {
-      console.log(`[LinkedIn] Missing required data for job ${jobId}. companyName=${!!companyName}, description=${!!description}, role=${!!role}`);
-      return null;
-    }
-
-    if (isBlacklistedCompany(companyName)) {
-      console.log(`[LinkedIn] Company ${companyName} is blacklisted for job ${jobId}. Skipping.`);
-      return null;
-    }
-
-    const empCheck = evaluateEmploymentTypeFit(role || "");
-    if (!empCheck.allowed) {
-      console.log(`[LinkedIn] Skipping job ${jobId}: ${empCheck.reason}`);
-      return null;
-    }
-    if (isUnpaidRoleText(`${role || ""}`)) {
-      console.log(`[LinkedIn] Skipping job ${jobId}: unpaid/equity-only role excluded by profile.`);
+    const ruleCheck = validateJobRules({
+      companyName,
+      role,
+      description,
+      requireCompany: true,
+      requireDescription: true,
+    });
+    if (!ruleCheck.passed || !companyName || !description) {
+      console.log(`[LinkedIn] Skipping job ${jobId}: ${ruleCheck.reasons.join(" ") || "Missing required job details."}`);
       return null;
     }
 

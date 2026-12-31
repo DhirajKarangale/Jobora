@@ -1,6 +1,7 @@
 import { type Page } from "puppeteer-core";
 import { setTimeout as delay } from "node:timers/promises";
 import { WAIT_TIME_AUTO_APPLY } from "../../../utils/constants.ts";
+import { verifyApplicationSubmitted } from "../../../utils/jobValidator.ts";
 export async function unfollowCompany(page: Page): Promise<void> {
   try {
     await page.evaluate(() => {
@@ -100,7 +101,54 @@ export async function clickNextOrSubmit(page: Page): Promise<{ success: boolean;
       await proceedBtn.click();
       await delay(WAIT_TIME_AUTO_APPLY);
       if (label.toLowerCase().includes("submit")) {
-        return { success: true, isSubmit: true };
+        // Verify submission succeeded instead of assuming after click
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const hasErrors = await page.evaluate(() => {
+            const errEls = Array.from(
+              document.querySelectorAll(
+                '.artdeco-inline-feedback--error, [aria-invalid="true"], .fb-dash-form-element--error, [data-test-form-element-error]'
+              )
+            );
+            return errEls.some((el) => {
+              const h = el as HTMLElement;
+              const style = window.getComputedStyle(h);
+              return (
+                style.display !== "none" &&
+                style.visibility !== "hidden" &&
+                (h.offsetParent !== null || h.getClientRects().length > 0) &&
+                ((h.textContent || "").trim().length > 0 || h.getAttribute("aria-invalid") === "true")
+              );
+            });
+          }).catch(() => false);
+          if (hasErrors) {
+            return { success: false, isSubmit: false };
+          }
+
+          const verified = await verifyApplicationSubmitted(page, {
+            extraSuccessSelectors: ['.jobs-post-apply-confirmation', '.artdeco-modal__header'],
+          });
+          if (verified.verified && !verified.reason.includes(".artdeco-modal__header")) {
+            return { success: true, isSubmit: true };
+          }
+
+          // Check specifically for explicit LinkedIn post-apply confirmation text
+          const modalConfirmed = await page.evaluate(() => {
+            const t = (document.body?.innerText || "").toLowerCase();
+            return (
+              t.includes("your application was sent") ||
+              t.includes("application submitted") ||
+              t.includes("application sent")
+            );
+          }).catch(() => false);
+          if (modalConfirmed) {
+            return { success: true, isSubmit: true };
+          }
+
+          await delay(500);
+        }
+
+        console.warn("[LinkedIn AutoApply] Clicked Submit but could not verify application confirmation.");
+        return { success: false, isSubmit: false };
       }
       return { success: true, isSubmit: false };
     }

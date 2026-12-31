@@ -30,6 +30,7 @@ if not logging.getLogger().handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(name)s - %(message)s")
 
 from agents.coordinator.coordinator import get_default_coordinator
+from external_resume.job_validator import evaluate_job_for_validation
 from external_resume.repository import WorkflowRepository
 from external_resume.workflow_runner import ExternalResumeWorkflowRunner
 from question_answering.router import router as qa_router
@@ -66,6 +67,16 @@ class ResumeWorkflowRequest(StartWorkflowRequest):
     def resolved_profile(self) -> Optional[str]:
         val = self.profile_name or self.profileName
         return str(val).strip() if val else None
+
+
+class ValidateJobRequest(BaseModel):
+    jd_text: str = Field(default="")
+    company: Optional[str] = Field(default=None)
+    role: Optional[str] = Field(default=None)
+    job_url: Optional[str] = Field(default=None)
+    external_job_id: Optional[str] = Field(default=None)
+    portal_name: Optional[str] = Field(default=None)
+    deterministic_only: bool = Field(default=True)
 
 
 class ExternalResumeServiceState:
@@ -194,6 +205,27 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail="Missing workflow_id")
         state_holder["state"].submit_resume(wf_id, profile_name=body.resolved_profile())
         return {"accepted": True, "workflowId": wf_id}
+
+    @app.post("/jobs/validate")
+    def validate_job(
+        body: ValidateJobRequest,
+        x_internal_token: Optional[str] = Header(default=None),
+    ):
+        _verify_token(x_internal_token)
+        try:
+            return evaluate_job_for_validation(
+                state_holder["state"].coordinator,
+                jd_text=body.jd_text,
+                company=body.company,
+                role=body.role,
+                job_url=body.job_url,
+                external_job_id=body.external_job_id,
+                portal_name=body.portal_name,
+                deterministic_only=body.deterministic_only,
+            )
+        except Exception as exc:
+            logger.exception("Job validation evaluation failed: %s", exc)
+            raise HTTPException(status_code=500, detail=f"Job validation evaluation failed: {exc}")
 
     return app
 

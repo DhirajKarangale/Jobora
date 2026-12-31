@@ -4,7 +4,8 @@ import { saveJob, saveEligibleAndAppliedJob } from "../../cloud/db/index.ts";
 import { withJobProcessingLock } from "../../utils/jobDuplicateChecker.ts";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
 import { setTimeout as delay } from "node:timers/promises";
-import { type DataJob, CURSHORT_URL_JOB, CURSHORT_URL_JOB_SEARCH, isBlacklistedCompany, WAIT_TIME } from "../../utils/constants.ts";
+import { type DataJob, CURSHORT_URL_JOB, CURSHORT_URL_JOB_SEARCH, WAIT_TIME } from "../../utils/constants.ts";
+import { inspectPortalPageSnapshot, validateJobRules } from "../../utils/jobValidator.ts";
 import { incrementJobsScraped, incrementJobsAutoApplied } from "../../utils/automationState.ts";
 import { trackAndClosePopups, safeClosePage, closeChildTabs } from "../../utils/popupManager.ts";
 
@@ -194,7 +195,13 @@ export default async function cutshort(resilientBrowser: ResilientBrowser): Prom
         const about = aboutContainer ? aboutContainer.textContent?.trim() : '';
 
         const links = Array.from(container.querySelectorAll('a'));
+        const buttons = Array.from(container.querySelectorAll('button'));
         const alreadyApplied = links.some(l => l.textContent?.trim() === 'View conversation');
+        const hasApplyButton = buttons.some(b => {
+          const t = (b.textContent || '').trim().toLowerCase();
+          return (t === 'apply now' || t === 'apply') && !(b as HTMLButtonElement).disabled;
+        });
+        const cardText = ((container as HTMLElement).innerText || container.textContent || '').trim();
         const externalLinkEl = links.find(l => {
           const h = (l.getAttribute('href') || '').trim();
           const t = (l.textContent || '').trim().toLowerCase();
@@ -202,7 +209,7 @@ export default async function cutshort(resilientBrowser: ResilientBrowser): Prom
         });
         const externalHref = externalLinkEl ? (externalLinkEl.getAttribute('href') || '').trim() : null;
 
-        return { jobId, role, company, location, experience, salary, skills, about, alreadyApplied, externalHref };
+        return { jobId, role, company, location, experience, salary, skills, about, alreadyApplied, hasApplyButton, cardText, externalHref };
       }, i);
 
       if (!jobData || !jobData.jobId) continue;
@@ -211,7 +218,28 @@ export default async function cutshort(resilientBrowser: ResilientBrowser): Prom
       if (!cleanJobId) continue;
 
       const portalLink = `${CURSHORT_URL_JOB_SEARCH}${jobData.jobId}`;
-      if (isBlacklistedCompany(jobData.company)) {
+
+      // Centralized job rules validation (blacklist, employment type, unpaid)
+      const ruleCheck = validateJobRules({
+        companyName: jobData.company,
+        role: jobData.role,
+        description: jobData.about,
+        salary: jobData.salary,
+      });
+      if (!ruleCheck.passed) {
+        console.log(`[Cutshort] Skipping job ${cleanJobId}: ${ruleCheck.reasons.join(" ")}`);
+        continue;
+      }
+
+      // Centralized availability/closed/expired/already-applied validation
+      const cardAvailability = inspectPortalPageSnapshot({
+        url: portalLink,
+        scopedText: jobData.cardText,
+        isAlreadyAppliedSignal: jobData.alreadyApplied,
+        hasApplyButton: jobData.alreadyApplied ? false : (jobData.hasApplyButton || Boolean(jobData.externalHref)),
+      });
+      if (cardAvailability.isExpired || cardAvailability.isClosed || cardAvailability.isUnavailable) {
+        console.log(`[Cutshort] Skipping job ${cleanJobId}: ${cardAvailability.status} (${cardAvailability.reason}).`);
         continue;
       }
 

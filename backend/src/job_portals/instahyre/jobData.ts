@@ -1,5 +1,6 @@
 import { type Page } from "puppeteer-core";
-import { type DataJob, isBlacklistedCompany } from "../../utils/constants.ts";
+import { type DataJob } from "../../utils/constants.ts";
+import { validateJobRules } from "../../utils/jobValidator.ts";
 import { type ResilientBrowser } from "../../utils/resilientBrowser.ts";
 import { saveJob, saveEligibleAndAppliedJob } from "../../cloud/db/index.ts";
 import { addToProcessStream } from "../../cloud/redis/index.ts";
@@ -10,6 +11,8 @@ export interface InstahyreModalJobInfo {
   cleanJobId: string;
   isAlreadyProcessed: boolean;
   isBlacklisted: boolean;
+  isRuleBlocked: boolean;
+  ruleBlockReasons: string[];
   jobData: DataJob | null;
 }
 
@@ -78,12 +81,19 @@ export async function extractModalJobData(page: Page): Promise<InstahyreModalJob
         cleanJobId: "",
         isAlreadyProcessed: false,
         isBlacklisted: false,
+        isRuleBlocked: false,
+        ruleBlockReasons: [],
         jobData: null,
       };
     }
 
     const cleanJobId = data.opportunityId ? data.opportunityId.trim().toLowerCase() : "";
-    const isBlacklisted = isBlacklistedCompany(data.companyName);
+    const ruleCheck = validateJobRules({
+      companyName: data.companyName,
+      role: data.role,
+      description: data.description,
+    });
+    const isBlacklisted = ruleCheck.isBlacklisted;
 
     // Do NOT pass a#employer-website (usually the corporate homepage) as a dedup key
     const dupCheck = await checkJobDuplicate({
@@ -114,6 +124,8 @@ export async function extractModalJobData(page: Page): Promise<InstahyreModalJob
       cleanJobId,
       isAlreadyProcessed: dupCheck.exists,
       isBlacklisted,
+      isRuleBlocked: !ruleCheck.passed,
+      ruleBlockReasons: ruleCheck.reasons,
       jobData,
     };
   } catch (error) {
@@ -123,6 +135,8 @@ export async function extractModalJobData(page: Page): Promise<InstahyreModalJob
       cleanJobId: "",
       isAlreadyProcessed: false,
       isBlacklisted: false,
+      isRuleBlocked: false,
+      ruleBlockReasons: [],
       jobData: null,
     };
   }
