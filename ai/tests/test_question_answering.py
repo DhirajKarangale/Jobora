@@ -288,6 +288,52 @@ class TestQuestionAnswering(unittest.TestCase):
             generate_answer("What is your expected CTC?")
         self.assertIn("None provided. Answer using only the candidate profile above.", captured["prompt"])
 
+    def test_generate_answer_enforces_character_limit(self):
+        long_answer = (
+            "I built Customer 360, an enterprise multi-agent AI copilot. "
+            "I used LangGraph, FAISS, and Snowflake Arctic Embed for hybrid RAG and "
+            "Snowflake Snowpark Container Services for deployment, adding semantic caching to cut inference costs by 35%."
+        )
+        short_answer = (
+            "I built Customer 360 using LangGraph, FAISS, and Snowflake Arctic Embed for hybrid RAG on Snowpark, "
+            "cutting inference costs by 35% with semantic caching."
+        )
+        calls = []
+
+        def _fake_llm(req):
+            calls.append(req.metadata.get("module"))
+            text = long_answer if len(calls) == 1 else short_answer
+            return LLMResponse(
+                text=text,
+                provider="mock",
+                model="mock-model",
+                key_index=1,
+                latency_ms=10.0,
+            )
+
+        with patch("question_answering.answerer.complete_llm", side_effect=_fake_llm):
+            out = generate_answer(
+                "Describe one AI solution you built.\nAnswer size should be 200 characters or less."
+            )
+        self.assertEqual(calls, ["question_answering", "question_answering_shorten"])
+        self.assertLessEqual(len(out["answer"]), 200)
+        self.assertIn("Customer 360", out["answer"])
+
+    def test_generate_answer_trims_when_llm_still_exceeds_limit(self):
+        still_too_long = "A" * 120 + " " + "B" * 120
+        with patch(
+            "question_answering.answerer.complete_llm",
+            return_value=LLMResponse(
+                text=still_too_long,
+                provider="mock",
+                model="mock-model",
+                key_index=1,
+                latency_ms=5.0,
+            ),
+        ):
+            out = generate_answer("Summarize your work.\nAnswer size should be 200 characters or less.")
+        self.assertLessEqual(len(out["answer"]), 200)
+
 
 if __name__ == "__main__":
     unittest.main()

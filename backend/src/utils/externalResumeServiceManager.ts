@@ -368,7 +368,7 @@ export async function dispatchQuestionAnswer(
       role: payload.role || null,
       history: payload.history || [],
     }),
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(60000),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");

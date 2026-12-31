@@ -57,6 +57,89 @@ _LEAD_IN_RE = re.compile(
     re.IGNORECASE,
 )
 
+_MAX_CHARS_RE = re.compile(
+    r"(?:(\d{2,4})\s*(?:chars?|characters?)\s*(?:or\s+less|or\s+fewer|max(?:imum)?|limit)|"
+    r"(?:max(?:imum)?|under|within|less\s+than|at\s+most|no\s+more\s+than|limit(?:\s+of|\s+to)?|up\s+to|<=|≤)\s*(\d{2,4})\s*(?:chars?|characters?))",
+    re.IGNORECASE,
+)
+
+_MAX_WORDS_RE = re.compile(
+    r"(?:(\d{1,3})\s*words?\s*(?:or\s+less|or\s+fewer|max(?:imum)?|limit)|"
+    r"(?:max(?:imum)?|under|within|less\s+than|at\s+most|no\s+more\s+than|limit(?:\s+of|\s+to)?|up\s+to|<=|≤)\s*(\d{1,3})\s*words?)",
+    re.IGNORECASE,
+)
+
+
+def _extract_length_constraints(question: str) -> Dict[str, Optional[int]]:
+    """Extract explicit character or word count limits requested inside the question."""
+    text = question or ""
+    max_chars: Optional[int] = None
+    max_words: Optional[int] = None
+    mc = _MAX_CHARS_RE.search(text)
+    if mc:
+        val = int(mc.group(1) or mc.group(2))
+        if 20 <= val <= 5000:
+            max_chars = val
+    mw = _MAX_WORDS_RE.search(text)
+    if mw:
+        val = int(mw.group(1) or mw.group(2))
+        if 5 <= val <= 1000:
+            max_words = val
+    return {"max_chars": max_chars, "max_words": max_words}
+
+
+_DANGLING_TAIL_WORDS = frozenset({
+    "a", "an", "the", "and", "or", "but", "to", "for", "with", "of", "in", "on",
+    "by", "as", "at", "from", "that", "which", "who", "into", "via", "also",
+    "adding", "using", "building", "including", "making", "keeping",
+})
+
+
+def _trim_to_max_chars(text: str, max_chars: int) -> str:
+    clean = (text or "").strip()
+    if len(clean) <= max_chars:
+        return clean
+    clipped = clean[:max_chars].rstrip()
+    # Prefer ending on a complete sentence if reasonably close to the limit.
+    for sep in (". ", "! ", "? "):
+        idx = clipped.rfind(sep)
+        if idx >= int(max_chars * 0.50):
+            return clipped[: idx + 1].strip()
+    # Next prefer a clause boundary (comma/semicolon) so we don't end mid-phrase.
+    clause_idx = max(clipped.rfind(", "), clipped.rfind("; "))
+    if clause_idx >= int(max_chars * 0.55):
+        candidate = clipped[:clause_idx].rstrip(" ,;:-")
+        if candidate and candidate[-1] not in ".!?" and len(candidate) + 1 <= max_chars:
+            return candidate + "."
+        return candidate
+    last_space = clipped.rfind(" ")
+    if last_space >= int(max_chars * 0.55):
+        clipped = clipped[:last_space].rstrip(" ,;:-")
+    # Drop dangling trailing connectors/participles.
+    words = clipped.split()
+    while len(words) > 3 and words[-1].lower().strip(".,;:-") in _DANGLING_TAIL_WORDS:
+        words.pop()
+    clipped = " ".join(words).rstrip(" ,;:-")
+    return (clipped + ".") if clipped and clipped[-1] not in ".!?" and len(clipped) + 1 <= max_chars else clipped
+
+
+def _trim_to_max_words(text: str, max_words: int) -> str:
+    words = (text or "").split()
+    if len(words) <= max_words:
+        return (text or "").strip()
+    trimmed = " ".join(words[:max_words]).rstrip(" ,;:-")
+    return (trimmed + ".") if trimmed and trimmed[-1] not in ".!?" else trimmed
+
+
+def _exceeds_length_constraints(text: str, limits: Dict[str, Optional[int]]) -> bool:
+    max_chars = limits.get("max_chars")
+    max_words = limits.get("max_words")
+    if max_chars is not None and len(text) > max_chars:
+        return True
+    if max_words is not None and len(text.split()) > max_words:
+        return True
+    return False
+
 _QUESTION_TYPE_HINT: Dict[str, str] = {
     "projects": "Pick the single most relevant project from the ranked Projects section matching the JD (or the exact project named in the question). Briefly explain what it does and the relevant tech it actually uses.",
     "skills": "Highlight only verified skills from the profile that match the JD (never claim missing JD skills).",
@@ -209,9 +292,20 @@ def generate_answer(
 
     q_type = classify_question_type(clean_question)
     hint = _QUESTION_TYPE_HINT.get(q_type, "")
-    instruction = "Write only the direct answer:"
+    limits = _extract_length_constraints(clean_question)
+    constraint_notes: List[str] = []
+    if limits["max_chars"] is not None:
+        constraint_notes.append(f"HARD LIMIT: Your entire answer MUST be {limits['max_chars']} characters or fewer (including spaces and punctuation). Aim for 10-20 chars under the limit.")
+    if limits["max_words"] is not None:
+        constraint_notes.append(f"HARD LIMIT: Your entire answer MUST be {limits['max_words']} words or fewer.")
+
+    instruction_parts: List[str] = []
     if hint and (cleaned_jd or q_type == "factual"):
-        instruction = f"Focus: {hint}\nWrite only the direct answer:"
+        instruction_parts.append(f"Focus: {hint}")
+    instruction_parts.extend(constraint_notes)
+    instruction_parts.append("Follow any formatting instructions in the question strictly (e.g., comma-separated, one line, exact limit).")
+    instruction_parts.append("Write only the direct answer:")
+    instruction = "\n".join(instruction_parts)
 
     sections.append(f"QUESTION:\n{wrap_untrusted_xml('user_question', clean_question)}\n\n{instruction}")
 
@@ -222,7 +316,7 @@ def generate_answer(
         system_prompt=_build_qa_system_prompt(),
         temperature=0.15,
         max_tokens=800,
-        timeout=40.0,
+        timeout=18.0,
         tier="quality",
         metadata={"module": "question_answering"},
     )
@@ -251,7 +345,7 @@ def generate_answer(
                     system_prompt=_build_qa_system_prompt(),
                     temperature=0.1,
                     max_tokens=800,
-                    timeout=35.0,
+                    timeout=15.0,
                     tier="quality",
                     metadata={"module": "question_answering_repair"},
                 )
@@ -271,6 +365,45 @@ def generate_answer(
                     grounding = recheck
         for bad_url in grounding["unverified_urls"]:
             answer = answer.replace(bad_url, "").strip()
+
+    # Enforce explicit character/word limits requested by the user question.
+    if _exceeds_length_constraints(answer, limits):
+        limit_desc = []
+        if limits["max_chars"] is not None:
+            limit_desc.append(f"{limits['max_chars']} characters or fewer (currently {len(answer)} chars)")
+        if limits["max_words"] is not None:
+            limit_desc.append(f"{limits['max_words']} words or fewer (currently {len(answer.split())} words)")
+        shorten_note = (
+            "Shorten your answer so it is strictly "
+            + " and ".join(limit_desc)
+            + ". Keep the key facts and first-person tone. Output ONLY the shortened answer."
+        )
+        try:
+            short_res = complete_llm(
+                LLMRequest(
+                    prompt=f"ORIGINAL ANSWER:\n{answer}\n\nTASK:\n{shorten_note}",
+                    system_prompt=_build_qa_system_prompt(),
+                    temperature=0.1,
+                    max_tokens=400,
+                    timeout=15.0,
+                    tier="quality",
+                    metadata={"module": "question_answering_shorten"},
+                )
+            )
+            shortened = _clean_answer_text(short_res.text)
+            if shortened:
+                short_check = verify_text_grounding(shortened, bundle, channel="qa", jd_text=cleaned_jd)
+                if not short_check["pii_leaks"]:
+                    answer = shortened
+                    grounding = short_check
+                    response = short_res
+        except Exception as err:
+            logger.warning("[QA] Failed LLM shorten retry: %s", err)
+
+        if limits["max_chars"] is not None and len(answer) > limits["max_chars"]:
+            answer = _trim_to_max_chars(answer, limits["max_chars"])
+        if limits["max_words"] is not None and len(answer.split()) > limits["max_words"]:
+            answer = _trim_to_max_words(answer, limits["max_words"])
 
     return {
         "answer": answer,

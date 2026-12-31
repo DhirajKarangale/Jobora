@@ -97,10 +97,11 @@ class TestLLMConfigAndProviders(unittest.TestCase):
         # CLOD enforces documented free-tier input/output limits
         self.assertEqual(cfg.providers["clod"].extra.get("max_input_tokens"), 8000)
         self.assertEqual(cfg.providers["clod"].extra.get("max_response_tokens"), 2000)
-        # Quality tier prioritizes gemini-3.5-flash before flash-lite
+        # Quality tier keeps fast flash-lite first to avoid gemini-3.5-flash 504 timeouts,
+        # falling back to gemini-3.5-flash and then other providers.
         self.assertEqual(
             cfg.task_tier_models.get("quality", {}).get("gemini"),
-            ["gemini-3.5-flash", "gemini-3.5-flash-lite"],
+            ["gemini-3.5-flash-lite", "gemini-3.5-flash"],
         )
 
     def test_multi_key_parsing_dedupes_and_preserves_order(self):
