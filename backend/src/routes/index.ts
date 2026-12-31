@@ -5,6 +5,19 @@ import { getAnalytics, getFilterOptionsHandler } from "./analytics.ts";
 import { downloadResume } from "./resume.ts";
 import { getProfileHealthHandler, getProfileTracksHandler, getPublicProfileHandler } from "./profile.ts";
 import {
+  cancelProfileChatProposalHandler,
+  clearProfileChatMessagesHandler,
+  confirmProfileChatProposalHandler,
+  createProfileChatSessionHandler,
+  deleteAllProfileChatSessionsHandler,
+  deleteProfileChatMessageHandler,
+  deleteProfileChatSessionHandler,
+  getProfileChatSessionHandler,
+  listProfileChatSessionsHandler,
+  sendProfileChatMessageHandler,
+  updateProfileChatSessionHandler,
+} from "./profileChat.ts";
+import {
   createResumeTemplateHandler,
   deleteCreatedResumeHandler,
   deleteResumeTemplateHandler,
@@ -69,6 +82,19 @@ router.get("/profile/manage/resumes", listCreatedResumesHandler);
 router.get("/profile/manage/resumes/file", viewCreatedResumeHandler);
 router.post("/profile/manage/resumes/download", downloadCreatedResumeToDiskHandler);
 router.delete("/profile/manage/resumes", deleteCreatedResumeHandler);
+
+// Profile Management Chat Module
+router.get("/profile/chat/sessions", listProfileChatSessionsHandler);
+router.post("/profile/chat/sessions", createProfileChatSessionHandler);
+router.delete("/profile/chat/sessions", deleteAllProfileChatSessionsHandler);
+router.get("/profile/chat/sessions/:sessionId", getProfileChatSessionHandler);
+router.patch("/profile/chat/sessions/:sessionId", updateProfileChatSessionHandler);
+router.delete("/profile/chat/sessions/:sessionId", deleteProfileChatSessionHandler);
+router.post("/profile/chat/sessions/:sessionId/messages", sendProfileChatMessageHandler);
+router.delete("/profile/chat/sessions/:sessionId/messages", clearProfileChatMessagesHandler);
+router.delete("/profile/chat/sessions/:sessionId/messages/:messageId", deleteProfileChatMessageHandler);
+router.post("/profile/chat/sessions/:sessionId/messages/:messageId/confirm", confirmProfileChatProposalHandler);
+router.post("/profile/chat/sessions/:sessionId/messages/:messageId/cancel", cancelProfileChatProposalHandler);
 
 router.get("/automation/stream", streamAutomationStatus);
 router.get("/automation/status", getAutomationStatus);

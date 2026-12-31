@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Sliders,
   SlidersHorizontal,
+  Sparkles,
   UserCircle2,
   Workflow,
   Wrench,
@@ -34,6 +35,7 @@ import {
 import { cn, getApiErrorMessage } from "@/lib/utils";
 import { SubTabBar } from "./components/FieldPrimitives";
 import { OverviewTab } from "./components/OverviewTab";
+import { ProfileChatTab } from "./components/ProfileChatTab";
 import { EducationEditor, IdentityEditor, PreferencesEditor, PrivateEditor } from "./components/CoreEditors";
 import { AchievementsEditor, ExperienceEditor, ProjectsEditor } from "./components/CareerEditors";
 import { SkillsEditor } from "./components/SkillsEditor";
@@ -49,6 +51,7 @@ import { ResumesHubTab, type ResumeHubSection } from "./components/ResumesHubTab
 
 type PrimaryTab =
   | "overview"
+  | "chat"
   | "personal"
   | "career"
   | "preferences"
@@ -70,6 +73,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: "overview", label: "Overview", hint: "Full profile summary", group: "Profile", icon: ShieldCheck },
+  { id: "chat", label: "Profile Chat", hint: "Ask & update via chat", group: "Profile", icon: Sparkles },
   { id: "personal", label: "Personal Info", hint: "Contact, private & salary", group: "Profile", icon: UserCircle2 },
   { id: "career", label: "Career & Skills", hint: "Experience, projects, skills", group: "Profile", icon: Briefcase },
   { id: "preferences", label: "Preferences", hint: "Work modes & locations", group: "Profile", icon: Sliders },
@@ -85,7 +89,24 @@ export function ProfileManagement() {
   const queryClient = useQueryClient();
   const { data: overview, isLoading, error, refetch, isFetching } = useProfileOverview();
 
-  const [activeTab, setActiveTab] = React.useState<PrimaryTab>("overview");
+  const [activeTab, setActiveTab] = React.useState<PrimaryTab>(() => {
+    try {
+      const saved = window.sessionStorage.getItem("jobora.profile.activeTab");
+      const valid: PrimaryTab[] = ["overview", "chat", "personal", "career", "preferences", "resumes", "rules", "files"];
+      if (saved && valid.includes(saved as PrimaryTab)) return saved as PrimaryTab;
+    } catch {
+      // Ignore storage access errors
+    }
+    return "overview";
+  });
+
+  React.useEffect(() => {
+    try {
+      window.sessionStorage.setItem("jobora.profile.activeTab", activeTab);
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [activeTab]);
   const [personalSection, setPersonalSection] = React.useState<PersonalSubTab>("contact");
   const [careerSection, setCareerSection] = React.useState<CareerSubTab>("experience");
   const [rulesSection, setRulesSection] = React.useState<RulesSubTab>("job_rules");
@@ -202,7 +223,7 @@ export function ProfileManagement() {
       return;
     }
 
-    if (tabId === "preferences" || tabId === "files" || tabId === "overview") {
+    if (tabId === "preferences" || tabId === "files" || tabId === "overview" || tabId === "chat") {
       setActiveTab(tabId);
       return;
     }
@@ -344,6 +365,18 @@ export function ProfileManagement() {
                 isExporting={isExporting}
                 onExportSummary={() => void handleExportSummary()}
                 onNavigate={handleNavigate}
+              />
+            )}
+
+            {activeTab === "chat" && (
+              <ProfileChatTab
+                profileHash={overview.profileHash}
+                onProfileUpdated={() => {
+                  setValidationResult(null);
+                  refreshOverview();
+                  void queryClient.invalidateQueries({ queryKey: ["profile", "manage", "file"] });
+                  void queryClient.invalidateQueries({ queryKey: ["profile", "manage", "resumes"] });
+                }}
               />
             )}
 

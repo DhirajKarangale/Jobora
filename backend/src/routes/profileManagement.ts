@@ -826,136 +826,141 @@ function normalizeResumeKey(rawPath: string | null | undefined): string {
   return resolved.replace(/\\/g, "/").toLowerCase();
 }
 
-export async function listCreatedResumesHandler(_req: Request, res: Response): Promise<void> {
+export async function collectCreatedResumesList(): Promise<DiskResumeItem[]> {
+  const items: DiskResumeItem[] = [];
+  const scanDir = (dir: string, category: "pipeline" | "external") => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir)) {
+      if (!entry.toLowerCase().endsWith(".pdf")) continue;
+      const abs = path.join(dir, entry);
+      let st: fs.Stats;
+      try {
+        st = fs.statSync(abs);
+        if (!st.isFile()) continue;
+      } catch {
+        continue;
+      }
+      const relToRepo = path.relative(REPO_ROOT, abs).replace(/\\/g, "/");
+      items.push({
+        id: relToRepo,
+        fileName: entry,
+        relativePath: relToRepo,
+        category,
+        sizeBytes: st.size,
+        createdAt: st.birthtime.toISOString(),
+        updatedAt: st.mtime.toISOString(),
+        isReferenced: false,
+        linkedJob: null,
+        linkedWorkflow: null,
+      });
+    }
+  };
+
+  scanDir(RESUMES_DIR, "pipeline");
+  scanDir(path.join(RESUMES_DIR, "external"), "external");
+
+  // Enrich from PostgreSQL gracefully
   try {
-    const items: DiskResumeItem[] = [];
-    const scanDir = (dir: string, category: "pipeline" | "external") => {
-      if (!fs.existsSync(dir)) return;
-      for (const entry of fs.readdirSync(dir)) {
-        if (!entry.toLowerCase().endsWith(".pdf")) continue;
-        const abs = path.join(dir, entry);
-        let st: fs.Stats;
-        try {
-          st = fs.statSync(abs);
-          if (!st.isFile()) continue;
-        } catch {
-          continue;
-        }
-        const relToRepo = path.relative(REPO_ROOT, abs).replace(/\\/g, "/");
-        items.push({
-          id: relToRepo,
-          fileName: entry,
-          relativePath: relToRepo,
-          category,
-          sizeBytes: st.size,
-          createdAt: st.birthtime.toISOString(),
-          updatedAt: st.mtime.toISOString(),
-          isReferenced: false,
-          linkedJob: null,
-          linkedWorkflow: null,
-        });
-      }
-    };
-
-    scanDir(RESUMES_DIR, "pipeline");
-    scanDir(path.join(RESUMES_DIR, "external"), "external");
-
-    // Enrich from PostgreSQL gracefully
-    try {
-      const jobsRes = await pool.query<{
-        id: string;
-        company: string | null;
-        role: string | null;
-        source: string | null;
-        fit_resume: string | null;
-        status: string | null;
-        selection_probability: string | number | null;
-        added_date: string | Date | null;
-        applied_date: string | Date | null;
-        portal_link: string | null;
-        apply_link: string | null;
-        resume_path: string;
-      }>(`
-        SELECT id, company, role, source, fit_resume, status, selection_probability,
-               added_date, applied_date, portal_link, apply_link, resume_path
-        FROM jobs
-        WHERE resume_path IS NOT NULL AND TRIM(resume_path) <> ''
-      `);
-      const jobMap = new Map<string, DiskResumeItem["linkedJob"]>();
-      for (const row of jobsRes.rows) {
-        const key = normalizeResumeKey(row.resume_path);
-        if (!key) continue;
-        jobMap.set(key, {
-          id: String(row.id),
-          company: row.company,
-          role: row.role,
-          source: row.source,
-          fitResume: row.fit_resume,
-          status: row.status,
-          selectionProbability: row.selection_probability !== null ? Number(row.selection_probability) : null,
-          addedDate: row.added_date ? new Date(row.added_date).toISOString() : null,
-          appliedDate: row.applied_date ? new Date(row.applied_date).toISOString() : null,
-          portalLink: row.portal_link,
-          applyLink: row.apply_link,
-        });
-      }
-
-      const wfRes = await pool.query<{
-        id: string;
-        title: string;
-        company: string | null;
-        role: string | null;
-        selected_profile: string | null;
-        match_tier: string | null;
-        final_match_score: string | number | null;
-        final_selection_probability: string | number | null;
-        shortlisting_chances: string | null;
-        job_status: string | null;
-        status: string;
-        page_count: number;
-        created_at: string | Date | null;
-        resume_path: string;
-      }>(`
-        SELECT id, title, company, role, selected_profile, match_tier,
-               final_match_score, final_selection_probability, shortlisting_chances,
-               job_status, status, page_count, created_at, resume_path
-        FROM resume_creation_workflows
-        WHERE resume_path IS NOT NULL AND TRIM(resume_path) <> ''
-      `);
-      const wfMap = new Map<string, DiskResumeItem["linkedWorkflow"]>();
-      for (const row of wfRes.rows) {
-        const key = normalizeResumeKey(row.resume_path);
-        if (!key) continue;
-        wfMap.set(key, {
-          id: String(row.id),
-          title: row.title,
-          company: row.company,
-          role: row.role,
-          selectedProfile: row.selected_profile,
-          matchTier: row.match_tier,
-          finalMatchScore: row.final_match_score !== null ? Number(row.final_match_score) : null,
-          finalSelectionProbability:
-            row.final_selection_probability !== null ? Number(row.final_selection_probability) : null,
-          shortlistingChances: row.shortlisting_chances,
-          jobStatus: row.job_status,
-          status: row.status,
-          pageCount: Number(row.page_count ?? 1),
-          createdAt: row.created_at ? new Date(row.created_at).toISOString() : null,
-        });
-      }
-
-      for (const item of items) {
-        const key = normalizeResumeKey(item.relativePath);
-        const byBaseKey = item.fileName.toLowerCase();
-        item.linkedJob = jobMap.get(key) ?? [...jobMap.entries()].find(([k]) => k.endsWith(`/${byBaseKey}`))?.[1] ?? null;
-        item.linkedWorkflow = wfMap.get(key) ?? [...wfMap.entries()].find(([k]) => k.endsWith(`/${byBaseKey}`))?.[1] ?? null;
-        item.isReferenced = Boolean(item.linkedJob || item.linkedWorkflow);
-      }
-    } catch {
-      // DB enrichment is optional; still return disk resumes cleanly.
+    const jobsRes = await pool.query<{
+      id: string;
+      company: string | null;
+      role: string | null;
+      source: string | null;
+      fit_resume: string | null;
+      status: string | null;
+      selection_probability: string | number | null;
+      added_date: string | Date | null;
+      applied_date: string | Date | null;
+      portal_link: string | null;
+      apply_link: string | null;
+      resume_path: string;
+    }>(`
+      SELECT id, company, role, source, fit_resume, status, selection_probability,
+             added_date, applied_date, portal_link, apply_link, resume_path
+      FROM jobs
+      WHERE resume_path IS NOT NULL AND TRIM(resume_path) <> ''
+    `);
+    const jobMap = new Map<string, DiskResumeItem["linkedJob"]>();
+    for (const row of jobsRes.rows) {
+      const key = normalizeResumeKey(row.resume_path);
+      if (!key) continue;
+      jobMap.set(key, {
+        id: String(row.id),
+        company: row.company,
+        role: row.role,
+        source: row.source,
+        fitResume: row.fit_resume,
+        status: row.status,
+        selectionProbability: row.selection_probability !== null ? Number(row.selection_probability) : null,
+        addedDate: row.added_date ? new Date(row.added_date).toISOString() : null,
+        appliedDate: row.applied_date ? new Date(row.applied_date).toISOString() : null,
+        portalLink: row.portal_link,
+        applyLink: row.apply_link,
+      });
     }
 
-    items.sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+    const wfRes = await pool.query<{
+      id: string;
+      title: string;
+      company: string | null;
+      role: string | null;
+      selected_profile: string | null;
+      match_tier: string | null;
+      final_match_score: string | number | null;
+      final_selection_probability: string | number | null;
+      shortlisting_chances: string | null;
+      job_status: string | null;
+      status: string;
+      page_count: number;
+      created_at: string | Date | null;
+      resume_path: string;
+    }>(`
+      SELECT id, title, company, role, selected_profile, match_tier,
+             final_match_score, final_selection_probability, shortlisting_chances,
+             job_status, status, page_count, created_at, resume_path
+      FROM resume_creation_workflows
+      WHERE resume_path IS NOT NULL AND TRIM(resume_path) <> ''
+    `);
+    const wfMap = new Map<string, DiskResumeItem["linkedWorkflow"]>();
+    for (const row of wfRes.rows) {
+      const key = normalizeResumeKey(row.resume_path);
+      if (!key) continue;
+      wfMap.set(key, {
+        id: String(row.id),
+        title: row.title,
+        company: row.company,
+        role: row.role,
+        selectedProfile: row.selected_profile,
+        matchTier: row.match_tier,
+        finalMatchScore: row.final_match_score !== null ? Number(row.final_match_score) : null,
+        finalSelectionProbability:
+          row.final_selection_probability !== null ? Number(row.final_selection_probability) : null,
+        shortlistingChances: row.shortlisting_chances,
+        jobStatus: row.job_status,
+        status: row.status,
+        pageCount: Number(row.page_count ?? 1),
+        createdAt: row.created_at ? new Date(row.created_at).toISOString() : null,
+      });
+    }
+
+    for (const item of items) {
+      const key = normalizeResumeKey(item.relativePath);
+      const byBaseKey = item.fileName.toLowerCase();
+      item.linkedJob = jobMap.get(key) ?? [...jobMap.entries()].find(([k]) => k.endsWith(`/${byBaseKey}`))?.[1] ?? null;
+      item.linkedWorkflow = wfMap.get(key) ?? [...wfMap.entries()].find(([k]) => k.endsWith(`/${byBaseKey}`))?.[1] ?? null;
+      item.isReferenced = Boolean(item.linkedJob || item.linkedWorkflow);
+    }
+  } catch {
+    // DB enrichment is optional; still return disk resumes cleanly.
+  }
+
+  items.sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+  return items;
+}
+
+export async function listCreatedResumesHandler(_req: Request, res: Response): Promise<void> {
+  try {
+    const items = await collectCreatedResumesList();
     res.status(200).json({ resumes: items, total: items.length });
   } catch (err) {
     console.error("[profile-manage] Failed to list created resumes:", err);

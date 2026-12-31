@@ -34,6 +34,7 @@ from external_resume.repository import WorkflowRepository
 from external_resume.workflow_runner import ExternalResumeWorkflowRunner
 from question_answering.router import router as qa_router
 from email_generator.router import router as email_router
+from profile_chat.router import router as profile_chat_router
 from utils.db import close_db_pool
 from utils.profile_parser import parse_candidate_profile
 
@@ -164,6 +165,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Jobora External Resume Service", lifespan=lifespan)
     app.include_router(qa_router)
     app.include_router(email_router)
+    app.include_router(profile_chat_router)
 
     @app.get("/health")
     def health():

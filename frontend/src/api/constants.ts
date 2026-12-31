@@ -50,6 +50,15 @@ export const ENDPOINTS = {
   PROFILE_MANAGE_RESUMES: "/api/profile/manage/resumes",
   PROFILE_MANAGE_RESUME_FILE: "/api/profile/manage/resumes/file",
   PROFILE_MANAGE_RESUME_DOWNLOAD: "/api/profile/manage/resumes/download",
+  PROFILE_CHAT_SESSIONS: "/api/profile/chat/sessions",
+  PROFILE_CHAT_SESSION: (id: string) => `/api/profile/chat/sessions/${encodeURIComponent(id)}`,
+  PROFILE_CHAT_MESSAGES: (id: string) => `/api/profile/chat/sessions/${encodeURIComponent(id)}/messages`,
+  PROFILE_CHAT_MESSAGE: (sessionId: string, messageId: string) =>
+    `/api/profile/chat/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}`,
+  PROFILE_CHAT_CONFIRM: (sessionId: string, messageId: string) =>
+    `/api/profile/chat/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/confirm`,
+  PROFILE_CHAT_CANCEL: (sessionId: string, messageId: string) =>
+    `/api/profile/chat/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/cancel`,
 };
 
 export const getApiUrl = (endpoint: string) => `${BASE_URL}${endpoint}`;

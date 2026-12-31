@@ -447,3 +447,94 @@ export async function dispatchGenerateEmail(
   }
   return (await res.json()) as EmailGenerationResult;
 }
+
+export interface ProfileChatTurnPayload {
+  message: string;
+  history: Array<{
+    id?: string;
+    role: "user" | "assistant";
+    content: string;
+    metadata?: Record<string, unknown> | null;
+  }>;
+  createdResumes?: unknown[];
+  alwaysConfirm?: boolean;
+}
+
+export interface ProfileChatTurnResult {
+  intent: string;
+  status: "answered" | "pending_confirmation" | "applied" | "cancelled" | "failed";
+  reply: string;
+  changeSummary?: string;
+  operations?: Array<Record<string, unknown>>;
+  changes?: Array<Record<string, unknown>>;
+  impactedReferences?: Array<Record<string, unknown>>;
+  modifiedFiles?: string[];
+  deletedResumePaths?: string[];
+  verification?: Record<string, unknown> | null;
+  confirmationReasons?: string[];
+  warnings?: string[];
+  error?: string | null;
+  resolvedPendingMessageId?: string | null;
+  profileHash?: string | null;
+  provider?: string | null;
+  model?: string | null;
+}
+
+export async function dispatchProfileChatMessage(
+  payload: ProfileChatTurnPayload
+): Promise<ProfileChatTurnResult> {
+  await ensureExternalResumeService();
+  const res = await fetch(`${SERVICE_BASE_URL}/profile-chat/message`, {
+    method: "POST",
+    headers: buildInternalHeaders(),
+    body: JSON.stringify({
+      message: payload.message,
+      history: payload.history,
+      created_resumes: payload.createdResumes || [],
+      always_confirm: Boolean(payload.alwaysConfirm),
+    }),
+    signal: AbortSignal.timeout(70000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let detail = text;
+    try {
+      const parsed = JSON.parse(text) as { detail?: string };
+      if (parsed?.detail) detail = parsed.detail;
+    } catch {
+      // keep raw text
+    }
+    throw new Error(`Profile chat service failed (${res.status}): ${detail}`);
+  }
+  return (await res.json()) as ProfileChatTurnResult;
+}
+
+export async function dispatchProfileChatApply(payload: {
+  operations: Array<Record<string, unknown>>;
+  changeSummary?: string;
+  createdResumes?: unknown[];
+}): Promise<ProfileChatTurnResult> {
+  await ensureExternalResumeService();
+  const res = await fetch(`${SERVICE_BASE_URL}/profile-chat/apply`, {
+    method: "POST",
+    headers: buildInternalHeaders(),
+    body: JSON.stringify({
+      operations: payload.operations,
+      change_summary: payload.changeSummary || null,
+      created_resumes: payload.createdResumes || [],
+    }),
+    signal: AbortSignal.timeout(45000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let detail = text;
+    try {
+      const parsed = JSON.parse(text) as { detail?: string };
+      if (parsed?.detail) detail = parsed.detail;
+    } catch {
+      // keep raw text
+    }
+    throw new Error(`Profile chat apply service failed (${res.status}): ${detail}`);
+  }
+  return (await res.json()) as ProfileChatTurnResult;
+}
