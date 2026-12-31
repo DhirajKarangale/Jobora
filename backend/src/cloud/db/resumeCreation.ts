@@ -80,6 +80,11 @@ export interface ResumeCreationWorkflowDTO {
   matchedKeywords: string[];
   missingKeywords: string[];
   gapAnalysis: Record<string, unknown> | null;
+  dimensionScores: Record<string, number> | null;
+  scoreExplanation: Record<string, unknown> | null;
+  jdMatchVersion: string | null;
+  probabilityModelVersion: string | null;
+  probabilityCalibrationStatus: string | null;
   jobStatus: JobStatus | null;
   jobUrl: string | null;
   externalJobId: string | null;
@@ -160,6 +165,11 @@ ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS job_status TEXT;
 ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS job_url TEXT;
 ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS external_job_id TEXT;
 ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS job_record_id UUID;
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS dimension_scores JSONB;
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS score_explanation JSONB;
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS jd_match_version TEXT;
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS probability_model_version TEXT;
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS probability_calibration_status TEXT;
 `;
 
 let tableEnsurePromise: Promise<void> | null = null;
@@ -232,6 +242,13 @@ export function mapWorkflowRow(row: Record<string, any>): ResumeCreationWorkflow
     matchedKeywords: Array.isArray(row.matched_keywords) ? row.matched_keywords : [],
     missingKeywords: Array.isArray(row.missing_keywords) ? row.missing_keywords : [],
     gapAnalysis: row.gap_analysis && typeof row.gap_analysis === "object" ? row.gap_analysis : null,
+    dimensionScores:
+      row.dimension_scores && typeof row.dimension_scores === "object" ? row.dimension_scores : null,
+    scoreExplanation:
+      row.score_explanation && typeof row.score_explanation === "object" ? row.score_explanation : null,
+    jdMatchVersion: row.jd_match_version ?? null,
+    probabilityModelVersion: row.probability_model_version ?? null,
+    probabilityCalibrationStatus: row.probability_calibration_status ?? null,
     jobStatus: isValidJobStatus(row.job_status) ? row.job_status : null,
     jobUrl: row.job_url ?? null,
     externalJobId: row.external_job_id ?? null,

@@ -42,6 +42,8 @@ export interface StructuredJobSections {
   shortlistingChances: string | null;
   resumeMatchSummary: string | null;
   resumeOptimizationAttempts: number | null;
+  dimensionScores: Record<string, number> | null;
+  scoreExplanation: ParsedJobData["score_explanation"] | null;
 }
 
 function cleanStringList(items: unknown): string[] {
@@ -115,6 +117,14 @@ export function getStructuredJobSections(data: ParsedJobData | null): Structured
     typeof data?.resume_optimization_attempts === "number" && Number.isFinite(data.resume_optimization_attempts)
       ? data.resume_optimization_attempts
       : null;
+  const dimensionScores =
+    data?.dimension_scores && typeof data.dimension_scores === "object"
+      ? data.dimension_scores
+      : null;
+  const scoreExplanation =
+    data?.score_explanation && typeof data.score_explanation === "object"
+      ? data.score_explanation
+      : null;
 
   return {
     coreSkills,
@@ -133,6 +143,8 @@ export function getStructuredJobSections(data: ParsedJobData | null): Structured
     shortlistingChances,
     resumeMatchSummary,
     resumeOptimizationAttempts,
+    dimensionScores,
+    scoreExplanation,
   };
 }
 

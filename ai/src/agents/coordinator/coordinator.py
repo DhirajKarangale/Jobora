@@ -1424,6 +1424,7 @@ class AgentCoordinator:
                 gap_analysis=report.gap_analysis,
                 rejection_reasons=report.rejection_reasons,
                 resume_improvements=report.resume_improvements,
+                score_explanation=report.score_explanation,
                 skipped=True,
             )
             structured_data.update(diag_res.to_metadata_dict())

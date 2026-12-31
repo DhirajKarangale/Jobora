@@ -207,18 +207,31 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
                 resume_improvements.insert(0, "Obtain complete JD details (mandatory stack, responsibilities, YOE) before tailoring.")
 
             summary = mr.summary or (
-                f"JD Match {round(mr.matching_score, 1)}% | Est. Selection Probability {sel_prob}% ({chances}). "
+                f"JD Match {round(mr.matching_score, 1)}% | Est. Selection Fit {sel_prob}% (uncalibrated, {chances}). "
                 + (rejection_reasons[0] if rejection_reasons else "Reasonable alignment with minor adjustments needed.")
             )
 
+            tel = mr.telemetry or {}
             score_explanation = {
                 "jd_match_score": round(float(mr.matching_score), 1),
+                "raw_weighted_score": tel.get("raw_weighted_score"),
+                "dimension_weights": dict(tel.get("dimension_weights") or {}),
+                "dimension_scores": dict(mr.dimension_scores or {}),
+                "preferred_applicable": bool(tel.get("preferred_applicable", True)),
+                "mandatory_cap_applied": tel.get("mandatory_cap_applied"),
+                "applied_caps": list(mr.applied_caps or []),
+                "effective_mand_ratio": round(float(mr.effective_mand_ratio), 3) if mr.effective_mand_ratio is not None else None,
                 "content_fit_score": factors.get("content_fit_score"),
+                "base_from_content_fit": factors.get("base_from_match"),
                 "selection_probability": sel_prob,
                 "shortlisting_chances": chances,
-                "scoring_version": factors.get("scoring_version", "v2.0"),
-                "probability_model_version": factors.get("probability_model_version", "heuristic_v2"),
+                "scoring_version": factors.get("scoring_version", "v2.1"),
+                "probability_model_version": factors.get("probability_model_version", "heuristic_v2.1"),
                 "probability_calibration_status": factors.get("probability_calibration_status", "heuristic_uncalibrated"),
+                "estimate_type": factors.get("estimate_type", "heuristic_indicator"),
+                "estimate_label": factors.get("estimate_label", "Estimated Shortlist Fit (Uncalibrated)"),
+                "limitations": list(factors.get("limitations") or []),
+                "unknown_jd_fields": list(factors.get("unknown_jd_fields") or []),
                 "applied_factors": list(factors.get("applied_factors") or []),
                 "immutable_multiplier": factors.get("immutable_multiplier", 1.0),
                 "llm_subjective_prob": factors.get("llm_subjective_prob"),

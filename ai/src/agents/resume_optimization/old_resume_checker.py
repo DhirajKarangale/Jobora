@@ -32,7 +32,17 @@ from shared.resume_analysis import (
     fetch_job_information,
 )
 from shared.resume_models import ResumeMatchEvaluation
-from shared.scoring_config import EVIDENCE_CREDIT, MISSING_DEGREE_MATCH_CAP
+from shared.scoring_config import (
+    DIMENSION_WEIGHTS,
+    EVIDENCE_CREDIT,
+    MISSING_DEGREE_MATCH_CAP,
+    PROBABILITY_CALIBRATION_STATUS,
+    PROBABILITY_ESTIMATE_LABEL,
+    PROBABILITY_LIMITATIONS,
+    PROBABILITY_MODEL_VERSION,
+    SCORING_VERSION,
+    interpolate_mandatory_cap,
+)
 from agents.resume_optimization.rules_validator import extract_pdf_text
 from llm import AllTokensExhaustedException
 from utils.profile_parser import get_canonical_resume_tracks, get_resume_track_specs
@@ -1092,25 +1102,44 @@ def score_resume_against_jd(
         else None
     )
 
-    dim_weights: List[Tuple[float, float]] = [
-        (0.40, mand_score),
-        (0.15, exp_score),
-        (0.20, resp_score),
-        (0.15, domain_score),
-    ]
-    if pref_score is not None:
-        dim_weights.append((0.10, pref_score))
-
-    raw_pct = (sum(w * s for w, s in dim_weights) / sum(w for w, _ in dim_weights)) * 100.0
+    # Align reuse scoring with authoritative 7-dimension weights & smooth mandatory-cap curve
+    edu_fit_tmp = telemetry.get("education_fit") or {}
+    qual_score = 0.90 if edu_fit_tmp.get("meets_education", True) else 0.25
+    proj_score = max(mand_score * 0.85, resp_score * 0.90)
+    preferred_applicable = (
+        (pref_stats.get("concrete_count", 0) > 0)
+        or (sec_stats.get("concrete_count", 0) > 0)
+        or (edu_score is not None)
+    )
+    dim_ratios = {
+        "mandatory_skills": mand_score,
+        "experience_years": exp_score,
+        "responsibilities_alignment": resp_score,
+        "projects_practical_depth": proj_score,
+        "domain_knowledge": domain_score,
+        "preferred_qualifications": pref_score if pref_score is not None else 0.5,
+        "required_qualifications": qual_score,
+    }
+    active_w = {
+        k: v
+        for k, v in DIMENSION_WEIGHTS.items()
+        if k != "preferred_qualifications" or preferred_applicable
+    }
+    raw_pct = (sum(dim_ratios[k] * w for k, w in active_w.items()) / sum(active_w.values())) * 100.0
     score = raw_pct
     applied_caps: List[str] = []
 
-    # Context-aware guards: prevent high scores when mandatory tech, experience, domain, or duties fail
+    # Context-aware guards: smooth mandatory cap aligned with ResumeMatchingAgent
     missing_mand_conc = mand_stats["missing_concrete"]
     adj_mand_conc = mand_stats["adjacent_concrete"]
     conc_ratio = mand_stats["concrete_ratio"]
     conc_count = mand_stats["concrete_count"]
 
+    if conc_count >= 1 and conc_ratio is not None and conc_ratio < 1.0:
+        mand_cap = interpolate_mandatory_cap(conc_ratio)
+        if score > mand_cap:
+            score = mand_cap
+            applied_caps.append(f"mandatory_cap({conc_ratio:.0%}<={mand_cap:.1f})")
     if len(missing_mand_conc) >= 2 or (conc_count >= 2 and conc_ratio is not None and conc_ratio < 0.75):
         score = min(score, 88.0)
         applied_caps.append(f"missing_mandatory_concrete({len(missing_mand_conc)})")
@@ -1299,12 +1328,22 @@ def _build_direct_reuse_evaluation(
     factors = dict(breakdown["factors"])
     score_explanation = {
         "jd_match_score": score_rounded,
+        "raw_weighted_score": score_rounded if not caps else None,
+        "dimension_weights": dict(DIMENSION_WEIGHTS),
+        "dimension_scores": dict(dim_scores),
+        "preferred_applicable": pref_applicable,
+        "applied_caps": list(caps),
         "content_fit_score": factors.get("content_fit_score"),
+        "base_from_content_fit": factors.get("base_from_match"),
         "selection_probability": sel_prob,
         "shortlisting_chances": chances,
-        "scoring_version": factors.get("scoring_version", "v2.0"),
-        "probability_model_version": factors.get("probability_model_version", "heuristic_v2"),
-        "probability_calibration_status": factors.get("probability_calibration_status", "heuristic_uncalibrated"),
+        "scoring_version": factors.get("scoring_version", SCORING_VERSION),
+        "probability_model_version": factors.get("probability_model_version", PROBABILITY_MODEL_VERSION),
+        "probability_calibration_status": factors.get("probability_calibration_status", PROBABILITY_CALIBRATION_STATUS),
+        "estimate_type": "heuristic_indicator",
+        "estimate_label": PROBABILITY_ESTIMATE_LABEL,
+        "limitations": list(PROBABILITY_LIMITATIONS),
+        "unknown_jd_fields": list(factors.get("unknown_jd_fields") or []),
         "applied_factors": list(factors.get("applied_factors") or []),
         "immutable_multiplier": factors.get("immutable_multiplier", 1.0),
     }

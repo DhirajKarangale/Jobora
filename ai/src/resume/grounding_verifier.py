@@ -245,12 +245,46 @@ _SAFE_PHRASE_EQUIV: dict[str, tuple[str, ...]] = {
     "agentic systems": ("agentic ai", "agentic workflows", "multi-agent"),
     "data structures and algorithms": ("data structures & algorithms", "dsa"),
     "automated testing": ("junit", "mockito", "jest", "react testing library"),
+    "database optimization": ("query optimization", "indexing", "sql optimization", "connection pooling"),
+    "multi-turn chat": ("multi-turn", "conversational ai", "conversation"),
 }
+
+
+def _strip_non_evidence_profile_sections(profile_md: str) -> str:
+    """Exclude Target Roles, Employment Preferences, and Contact Info from grounding evidence."""
+    kept: List[str] = []
+    skip = False
+    for line in (profile_md or "").splitlines():
+        ls = line.strip()
+        if ls.startswith("## "):
+            h = ls[3:].strip().lower()
+            skip = h in ("target roles", "employment preferences", "contact information")
+            if skip:
+                continue
+        if not skip:
+            kept.append(line)
+    return "\n".join(kept)
 
 
 def _is_safe_phrase_owned(tok: str, src_low: str) -> bool:
     equivs = _SAFE_PHRASE_EQUIV.get(tok)
     if equivs and any(_contains_token(src_low, eq) for eq in equivs):
+        return True
+    # Strict synonym equivalence (e.g. "restful apis" <-> "rest apis", "vector dbs" <-> "vector databases",
+    # "event-driven architectures" <-> "event-driven architecture"). NEVER crosses adjacent/sibling tools.
+    from shared.resume_analysis import (
+        _UMBRELLA_EVIDENCE_MAP,
+        _strict_candidates_for_term,
+        _sync_skills_taxonomies,
+    )
+
+    _sync_skills_taxonomies()
+    for syn in _strict_candidates_for_term(tok):
+        if syn != tok and len(syn) >= 3 and _contains_token(src_low, syn):
+            return True
+    # Umbrella conceptual phrases (e.g. "design patterns", "semantic search") ONLY when backed by real evidence terms
+    umbrella_cands = _UMBRELLA_EVIDENCE_MAP.get(tok)
+    if umbrella_cands and any(_contains_token(src_low, cand) for cand in umbrella_cands):
         return True
     # Handle versioned/slash compound labels like "java 17/21", "react 18/19" when exact base tech is owned.
     ver_base = re.match(r"^([a-z]+)\s+\d+(?:\s*/\s*\d+)*$", tok)
@@ -335,7 +369,7 @@ def verify_tailored_resume_grounding(
 ) -> GroundingReport:
     """Validate tailored resume text against the candidate's factual profile & baseline resume."""
     parsed = parse_candidate_profile()
-    profile_text = str(parsed.get("profile_text") or "")
+    profile_text = _strip_non_evidence_profile_sections(str(parsed.get("profile_text") or ""))
     baseline_text = extract_resume_text_for_matching(baseline_latex) if baseline_latex else ""
     cand_text = plain_text or extract_resume_text_for_matching(latex_source)
 

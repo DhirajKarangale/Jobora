@@ -56,7 +56,43 @@ export interface ParsedJobData {
   resume_best_attempt?: number;
   resume_page_count?: number;
   resume_match_summary?: string;
+  dimension_scores?: Record<string, number>;
+  applied_caps?: string[];
+  score_explanation?: ScoreExplanation;
   [key: string]: any;
+}
+
+export interface ScoreFactorEntry {
+  factor: string;
+  multiplier: number;
+  impact_pts: number;
+  category: "fixable" | "immutable" | string;
+  reason: string;
+}
+
+export interface ScoreExplanation {
+  jd_match_score?: number;
+  raw_weighted_score?: number | null;
+  dimension_weights?: Record<string, number>;
+  dimension_scores?: Record<string, number>;
+  preferred_applicable?: boolean;
+  mandatory_cap_applied?: number | null;
+  applied_caps?: string[];
+  content_fit_score?: number | null;
+  base_from_content_fit?: number | null;
+  selection_probability?: number;
+  shortlisting_chances?: string;
+  scoring_version?: string;
+  probability_model_version?: string;
+  probability_calibration_status?: string;
+  estimate_type?: string;
+  estimate_label?: string;
+  limitations?: string[];
+  unknown_jd_fields?: string[];
+  applied_factors?: ScoreFactorEntry[];
+  immutable_multiplier?: number;
+  llm_subjective_prob?: number | null;
+  [key: string]: unknown;
 }
 
 export interface ParsedDescriptionResult {
@@ -151,6 +187,11 @@ export interface ResumeCreationWorkflow {
   matchedKeywords: string[];
   missingKeywords: string[];
   gapAnalysis: Record<string, unknown> | null;
+  dimensionScores?: Record<string, number> | null;
+  scoreExplanation?: ScoreExplanation | null;
+  jdMatchVersion?: string | null;
+  probabilityModelVersion?: string | null;
+  probabilityCalibrationStatus?: string | null;
   jobStatus: JobStatus | null;
   jobUrl: string | null;
   externalJobId: string | null;

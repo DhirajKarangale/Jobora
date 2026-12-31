@@ -4,10 +4,13 @@ from typing import Any, Dict, List, Optional
 from shared.resume_models import SHORTLISTING_RANK, downgrade_tier
 from shared.role_classifier import evaluate_location_fit
 from shared.scoring_config import (
+    DIMENSION_WEIGHTS,
     INELIGIBLE_PROBABILITY_CAP,
     MAX_PROBABILITY,
     MIN_PROBABILITY,
     PROBABILITY_CALIBRATION_STATUS,
+    PROBABILITY_ESTIMATE_LABEL,
+    PROBABILITY_LIMITATIONS,
     PROBABILITY_MODEL_VERSION,
     SCORING_VERSION,
     compute_content_fit_score,
@@ -77,6 +80,9 @@ def compute_selection_probability_breakdown(
         "scoring_version": SCORING_VERSION,
         "probability_model_version": PROBABILITY_MODEL_VERSION,
         "probability_calibration_status": PROBABILITY_CALIBRATION_STATUS,
+        "estimate_type": "heuristic_indicator",
+        "estimate_label": PROBABILITY_ESTIMATE_LABEL,
+        "limitations": list(PROBABILITY_LIMITATIONS),
         "base_input_score": round(base_input_score, 1),
         "content_fit_score": round(base_input_score, 1) if has_dim_scores else None,
         "base_from_match": round(base_from_match, 2),
@@ -87,6 +93,17 @@ def compute_selection_probability_breakdown(
             else None
         ),
     }
+
+    unknown_jd_fields: List[str] = []
+    if exp_fit.get("required_min_years") is None:
+        unknown_jd_fields.append("experience_years")
+    loc_check_val = str((job_info or {}).get("location") or "").strip().lower()
+    if job_info and loc_check_val in ("", "not provided", "none", "n/a"):
+        unknown_jd_fields.append("location")
+    edu_check_val = str((job_info or {}).get("education") or "").strip().lower()
+    if job_info and edu_check_val in ("", "not provided", "none", "n/a"):
+        unknown_jd_fields.append("education")
+    factors["unknown_jd_fields"] = unknown_jd_fields
 
     # 1. Experience gap factor (applied ONCE)
     exp_ratio = exp_fit.get("exp_ratio")
@@ -211,17 +228,30 @@ def compute_selection_probability_breakdown(
 
     # 6. Specialized domain gap (applied ONCE)
     dom_mult = 1.0
-    if domain_fit.get("missing_domains") and domain_fit.get("domain_fit_ratio", 1.0) < 0.40:
-        dom_mult = 0.88
-        before = sel
-        sel *= dom_mult
-        _record_mult(
-            "domain_gap",
-            dom_mult,
-            before,
-            "immutable",
-            f"Missing specialized domain(s): {', '.join(domain_fit['missing_domains'][:3])}",
-        )
+    if domain_fit.get("missing_domains"):
+        df_ratio = float(domain_fit.get("domain_fit_ratio", 1.0))
+        if df_ratio < 0.40:
+            dom_mult = 0.88
+            before = sel
+            sel *= dom_mult
+            _record_mult(
+                "domain_gap",
+                dom_mult,
+                before,
+                "immutable",
+                f"Missing specialized domain(s): {', '.join(domain_fit['missing_domains'][:3])}",
+            )
+        elif df_ratio < 0.70:
+            dom_mult = 0.94
+            before = sel
+            sel *= dom_mult
+            _record_mult(
+                "partial_domain_gap",
+                dom_mult,
+                before,
+                "immutable",
+                f"Partial domain overlap; missing: {', '.join(domain_fit['missing_domains'][:3])}",
+            )
     factors["domain_multiplier"] = dom_mult
 
     # 7. Location & employment-type friction (dynamic from profile/tracks.json & job_rules.employment_type_catalog)

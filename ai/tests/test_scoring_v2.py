@@ -345,6 +345,124 @@ class TestScoringV2(unittest.TestCase):
         )
         self.assertFalse(ungrounded_cand.is_valid_one_page_pdf)
 
+    def test_target_roles_and_generic_nouns_not_falsely_evidenced(self):
+        from shared.resume_analysis import check_term_against_profile_corpus
+
+        st_founding, _, cr_founding = check_term_against_profile_corpus(
+            "Founding engineer, technical founder or early-stage product engineer experience"
+        )
+        self.assertEqual(st_founding, "MISSING")
+        self.assertEqual(cr_founding, 0.0)
+
+        st_ent, _, cr_ent = check_term_against_profile_corpus("Enterprise integrations")
+        self.assertEqual(st_ent, "MISSING")
+        self.assertEqual(cr_ent, 0.0)
+
+    def test_grounding_allows_strict_synonyms_but_blocks_unowned_tools(self):
+        from resume.grounding_verifier import find_unowned_tech_tokens
+        from utils.profile_parser import parse_candidate_profile
+
+        profile_text = str(parse_candidate_profile().get("profile_text") or "")
+        valid_prose = (
+            "Built RESTful APIs using design patterns, event-driven architectures, semantic search, "
+            "multi-turn chat, vector DBs, database optimization, memory architectures, "
+            "AI orchestration frameworks, and agentic frameworks."
+        )
+        self.assertEqual(find_unowned_tech_tokens(valid_prose, profile_text), [])
+
+        invalid_prose = (
+            "Deployed Kafka, Terraform, TensorFlow, AutoGen, LlamaIndex, OpenTelemetry, Kotlin, and Webhooks."
+        )
+        flagged = set(find_unowned_tech_tokens(invalid_prose, profile_text))
+        for expected in ("kafka", "terraform", "tensorflow", "autogen", "llamaindex", "opentelemetry", "kotlin"):
+            self.assertIn(expected, flagged)
+
+    def test_skills_only_credit_and_matched_keywords_filtering(self):
+        from agents.selection_probability.agent import SelectionProbabilityAgent
+
+        ai_latex = load_resume_latex("AI")
+        ai_text = extract_resume_text_for_matching(ai_latex)
+        # LLM marks OR-group exact and lists unowned "BigQuery" in matched_keywords,
+        # and marks one item as evidenced only in Skills section -> must get 0.80 credit (not 1.0)
+        # and must filter out BigQuery from final matched_keywords.
+        llm_json = """{
+            "matched_role": "AI Backend Engineer",
+            "mandatory_requirements": [
+                {"req": "Python", "status": "EXACT", "evidence": "Skills"},
+                {"req": "BigQuery / PostgreSQL", "status": "EXACT", "evidence": "DB Wiki PostgreSQL"}
+            ],
+            "preferred_applicable": false,
+            "dimension_scores": {
+                "mandatory_skills": 100,
+                "experience_years": 95,
+                "responsibilities_alignment": 95,
+                "projects_practical_depth": 95,
+                "domain_knowledge": 95,
+                "preferred_qualifications": 0,
+                "required_qualifications": 100
+            },
+            "matched_keywords": ["Python", "PostgreSQL", "BigQuery"],
+            "missing_keywords": [],
+            "missing_mandatory": [],
+            "critical_blockers": [],
+            "shortlisting_chances": "VERY_HIGH",
+            "overall_recruiter_score": 96,
+            "selection_probability": 85
+        }"""
+        job_info = {
+            "role": "AI Backend Engineer",
+            "company": "Acme",
+            "domain": "AI",
+            "experience": "Not provided",
+            "location": "Not provided",
+            "education": "Not provided",
+            "required_core_skills": ["Python", "BigQuery / PostgreSQL"],
+            "preferred_skills": [],
+            "secondary_skills": [],
+            "responsibilities": ["Build Python APIs with PostgreSQL."],
+        }
+        m_res = ResumeMatchingAgent(llm_provider=_FakeLLM(llm_json)).run(
+            MatchEvaluationRequest(profile_name="AI", job_info=job_info, resume_text=ai_text, latex_source=ai_latex)
+        )
+        # Unowned OR-alternative "BigQuery" must be stripped from matched_keywords
+        self.assertNotIn("BigQuery", m_res.matched_keywords)
+        self.assertIn("PostgreSQL", m_res.matched_keywords)
+        self.assertIn("raw_weighted_score", m_res.telemetry)
+        self.assertIn("dimension_weights", m_res.telemetry)
+
+        p_res = SelectionProbabilityAgent().run(m_res)
+        expl = p_res.evaluation.score_explanation
+        self.assertEqual(expl.get("estimate_type"), "heuristic_indicator")
+        self.assertTrue(expl.get("limitations"))
+        self.assertIn("experience_years", expl.get("unknown_jd_fields", []))
+        self.assertIn("location", expl.get("unknown_jd_fields", []))
+        self.assertIn("raw_weighted_score", expl)
+        self.assertIn("dimension_weights", expl)
+
+    def test_partial_domain_gap_friction(self):
+        res = compute_selection_probability_breakdown(
+            matching_score=88.0,
+            exp_fit={"exp_ratio": 1.0, "candidate_effective_years": 2.67, "required_min_years": 2.0},
+            domain_fit={"required_domains": ["fintech", "ai"], "matched_domains": ["ai"], "missing_domains": ["fintech"], "domain_fit_ratio": 0.5},
+            education_fit={"meets_education": True},
+            missing_mandatory=[],
+            critical_blockers=[],
+            effective_mand_ratio=1.0,
+            is_eligible=True,
+            job_info={"role": "AI Engineer", "location": "Pune, India", "role_category": "AI"},
+            dimension_scores={
+                "mandatory_skills": 92.0,
+                "experience_years": 95.0,
+                "responsibilities_alignment": 90.0,
+                "projects_practical_depth": 90.0,
+                "domain_knowledge": 65.0,
+                "preferred_qualifications": 85.0,
+                "required_qualifications": 100.0,
+            },
+        )
+        self.assertAlmostEqual(res["factors"]["domain_multiplier"], 0.94, places=3)
+        self.assertTrue(any(f["factor"] == "partial_domain_gap" for f in res["factors"]["applied_factors"]))
+
 
 if __name__ == "__main__":
     unittest.main()

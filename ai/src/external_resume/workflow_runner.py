@@ -150,6 +150,11 @@ def serialize_workflow_row(row: Dict[str, Any]) -> Dict[str, Any]:
         "matchedKeywords": row.get("matched_keywords") or [],
         "missingKeywords": row.get("missing_keywords") or [],
         "gapAnalysis": row.get("gap_analysis"),
+        "dimensionScores": row.get("dimension_scores"),
+        "scoreExplanation": row.get("score_explanation"),
+        "jdMatchVersion": row.get("jd_match_version"),
+        "probabilityModelVersion": row.get("probability_model_version"),
+        "probabilityCalibrationStatus": row.get("probability_calibration_status"),
         "jobStatus": row.get("job_status"),
         "jobUrl": row.get("job_url"),
         "externalJobId": row.get("external_job_id"),
@@ -406,7 +411,7 @@ class ExternalResumeWorkflowRunner:
                 agent="resume_creation",
                 message=(
                     f"Resume generated successfully (Attempt {res.best_attempt}): "
-                    f"{res.matching_score:.1f}% JD match, {res.selection_probability:.1f}% selection probability."
+                    f"{res.matching_score:.1f}% JD match, ~{res.selection_probability:.1f}% est. selection fit (uncalibrated)."
                 ),
                 progress_percent=100,
                 fields=final_fields,

@@ -2,10 +2,13 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from shared.scoring_config import (
+    DIMENSION_WEIGHTS,
     MAX_OPTIMIZATION_ATTEMPTS,
     MAX_PROBABILITY,
     MIN_PROBABILITY,
     PROBABILITY_CALIBRATION_STATUS,
+    PROBABILITY_ESTIMATE_LABEL,
+    PROBABILITY_LIMITATIONS,
     PROBABILITY_MODEL_VERSION,
     SCORING_VERSION,
     TARGET_MATCH_SCORE,
@@ -86,12 +89,20 @@ class ResumeMatchEvaluation:
             if not self.score_explanation:
                 self.score_explanation = {
                     "jd_match_score": round(float(self.matching_score or 0.0), 1),
+                    "dimension_weights": dict(DIMENSION_WEIGHTS),
+                    "dimension_scores": dict(self.dimension_scores or {}),
+                    "applied_caps": list(self.applied_caps or []),
                     "content_fit_score": breakdown["factors"].get("content_fit_score"),
+                    "base_from_content_fit": breakdown["factors"].get("base_from_match"),
                     "selection_probability": self.selection_probability,
                     "shortlisting_chances": self.shortlisting_chances,
                     "scoring_version": SCORING_VERSION,
                     "probability_model_version": PROBABILITY_MODEL_VERSION,
                     "probability_calibration_status": PROBABILITY_CALIBRATION_STATUS,
+                    "estimate_type": "heuristic_indicator",
+                    "estimate_label": PROBABILITY_ESTIMATE_LABEL,
+                    "limitations": list(PROBABILITY_LIMITATIONS),
+                    "unknown_jd_fields": list(breakdown["factors"].get("unknown_jd_fields") or []),
                     "applied_factors": list(breakdown["factors"].get("applied_factors") or []),
                     "immutable_multiplier": breakdown["factors"].get("immutable_multiplier", 1.0),
                 }

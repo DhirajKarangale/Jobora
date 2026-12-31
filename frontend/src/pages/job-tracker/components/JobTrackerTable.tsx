@@ -101,8 +101,12 @@ export function JobTrackerTable({ jobsList, pagination, onPageChange, onSelectJo
                           </Badge>
                         )}
                         {typeof job.selectionProbability === "number" && (
-                          <Badge variant="outline" className="w-fit bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25 text-[10px] px-1.5 py-0 font-semibold">
-                            {Math.round(job.selectionProbability)}% Sel
+                          <Badge
+                            variant="outline"
+                            className="w-fit bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25 text-[10px] px-1.5 py-0 font-semibold"
+                            title="Uncalibrated heuristic shortlist-fit estimate (distinct from JD Match Score)"
+                          >
+                            ~{Math.round(job.selectionProbability)}% Est.
                           </Badge>
                         )}
                       </div>

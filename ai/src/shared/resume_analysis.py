@@ -925,11 +925,29 @@ def _find_adjacent_hits(text_lower: str, term: str, text_raw: str = "") -> List[
     return hits[:4]
 
 
+_GENERIC_STANDALONE_NOUNS: Set[str] = {
+    "integration", "integrations", "system", "systems", "service", "services",
+    "tool", "tools", "platform", "platforms", "application", "applications",
+    "solution", "solutions", "development", "engineering", "architecture",
+    "architectures", "pattern", "patterns", "model", "models", "workflow",
+    "workflows", "pipeline", "pipelines", "framework", "frameworks",
+    "analytics", "management", "operations", "experience", "product",
+    "products", "infrastructure", "design", "optimization", "automation",
+    "deployment", "deployments", "implementation", "testing", "security",
+    "monitoring", "reporting", "software", "backend", "frontend", "data",
+    "cloud", "api", "apis",
+}
+
+
 def _strip_leading_qualifiers(clause: str) -> str:
     cur = re.sub(r"\s+", " ", (clause or "").strip().lower())
     for _ in range(3):
         nxt = _LEADING_QUALIFIER_RE.sub("", cur).strip(" ,:-")
         if nxt == cur or not nxt:
+            break
+        # Never strip a qualifier when doing so collapses a domain phrase into a lone generic noun
+        # (e.g. "enterprise integrations" -> "integrations").
+        if nxt in _GENERIC_STANDALONE_NOUNS:
             break
         cur = nxt
     return cur
@@ -1397,19 +1415,27 @@ def _get_verified_profile_corpus() -> Dict[str, Any]:
     profile_md = str(parsed.get("profile_text") or "")
     exp_proj_parts: List[str] = []
     skills_parts: List[str] = []
+    evidence_md_parts: List[str] = []
 
     cur_sec = ""
     for line in profile_md.splitlines():
         ls = line.strip()
         if ls.startswith("## "):
             h = ls[3:].strip().lower()
+            if h in ("target roles", "employment preferences", "contact information"):
+                cur_sec = "exclude"
+                continue
             if "experience" in h or "project" in h or "achievement" in h or "summary" in h:
                 cur_sec = "exp_proj"
             elif "skill" in h:
                 cur_sec = "skills"
             else:
                 cur_sec = "other"
+            evidence_md_parts.append(ls)
             continue
+        if cur_sec == "exclude":
+            continue
+        evidence_md_parts.append(ls)
         if cur_sec == "exp_proj":
             exp_proj_parts.append(ls)
         elif cur_sec == "skills":
@@ -1431,7 +1457,9 @@ def _get_verified_profile_corpus() -> Dict[str, Any]:
 
     exp_proj_raw = "\n".join(exp_proj_parts)
     skills_raw = "\n".join(skills_parts)
-    full_raw = "\n".join([profile_md] + base_resumes_raw)
+    # Exclude non-evidence sections (Target Roles, Employment Preferences, Contact Info)
+    # so desired roles like "Founding Engineer" never count as verified candidate experience.
+    full_raw = "\n".join(["\n".join(evidence_md_parts)] + base_resumes_raw)
     corpus = {
         "full_raw": full_raw,
         "full_lower": full_raw.lower(),
@@ -1676,7 +1704,10 @@ def compute_deterministic_keyword_overlap(
                     exp_proj_raw=verified_corpus["exp_proj_raw"],
                     skills_raw=verified_corpus["skills_raw"],
                 )
-                if status == "MISSING" and v_status in ("EXACT_EXP", "EXACT_SKILLS", "PARTIAL"):
+                if status == "MISSING" and (
+                    v_status in ("EXACT_EXP", "EXACT_SKILLS")
+                    or (v_status == "PARTIAL" and v_credit >= _STATUS_CREDIT["PARTIAL"])
+                ):
                     profile_backed_missing.append(s)
                 elif status != "MISSING":
                     if v_status == "MISSING":

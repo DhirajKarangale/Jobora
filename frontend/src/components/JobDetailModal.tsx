@@ -151,10 +151,15 @@ export function JobDetailModal({ job: jobProp = null, jobId = null, open, onOpen
                 </Badge>
               )}
               {(selectionProbability !== null || shortlistingChances) && (
-                <Badge variant="outline" className="bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25 font-semibold px-2 py-0.5 text-[10px] uppercase">
-                  Selection Chances: {selectionProbability !== null ? `${Math.round(selectionProbability)}%` : ""}
+                <Badge
+                  variant="outline"
+                  className="bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25 font-semibold px-2 py-0.5 text-[10px] uppercase"
+                  title="Uncalibrated heuristic shortlist-fit indicator distinct from JD Match Score. Does not predict actual hiring outcomes."
+                >
+                  Est. Selection: {selectionProbability !== null ? `~${Math.round(selectionProbability)}%` : ""}
                   {selectionProbability !== null && shortlistingChances ? " · " : ""}
                   {shortlistingChances ? shortlistingChances.replace(/_/g, " ") : ""}
+                  {selectionProbability !== null ? " (Uncalibrated)" : ""}
                 </Badge>
               )}
               {matchedRole && (
@@ -248,6 +253,52 @@ export function JobDetailModal({ job: jobProp = null, jobId = null, open, onOpen
                   AI Evaluation Note
                 </span>
                 {sections.eligibilityReason}
+              </div>
+            )}
+
+            {(sections.dimensionScores || sections.scoreExplanation) && (
+              <div className="p-3.5 rounded-xl border border-border/60 bg-muted/25 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold uppercase tracking-wider text-[10px] text-muted-foreground">
+                    Score Breakdown
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {sections.scoreExplanation?.probability_calibration_status === "heuristic_uncalibrated"
+                      ? "Est. Selection is an uncalibrated heuristic"
+                      : sections.scoreExplanation?.estimate_label || "Heuristic estimate"}
+                  </span>
+                </div>
+                {sections.dimensionScores && Object.keys(sections.dimensionScores).length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {Object.entries(sections.dimensionScores).map(([key, val]) => (
+                      <div key={key} className="flex items-center justify-between px-2 py-1 rounded bg-background/70 border border-border/40">
+                        <span className="capitalize truncate">{key.replace(/_/g, " ")}</span>
+                        <span className="font-semibold tabular-nums">{Number(val).toFixed(0)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {Array.isArray(sections.scoreExplanation?.applied_factors) &&
+                  sections.scoreExplanation.applied_factors.length > 0 && (
+                    <div className="space-y-1">
+                      {sections.scoreExplanation.applied_factors.map((f, i) => (
+                        <div key={`${f.factor}-${i}`} className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                          <span className="truncate">
+                            <strong className="text-foreground/85 capitalize">{f.factor.replace(/_/g, " ")}</strong>: {f.reason}
+                          </span>
+                          <span className="tabular-nums shrink-0 font-semibold">
+                            {f.impact_pts > 0 ? `+${f.impact_pts}` : f.impact_pts} pts
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                {Array.isArray(sections.scoreExplanation?.limitations) &&
+                  sections.scoreExplanation.limitations.length > 0 && (
+                    <p className="text-[11px] text-muted-foreground">
+                      {sections.scoreExplanation.limitations[0]}
+                    </p>
+                  )}
               </div>
             )}
 

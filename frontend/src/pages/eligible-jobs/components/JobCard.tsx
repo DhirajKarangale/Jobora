@@ -125,8 +125,9 @@ export function JobCard({
                   <Badge
                     variant="outline"
                     className="bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25 font-semibold text-[9px] uppercase tracking-wider px-2 py-0 rounded-full"
+                    title="Uncalibrated heuristic shortlist-fit estimate (distinct from JD Match Score)"
                   >
-                    {Math.round(selectionProb)}% Sel
+                    ~{Math.round(selectionProb)}% Est.
                   </Badge>
                 )}
               </div>

@@ -299,20 +299,23 @@ export function WorkflowDetail({
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-indigo-500/5 border border-indigo-500/20 space-y-1">
+            <div
+              className="p-4 rounded-xl bg-indigo-500/5 border border-indigo-500/20 space-y-1"
+              title="Heuristic shortlist-fit estimate derived from Content Fit adjusted by experience, seniority, degree, domain, location, and bullet-evidence factors. Not a calibrated hiring prediction."
+            >
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-                <span>Selection %</span>
+                <span>Est. Selection Fit</span>
                 <Gauge className="w-4 h-4 shrink-0" />
               </div>
               <div className="text-2xl font-black text-foreground tabular-nums">
-                {displaySelection !== null ? `${displaySelection.toFixed(1)}%` : "—"}
+                {displaySelection !== null ? `~${displaySelection.toFixed(1)}%` : "—"}
               </div>
               <div className="text-[11px] text-muted-foreground">
                 {workflow.baselineSelectionProbability !== null &&
                 workflow.finalSelectionProbability !== null
-                  ? `Initial: ${workflow.baselineSelectionProbability.toFixed(1)}%`
+                  ? `Initial: ~${workflow.baselineSelectionProbability.toFixed(1)}% · Uncalibrated`
                   : workflow.shortlistingChances
-                    ? `Chances: ${workflow.shortlistingChances.replace(/_/g, " ")}`
+                    ? `Heuristic · ${workflow.shortlistingChances.replace(/_/g, " ")}`
                     : "Pending evaluation"}
               </div>
             </div>
@@ -650,6 +653,92 @@ export function WorkflowDetail({
             </Card>
           )}
 
+          {workflow.scoreExplanation && (
+            <Card className="border-border shadow-sm">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-bold flex items-center justify-between gap-2">
+                  <span>Score Breakdown &amp; Methodology</span>
+                  <Badge variant="outline" className="text-[10px] font-normal text-muted-foreground">
+                    {workflow.probabilityCalibrationStatus === "heuristic_uncalibrated" ||
+                    workflow.scoreExplanation.probability_calibration_status === "heuristic_uncalibrated"
+                      ? "Heuristic · Uncalibrated"
+                      : String(workflow.scoreExplanation.probability_calibration_status || "Estimate")}
+                  </Badge>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 text-xs">
+                {workflow.dimensionScores && Object.keys(workflow.dimensionScores).length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <span>JD Match Dimensions</span>
+                      {typeof workflow.scoreExplanation.raw_weighted_score === "number" && (
+                        <span className="normal-case font-normal tabular-nums">
+                          Weighted: {workflow.scoreExplanation.raw_weighted_score.toFixed(1)}%
+                          {typeof workflow.scoreExplanation.jd_match_score === "number" &&
+                          Math.abs(workflow.scoreExplanation.raw_weighted_score - workflow.scoreExplanation.jd_match_score) >= 0.2
+                            ? ` → Capped: ${workflow.scoreExplanation.jd_match_score.toFixed(1)}%`
+                            : ""}
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {Object.entries(workflow.dimensionScores).map(([key, val]) => {
+                        const weight = workflow.scoreExplanation?.dimension_weights?.[key];
+                        return (
+                          <div key={key} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-muted/30 border border-border/50">
+                            <span className="capitalize truncate text-foreground/90">
+                              {key.replace(/_/g, " ")}
+                              {typeof weight === "number" ? ` (${Math.round(weight * 100)}%)` : ""}
+                            </span>
+                            <span className="font-semibold tabular-nums shrink-0">{Number(val).toFixed(0)}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {Array.isArray(workflow.scoreExplanation.applied_factors) &&
+                  workflow.scoreExplanation.applied_factors.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        <span>Est. Selection Fit Adjustments</span>
+                        {typeof workflow.scoreExplanation.content_fit_score === "number" && (
+                          <span className="normal-case font-normal tabular-nums">
+                            Content Fit Base: {workflow.scoreExplanation.content_fit_score.toFixed(1)}%
+                          </span>
+                        )}
+                      </div>
+                      <div className="space-y-1">
+                        {workflow.scoreExplanation.applied_factors.map((f, i) => (
+                          <div key={`${f.factor}-${i}`} className="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-indigo-500/5 border border-indigo-500/15">
+                            <div className="min-w-0">
+                              <span className="font-semibold capitalize">{f.factor.replace(/_/g, " ")}</span>{" "}
+                              <span className="text-muted-foreground">({f.category})</span>
+                              <p className="text-[11px] text-muted-foreground">{f.reason}</p>
+                            </div>
+                            <span className="font-semibold tabular-nums shrink-0 text-indigo-700 dark:text-indigo-300">
+                              {f.impact_pts > 0 ? `+${f.impact_pts}` : f.impact_pts} pts
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                {Array.isArray(workflow.scoreExplanation.limitations) &&
+                  workflow.scoreExplanation.limitations.length > 0 && (
+                    <div className="p-2.5 rounded-lg bg-muted/35 border border-border/50 text-[11px] text-muted-foreground space-y-0.5">
+                      <span className="font-semibold text-foreground/80 block">Limitations</span>
+                      {workflow.scoreExplanation.limitations.map((lim, i) => (
+                        <p key={i}>• {lim}</p>
+                      ))}
+                    </div>
+                  )}
+              </CardContent>
+            </Card>
+          )}
+
           {workflow.attemptHistory.length > 0 && (
             <Card className="border-border shadow-sm">
               <CardHeader className="pb-3">
@@ -690,10 +779,10 @@ export function WorkflowDetail({
                           </strong>
                         </span>
                         <span>
-                          Selection:{" "}
+                          Est. Fit:{" "}
                           <strong className="tabular-nums">
                             {item.selection_probability !== null
-                              ? `${item.selection_probability.toFixed(1)}%`
+                              ? `~${item.selection_probability.toFixed(1)}%`
                               : "—"}
                           </strong>
                         </span>

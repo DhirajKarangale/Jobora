@@ -34,6 +34,8 @@ from shared.resume_analysis import (
 )
 from shared.resume_models import normalize_shortlisting_chances
 from shared.scoring_config import (
+    DIMENSION_WEIGHTS,
+    EVIDENCE_CREDIT,
     INCOMPLETE_JD_MATCH_CAP,
     INELIGIBLE_MATCH_CAP,
     MISSING_DEGREE_MATCH_CAP,
@@ -184,7 +186,8 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
         }
 
         exp_cap, max_tier = _apply_experience_caps(dim_scores, exp_fit, applied_caps)
-        score = _compute_weighted_score(dim_scores, preferred_applicable=preferred_applicable)
+        raw_weighted_score = _compute_weighted_score(dim_scores, preferred_applicable=preferred_applicable)
+        score = raw_weighted_score
         if exp_cap is not None:
             score = min(score, exp_cap)
 
@@ -203,12 +206,15 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
             dim_scores["domain_knowledge"] = round(dim_scores["domain_knowledge"] * rel_scale, 1)
             dim_scores["preferred_qualifications"] = round(dim_scores["preferred_qualifications"] * rel_scale, 1)
             dim_scores["required_qualifications"] = round(dim_scores["required_qualifications"] * max(0.15, rel_scale), 1)
-            score = _compute_weighted_score(dim_scores, preferred_applicable=preferred_applicable)
+            raw_weighted_score = _compute_weighted_score(dim_scores, preferred_applicable=preferred_applicable)
+            score = raw_weighted_score
 
+        mandatory_cap_applied: Optional[float] = None
         if eff_mand_ratio is not None and eff_mand_ratio < 1.0:
             mand_cap = interpolate_mandatory_cap(eff_mand_ratio)
             if score > mand_cap:
                 score = mand_cap
+                mandatory_cap_applied = mand_cap
             if eff_mand_ratio < 0.40:
                 max_tier = _downgrade_tier(max_tier, "LOW")
                 applied_caps.append(f"severe_mand_shortfall({eff_mand_ratio:.0%})")
@@ -253,6 +259,9 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
             score = min(score, INELIGIBLE_MATCH_CAP)
 
         telemetry["preferred_applicable"] = preferred_applicable
+        telemetry["raw_weighted_score"] = raw_weighted_score
+        telemetry["mandatory_cap_applied"] = mandatory_cap_applied
+        telemetry["dimension_weights"] = dict(DIMENSION_WEIGHTS)
 
         return MatchEvaluationResult(
             profile_name=profile_name,
@@ -370,12 +379,41 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
                 for dim_name in DIMENSION_WEIGHTS:
                     dim_scores[dim_name] = _clamp_score(raw_dims.get(dim_name), default_dim_map[dim_name])
 
-            # Evidence-first mandatory reconciliation:
+            # Evidence-first mandatory reconciliation with section-aware credit:
             # 1) Correct false MISSING items that ARE explicitly evidenced in this resume AND profile.
-            # 2) Never let brittle regex misses veto evidence-backed LLM EXACT matches.
+            # 2) Credit EXACT items listed ONLY in SKILLS at EVIDENCE_CREDIT["EXACT_SKILLS"] (0.80),
+            #    matching the rubric instead of inflating every LLM EXACT item to 100%.
             exact_verified_lower = {r.lower() for r in mand_assess["exact"]}
             partial_verified_lower = {r.lower() for r in mand_assess["partial"]}
             profile_backed_lower = {s.lower() for s in (telemetry.get("required_profile_backed_missing") or [])}
+
+            raw_mand_items = llm_result.get("mandatory_requirements")
+            ev_text_by_req: Dict[str, str] = {}
+            if isinstance(raw_mand_items, list):
+                for _it in raw_mand_items:
+                    if isinstance(_it, dict):
+                        _rk = str(_it.get("req") or "").strip().lower()
+                        if _rk:
+                            ev_text_by_req[_rk] = str(_it.get("evidence") or "").strip().lower()
+
+            _skills_only_ev_re = re.compile(
+                r"^(?:skills?(?:\s+(?:list|section|row))?|core\s+(?:technical\s+)?skills?|technical\s+skills?|listed\s+in\s+skills?)\.?$",
+                re.IGNORECASE,
+            )
+
+            def _effective_exact_credit(req_label: str) -> float:
+                r_st, _, _ = _score_skill_expression(
+                    req_label, _r_full_low, _r_exp_low, _r_sk_low,
+                    full_raw=resume_text, exp_proj_raw=_r_exp_raw, skills_raw=_r_sk_raw,
+                )
+                if r_st == "EXACT_EXP":
+                    return EVIDENCE_CREDIT["EXACT_EXP"]
+                if r_st == "EXACT_SKILLS":
+                    return EVIDENCE_CREDIT["EXACT_SKILLS"]
+                ev_note = ev_text_by_req.get(req_label.lower(), "")
+                if ev_note and _skills_only_ev_re.match(ev_note):
+                    return EVIDENCE_CREDIT["EXACT_SKILLS"]
+                return EVIDENCE_CREDIT["EXACT_EXP"]
 
             reconciled_mand_missing: List[str] = []
             reconciled_mand_exact: List[str] = list(mand_assess["exact"])
@@ -393,8 +431,9 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
                     reconciled_mand_missing.append(miss_item)
 
             if mand_assess["total"] > 0:
+                exact_credit_sum = sum(_effective_exact_credit(item) for item in reconciled_mand_exact)
                 reconciled_mand_ratio = (
-                    len(reconciled_mand_exact) * 1.0 + len(mand_assess["partial"]) * 0.45
+                    exact_credit_sum + len(mand_assess["partial"]) * 0.45
                 ) / mand_assess["total"]
             else:
                 reconciled_mand_ratio = None
@@ -481,8 +520,10 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
 
             exp_cap, exp_max_tier = _apply_experience_caps(dim_scores, exp_fit, applied_caps)
 
+            raw_weighted_score: Optional[float] = None
             if has_structured_dims:
-                score = _compute_weighted_score(dim_scores, preferred_applicable=preferred_applicable)
+                raw_weighted_score = _compute_weighted_score(dim_scores, preferred_applicable=preferred_applicable)
+                score = raw_weighted_score
             else:
                 score = raw_llm_score if raw_llm_score is not None else min(80.0, round(telemetry["weighted_keyword_ratio"] * 100.0, 1))
                 applied_caps.append("no_dimension_scores")
@@ -498,10 +539,12 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
             else:
                 effective_mand_ratio = None
 
+            mandatory_cap_applied: Optional[float] = None
             if effective_mand_ratio is not None and effective_mand_ratio < 1.0:
                 mand_cap = interpolate_mandatory_cap(effective_mand_ratio)
                 if score > mand_cap:
                     score = mand_cap
+                    mandatory_cap_applied = mand_cap
                 if effective_mand_ratio < 0.35:
                     max_tier = _downgrade_tier(max_tier, "LOW")
                     applied_caps.append(f"severe_mand_shortfall({effective_mand_ratio:.0%})")
@@ -593,9 +636,24 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
                     applied_caps.append("missing_mandatory_no_very_high")
 
             score = max(0.0, min(100.0, round(score, 1)))
+            # Filter LLM matched_keywords against actual resume + profile evidence so unowned OR-alternatives
+            # (e.g. "BigQuery" when JD says "BigQuery / PostgreSQL") are never displayed as matched.
+            verified_llm_matched: List[str] = []
+            for kw in _clean_str_list(llm_result.get("matched_keywords") or []):
+                kw_low = kw.lower()
+                if kw_low in exact_verified_lower:
+                    verified_llm_matched.append(kw)
+                    continue
+                r_st, _, _ = _score_skill_expression(
+                    kw, _r_full_low, _r_exp_low, _r_sk_low,
+                    full_raw=resume_text, exp_proj_raw=_r_exp_raw, skills_raw=_r_sk_raw,
+                )
+                v_st, _, _ = check_term_against_profile_corpus(kw)
+                if r_st in ("EXACT_EXP", "EXACT_SKILLS") and v_st in ("EXACT_EXP", "EXACT_SKILLS"):
+                    verified_llm_matched.append(kw)
             matched = _clean_str_list(
-                list(llm_result.get("matched_keywords") or []) + reconciled_mand_exact
-            ) or (telemetry["required_matched"] + telemetry["preferred_matched"])
+                verified_llm_matched + reconciled_mand_exact + telemetry["required_matched"] + telemetry["preferred_matched"]
+            )
             partial_matches = _clean_str_list(
                 list(llm_result.get("partial_matches") or [])
                 + mand_assess["partial"]
@@ -612,6 +670,9 @@ class ResumeMatchingAgent(BaseAgent[MatchEvaluationRequest, MatchEvaluationResul
             ]
 
             telemetry["preferred_applicable"] = preferred_applicable
+            telemetry["raw_weighted_score"] = raw_weighted_score
+            telemetry["mandatory_cap_applied"] = mandatory_cap_applied
+            telemetry["dimension_weights"] = dict(DIMENSION_WEIGHTS)
 
             res = MatchEvaluationResult(
                 profile_name=profile_name,

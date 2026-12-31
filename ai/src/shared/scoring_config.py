@@ -4,9 +4,15 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-SCORING_VERSION = "v2.0"
-PROBABILITY_MODEL_VERSION = "heuristic_v2"
+SCORING_VERSION = "v2.1"
+PROBABILITY_MODEL_VERSION = "heuristic_v2.1"
 PROBABILITY_CALIBRATION_STATUS = "heuristic_uncalibrated"
+PROBABILITY_ESTIMATE_LABEL = "Estimated Shortlist Fit (Uncalibrated)"
+PROBABILITY_LIMITATIONS: Tuple[str, ...] = (
+    "Heuristic confidence indicator, not a statistically calibrated hiring probability.",
+    "Does not observe applicant volume, referrals, recruiter preferences, hiring urgency, compensation fit, or interview performance.",
+    "Requires real application outcome data (30+ outcomes for beta Platt scaling, 100+ with 20+ per class for full calibration).",
+)
 
 def get_auto_accept_match_score() -> float:
     from profile_store import load_profile_bundle
