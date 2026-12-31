@@ -9,12 +9,10 @@ import {
   Download,
   ExternalLink,
   FileCode2,
-  FileJson,
   FileText,
   FolderGit2,
   GitBranch,
   GraduationCap,
-  Layers,
   Lock,
   Mail,
   MapPin,
@@ -30,17 +28,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   useProfileFile,
-  type ProfileFileMeta,
   type ProfileOverviewResponse,
   type ValidateProfileResponse,
 } from "@/api/profileManagement";
 import { AccordionGroup, AccordionItem } from "./AccordionGroup";
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
 
 interface IdentitySnapshot {
   display_name?: string;
@@ -163,10 +154,7 @@ export function OverviewTab({
   onValidate: () => void;
   isExporting: boolean;
   onExportSummary: () => void;
-  onNavigate: (
-    tabId: string,
-    fileTarget?: { group: "examples" | "schemas" | "manifest" | "generated" | "docs"; path: string }
-  ) => void;
+  onNavigate: (tabId: string) => void;
 }) {
   const identityQuery = useProfileFile<IdentitySnapshot>("core/identity.json");
   const privateQuery = useProfileFile<PrivateSnapshot>("core/private.json");
@@ -200,39 +188,6 @@ export function OverviewTab({
     { label: "Resume Tracks", value: counts.tracks ?? 0, tab: "tracks", icon: GitBranch },
     { label: "Created Resumes", value: counts.resumes_total ?? 0, tab: "resumes", icon: FileText },
   ];
-
-  const allFiles: ProfileFileMeta[] = [
-    ...overview.core,
-    ...overview.rules,
-    ...overview.templates,
-    ...overview.examples,
-    ...overview.schemas,
-    ...overview.generated,
-    ...(overview.docs ?? []),
-    overview.manifest,
-  ];
-
-  const handleOpenFile = (file: ProfileFileMeta) => {
-    if (file.group === "core" || file.group === "rules") {
-      onNavigate(file.key === "resume_creation_rules_md" ? "resume_creation_rules_md" : file.key);
-      return;
-    }
-    if (file.group === "templates") {
-      onNavigate("templates");
-      return;
-    }
-    if (
-      file.group === "examples" ||
-      file.group === "generated" ||
-      file.group === "manifest" ||
-      file.group === "schemas" ||
-      file.group === "docs"
-    ) {
-      onNavigate("files", { group: file.group, path: file.path });
-      return;
-    }
-    onNavigate("overview");
-  };
 
   const workModeChips = [
     preferences?.work_modes?.remote_india ? "Remote (India)" : null,
@@ -624,10 +579,10 @@ export function OverviewTab({
         </div>
       </div>
 
-      {/* Collapsible Technical & Administrative Details (Single-open Accordion, all collapsed by default) */}
+      {/* Collapsible Profile Integrity & Validation (collapsed by default) */}
       <div className="space-y-2 pt-1">
         <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground px-1">
-          Health &amp; Source Files
+          Profile Health
         </div>
         <AccordionGroup>
           <AccordionItem
@@ -734,80 +689,6 @@ export function OverviewTab({
                 All profile schemas, cross-file references, templates, metrics, and rules passed verification.
               </div>
             )}
-          </AccordionItem>
-
-          <AccordionItem
-            id="files"
-            icon={Layers}
-            title="All Source Files"
-            description="Every profile, rule, template, example, and schema file on disk"
-            badge={<Badge variant="secondary" className="text-[10px]">{allFiles.length}</Badge>}
-          >
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border/60 text-left text-muted-foreground">
-                    <th className="py-2 pr-3 font-semibold">File</th>
-                    <th className="py-2 px-2 font-semibold">Group</th>
-                    <th className="py-2 px-2 font-semibold">Size</th>
-                    <th className="py-2 px-2 font-semibold">Last Verified</th>
-                    <th className="py-2 px-2 font-semibold">Status</th>
-                    <th className="py-2 pl-2 text-right font-semibold">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/40">
-                  {allFiles.map((f) => (
-                    <tr key={f.path} className="hover:bg-muted/20">
-                      <td className="py-2 pr-3">
-                        <div className="flex items-center gap-2">
-                          {f.kind === "json" ? (
-                            <FileJson className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                          ) : f.kind === "latex" ? (
-                            <FileCode2 className="w-3.5 h-3.5 text-purple-500 shrink-0" />
-                          ) : (
-                            <FileText className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                          )}
-                          <div className="min-w-0">
-                            <div className="font-mono text-[11px] font-medium text-foreground break-all">{f.path}</div>
-                            {f.description && (
-                              <div className="text-[10px] text-muted-foreground break-words">{f.description}</div>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-2 px-2">
-                        <Badge variant="outline" className="text-[10px] uppercase">{f.group}</Badge>
-                      </td>
-                      <td className="py-2 px-2 font-mono text-[11px] text-muted-foreground">
-                        {f.exists ? formatBytes(f.sizeBytes) : "—"}
-                      </td>
-                      <td className="py-2 px-2 font-mono text-[11px] text-muted-foreground">
-                        {f.lastVerified ?? "—"}
-                      </td>
-                      <td className="py-2 px-2">
-                        {f.exists ? (
-                          <Badge
-                            variant="secondary"
-                            className="text-[10px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                          >
-                            {f.status ?? (f.writable ? "ready" : "read-only")}
-                          </Badge>
-                        ) : (
-                          <Badge variant="destructive" className="text-[10px]">
-                            {f.group === "generated" ? "not generated" : "missing"}
-                          </Badge>
-                        )}
-                      </td>
-                      <td className="py-2 pl-2 text-right">
-                        <Button type="button" size="xs" variant="ghost" onClick={() => handleOpenFile(f)}>
-                          Open
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
           </AccordionItem>
         </AccordionGroup>
       </div>

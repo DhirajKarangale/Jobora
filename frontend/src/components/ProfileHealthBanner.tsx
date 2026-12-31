@@ -54,7 +54,7 @@ export function ProfileHealthBanner() {
         to="/profile"
         className="shrink-0 font-semibold underline underline-offset-2 hover:opacity-80"
       >
-        Manage Profile
+        Open Profile
       </Link>
     </div>
   );

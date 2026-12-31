@@ -6,14 +6,14 @@ import { JobStatusDropdown } from "@/components/JobStatusDropdown";
 import { useUpdateJobStatus } from "@/api/queries";
 import type { Job, JobStatus } from "@/types";
 
-interface AnalyticsJobTableProps {
+interface JobTrackerTableProps {
   jobsList: Job[];
   pagination?: { total: number; page: number; limit: number };
   onPageChange?: (page: number) => void;
   onSelectJob: (job: Job) => void;
 }
 
-export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelectJob }: AnalyticsJobTableProps) {
+export function JobTrackerTable({ jobsList, pagination, onPageChange, onSelectJob }: JobTrackerTableProps) {
   const { updateStatus, updatingJobIds } = useUpdateJobStatus();
   const totalPages = pagination ? Math.ceil(pagination.total / pagination.limit) : 1;
   const currentPage = pagination?.page || 1;
@@ -23,13 +23,15 @@ export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelect
   };
 
   return (
-    <div className="bg-card rounded-2xl border border-border shadow-xs overflow-hidden mt-6">
+    <div className="bg-card rounded-2xl border border-border shadow-xs overflow-hidden">
       <div className="p-5 sm:p-6 border-b border-border space-y-1">
-        <h3 className="text-lg font-bold">Filtered Jobs</h3>
+        <h3 className="text-lg font-bold">Tracked Jobs</h3>
         <p className="text-xs text-muted-foreground">
-          {pagination 
-            ? `Showing ${(currentPage - 1) * pagination.limit + 1} to ${Math.min(currentPage * pagination.limit, pagination.total)} of ${pagination.total} jobs`
-            : "List of recent jobs matching your current filters"}
+          {pagination
+            ? pagination.total === 0
+              ? "Showing 0 jobs"
+              : `Showing ${(currentPage - 1) * pagination.limit + 1} to ${Math.min(currentPage * pagination.limit, pagination.total)} of ${pagination.total} jobs`
+            : "List of jobs matching your current filters"}
         </p>
       </div>
 
@@ -50,7 +52,7 @@ export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelect
             {jobsList.map((job) => (
               <tr key={job.id} className="hover:bg-muted/30 transition-colors">
                 <td className="px-6 py-4 whitespace-nowrap text-muted-foreground">
-                  {job.addedDate ? new Date(job.addedDate).toLocaleDateString() : '-'}
+                  {job.addedDate ? new Date(job.addedDate).toLocaleDateString() : "-"}
                 </td>
                 <td className="px-6 py-4">
                   <div className="flex items-center gap-2">
@@ -61,20 +63,20 @@ export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelect
                 <td className="px-6 py-4">
                   <div className="flex items-center gap-2 max-w-[200px]">
                     <Building2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                    <span className="truncate font-medium" title={job.companyName || ''}>
-                      {job.companyName || 'Unknown'}
+                    <span className="truncate font-medium" title={job.companyName || ""}>
+                      {job.companyName || "Unknown"}
                     </span>
                   </div>
                 </td>
                 <td className="px-6 py-4">
                   <div className="flex items-center gap-2 max-w-[200px]">
-                    <span className="truncate font-medium" title={job.role || ''}>
-                      {job.role || '-'}
+                    <span className="truncate font-medium" title={job.role || ""}>
+                      {job.role || "-"}
                     </span>
                   </div>
                 </td>
                 <td className="px-6 py-4">
-                  {(job.matchedRole || typeof job.resumeMatchScore === 'number' || typeof job.selectionProbability === 'number') ? (
+                  {job.matchedRole || typeof job.resumeMatchScore === "number" || typeof job.selectionProbability === "number" ? (
                     <div className="flex flex-col gap-1 max-w-[220px]">
                       {job.matchedRole && (
                         <span className="truncate text-xs font-medium text-foreground/90" title={job.matchedRole}>
@@ -82,12 +84,12 @@ export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelect
                         </span>
                       )}
                       <div className="flex items-center gap-1 flex-wrap">
-                        {typeof job.resumeMatchScore === 'number' && (
+                        {typeof job.resumeMatchScore === "number" && (
                           <Badge variant="outline" className="w-fit bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25 text-[10px] px-1.5 py-0 font-semibold">
-                            {Math.round(job.resumeMatchScore)}% Match{job.shortlistingChances ? ` · ${job.shortlistingChances.replace(/_/g, ' ')}` : ''}
+                            {Math.round(job.resumeMatchScore)}% Match{job.shortlistingChances ? ` · ${job.shortlistingChances.replace(/_/g, " ")}` : ""}
                           </Badge>
                         )}
-                        {typeof job.selectionProbability === 'number' && (
+                        {typeof job.selectionProbability === "number" && (
                           <Badge variant="outline" className="w-fit bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25 text-[10px] px-1.5 py-0 font-semibold">
                             {Math.round(job.selectionProbability)}% Sel
                           </Badge>
@@ -115,9 +117,9 @@ export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelect
                       variant="icon"
                     />
                     {job.portal_link && (
-                      <a 
-                        href={job.portal_link} 
-                        target="_blank" 
+                      <a
+                        href={job.portal_link}
+                        target="_blank"
                         rel="noopener noreferrer"
                         className="p-2 text-indigo-600 hover:text-indigo-500 hover:bg-indigo-500/10 rounded-lg transition-colors flex items-center justify-center"
                         title="View on Job Portal"
@@ -126,9 +128,9 @@ export function AnalyticsJobTable({ jobsList, pagination, onPageChange, onSelect
                       </a>
                     )}
                     {job.link && (
-                      <a 
-                        href={job.link} 
-                        target="_blank" 
+                      <a
+                        href={job.link}
+                        target="_blank"
                         rel="noopener noreferrer"
                         className="p-2 text-emerald-600 hover:text-emerald-500 hover:bg-emerald-500/10 rounded-lg transition-colors flex items-center justify-center"
                         title="Direct Apply Link"

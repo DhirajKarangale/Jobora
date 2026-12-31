@@ -4,9 +4,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { InlineLoader, LoadingBar } from "@/components/LoadingState";
 import { Calendar, Filter, Search, Activity, Clock } from "lucide-react";
 import type { AnalyticsData, AnalyticsFilter } from "@/api/queries";
-import { getAllTimeDateRangeInfo } from "../utils/dateRange";
+import { getAllTimeDateRangeInfo } from "@/lib/dateRange";
 
-interface AnalyticsFiltersProps {
+interface JobFiltersBarProps {
   filters: AnalyticsFilter;
   filterOptions: { sources: string[]; companies: string[] };
   onFilterChange: (key: keyof AnalyticsFilter, value: string | number) => void;
@@ -17,7 +17,7 @@ interface AnalyticsFiltersProps {
   isLoadingOptions?: boolean;
 }
 
-export function AnalyticsFilters({
+export function JobFiltersBar({
   filters,
   filterOptions,
   onFilterChange,
@@ -26,7 +26,7 @@ export function AnalyticsFilters({
   isRangeError = false,
   isRefreshing = false,
   isLoadingOptions = false,
-}: AnalyticsFiltersProps) {
+}: JobFiltersBarProps) {
   const isAllDateRange = !filters.dateRange || filters.dateRange === "all";
   const rangeInfo = isAllDateRange ? getAllTimeDateRangeInfo(timeSeries) : null;
 
@@ -42,21 +42,21 @@ export function AnalyticsFilters({
           </label>
           <Combobox
             options={[
-              { value: 'today', label: 'Today' },
-              { value: '1d', label: 'Yesterday' },
-              { value: '2d', label: 'Last 2 Days' },
-              { value: '3d', label: 'Last 3 Days' },
-              { value: '1w', label: 'Last Week' },
-              { value: '2w', label: 'Last 2 Weeks' },
-              { value: '1m', label: 'Last Month' },
-              { value: '2m', label: 'Last 2 Months' },
-              { value: '3m', label: 'Last 3 Months' },
-              { value: '6m', label: 'Last 6 Months' },
-              { value: '1y', label: 'Last 1 Year' },
-              { value: '1.5y', label: 'Last 1.5 Years' }
+              { value: "today", label: "Today" },
+              { value: "1d", label: "Yesterday" },
+              { value: "2d", label: "Last 2 Days" },
+              { value: "3d", label: "Last 3 Days" },
+              { value: "1w", label: "Last Week" },
+              { value: "2w", label: "Last 2 Weeks" },
+              { value: "1m", label: "Last Month" },
+              { value: "2m", label: "Last 2 Months" },
+              { value: "3m", label: "Last 3 Months" },
+              { value: "6m", label: "Last 6 Months" },
+              { value: "1y", label: "Last 1 Year" },
+              { value: "1.5y", label: "Last 1.5 Years" },
             ]}
-            value={filters.dateRange ?? '1w'}
-            onChange={(val) => onFilterChange('dateRange', val)}
+            value={filters.dateRange ?? "1w"}
+            onChange={(val) => onFilterChange("dateRange", val)}
             placeholder="All"
           />
         </div>
@@ -68,8 +68,8 @@ export function AnalyticsFilters({
           </label>
           <Combobox
             options={filterOptions.sources}
-            value={filters.sourceName || ''}
-            onChange={(val) => onFilterChange('sourceName', val)}
+            value={filters.sourceName || ""}
+            onChange={(val) => onFilterChange("sourceName", val)}
             placeholder="All Sources"
           />
         </div>
@@ -81,8 +81,8 @@ export function AnalyticsFilters({
           </label>
           <Combobox
             options={filterOptions.companies}
-            value={filters.companyName || ''}
-            onChange={(val) => onFilterChange('companyName', val)}
+            value={filters.companyName || ""}
+            onChange={(val) => onFilterChange("companyName", val)}
             placeholder="All Companies"
           />
         </div>
@@ -96,14 +96,14 @@ export function AnalyticsFilters({
           </label>
           <Combobox
             options={[
-              { value: 'open_to_apply', label: 'Open To Apply' },
-              { value: 'applied', label: 'Applied' },
-              { value: 'expired', label: 'Expired' },
-              { value: 'not_eligible', label: 'Not Eligible' },
-              { value: 'review_pending', label: 'Review Pending' }
+              { value: "open_to_apply", label: "Open To Apply" },
+              { value: "applied", label: "Applied" },
+              { value: "expired", label: "Expired" },
+              { value: "not_eligible", label: "Not Eligible" },
+              { value: "review_pending", label: "Review Pending" },
             ]}
-            value={filters.status || ''}
-            onChange={(val) => onFilterChange('status', val)}
+            value={filters.status || ""}
+            onChange={(val) => onFilterChange("status", val)}
             placeholder="All Statuses"
           />
         </div>

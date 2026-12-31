@@ -1,23 +1,17 @@
 import * as React from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Award,
   Briefcase,
   Code2,
-  FileJson,
-  FileText,
   FolderGit2,
-  GitBranch,
   GraduationCap,
   Lock,
-  MessageSquareCode,
   RefreshCw,
   ShieldCheck,
   Sliders,
-  SlidersHorizontal,
   Sparkles,
   UserCircle2,
-  Workflow,
-  Wrench,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { PageContainer, PageHeader } from "@/components/PageLayout";
@@ -33,88 +27,89 @@ import {
   type ValidateProfileResponse,
 } from "@/api/profileManagement";
 import { cn, getApiErrorMessage } from "@/lib/utils";
-import { SubTabBar } from "./components/FieldPrimitives";
+import { SubTabBar } from "@/components/SubTabBar";
 import { OverviewTab } from "./components/OverviewTab";
 import { ProfileChatTab } from "./components/ProfileChatTab";
 import { EducationEditor, IdentityEditor, PreferencesEditor, PrivateEditor } from "./components/CoreEditors";
 import { AchievementsEditor, ExperienceEditor, ProjectsEditor } from "./components/CareerEditors";
 import { SkillsEditor } from "./components/SkillsEditor";
-import {
-  AutoApplyRulesEditor,
-  CommunicationRulesEditor,
-  JobRulesEditor,
-  TracksEditor,
-  WorkflowPoliciesEditor,
-} from "./components/RulesEditors";
-import { ExamplesAndSchemasTab } from "./components/TemplatesAndFilesTab";
-import { ResumesHubTab, type ResumeHubSection } from "./components/ResumesHubTab";
 
-type PrimaryTab =
-  | "overview"
-  | "chat"
-  | "personal"
-  | "career"
-  | "preferences"
-  | "resumes"
-  | "rules"
-  | "files";
-
+type PrimaryTab = "overview" | "chat" | "personal" | "career" | "preferences";
 type PersonalSubTab = "contact" | "private";
 type CareerSubTab = "experience" | "projects" | "skills" | "education" | "achievements";
-type RulesSubTab = "job_rules" | "tracks" | "auto_apply_rules" | "communication_rules" | "workflow_policies";
+
+const VALID_PRIMARY_TABS: PrimaryTab[] = ["overview", "chat", "personal", "career", "preferences"];
+const VALID_CAREER_TABS: CareerSubTab[] = ["experience", "projects", "skills", "education", "achievements"];
 
 interface NavItem {
   id: PrimaryTab;
   label: string;
   hint: string;
-  group: "Profile" | "Workspace";
   icon: React.ComponentType<{ className?: string }>;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: "overview", label: "Overview", hint: "Full profile summary", group: "Profile", icon: ShieldCheck },
-  { id: "chat", label: "Profile Chat", hint: "Ask & update via chat", group: "Profile", icon: Sparkles },
-  { id: "personal", label: "Personal Info", hint: "Contact, private & salary", group: "Profile", icon: UserCircle2 },
-  { id: "career", label: "Career & Skills", hint: "Experience, projects, skills", group: "Profile", icon: Briefcase },
-  { id: "preferences", label: "Preferences", hint: "Work modes & locations", group: "Profile", icon: Sliders },
-
-  { id: "resumes", label: "Resumes", hint: "Preview, PDFs, layout & guide", group: "Workspace", icon: FileText },
-  { id: "rules", label: "Rules & Automation", hint: "Filters, auto-apply & email", group: "Workspace", icon: SlidersHorizontal },
-  { id: "files", label: "Advanced Files", hint: "Docs, schemas & examples", group: "Workspace", icon: FileJson },
+  { id: "overview", label: "Overview", hint: "Full profile summary", icon: ShieldCheck },
+  { id: "chat", label: "Profile Chat", hint: "Ask & update via chat", icon: Sparkles },
+  { id: "personal", label: "Personal Info", hint: "Contact, private & salary", icon: UserCircle2 },
+  { id: "career", label: "Career & Skills", hint: "Experience, projects, skills", icon: Briefcase },
+  { id: "preferences", label: "Preferences", hint: "Work modes & locations", icon: Sliders },
 ];
 
-const GROUPS: NavItem["group"][] = ["Profile", "Workspace"];
-
 export function ProfileManagement() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data: overview, isLoading, error, refetch, isFetching } = useProfileOverview();
 
-  const [activeTab, setActiveTab] = React.useState<PrimaryTab>(() => {
+  const rawTab = searchParams.get("tab") as PrimaryTab | null;
+  const rawSection = searchParams.get("section");
+
+  const storedTab = React.useMemo<PrimaryTab>(() => {
     try {
       const saved = window.sessionStorage.getItem("jobora.profile.activeTab");
-      const valid: PrimaryTab[] = ["overview", "chat", "personal", "career", "preferences", "resumes", "rules", "files"];
-      if (saved && valid.includes(saved as PrimaryTab)) return saved as PrimaryTab;
+      if (saved && VALID_PRIMARY_TABS.includes(saved as PrimaryTab)) return saved as PrimaryTab;
     } catch {
       // Ignore storage access errors
     }
     return "overview";
-  });
+  }, []);
 
-  React.useEffect(() => {
-    try {
-      window.sessionStorage.setItem("jobora.profile.activeTab", activeTab);
-    } catch {
-      // Ignore storage access errors
-    }
-  }, [activeTab]);
-  const [personalSection, setPersonalSection] = React.useState<PersonalSubTab>("contact");
-  const [careerSection, setCareerSection] = React.useState<CareerSubTab>("experience");
-  const [rulesSection, setRulesSection] = React.useState<RulesSubTab>("job_rules");
-  const [resumeSection, setResumeSection] = React.useState<ResumeHubSection>("templates");
-  const [filesTarget, setFilesTarget] = React.useState<{
-    group: "examples" | "schemas" | "manifest" | "generated" | "docs";
-    path: string;
-  } | null>(null);
+  const activeTab: PrimaryTab =
+    rawTab && VALID_PRIMARY_TABS.includes(rawTab) ? rawTab : storedTab;
+
+  const personalSection: PersonalSubTab =
+    activeTab === "personal" && rawSection === "private" ? "private" : "contact";
+
+  const careerSection: CareerSubTab =
+    activeTab === "career" && rawSection && VALID_CAREER_TABS.includes(rawSection as CareerSubTab)
+      ? (rawSection as CareerSubTab)
+      : "experience";
+
+  const setActiveTab = React.useCallback(
+    (next: PrimaryTab, section?: string) => {
+      const params: Record<string, string> = {};
+      if (next !== "overview") params.tab = next;
+      if (section) params.section = section;
+      setSearchParams(params, { replace: true });
+      try {
+        window.sessionStorage.setItem("jobora.profile.activeTab", next);
+      } catch {
+        // Ignore storage access errors
+      }
+    },
+    [setSearchParams]
+  );
+
+  const setPersonalSection = React.useCallback(
+    (next: PersonalSubTab) => setActiveTab("personal", next === "contact" ? undefined : next),
+    [setActiveTab]
+  );
+
+  const setCareerSection = React.useCallback(
+    (next: CareerSubTab) => setActiveTab("career", next === "experience" ? undefined : next),
+    [setActiveTab]
+  );
 
   const [validationResult, setValidationResult] = React.useState<ValidateProfileResponse | null>(null);
   const [isValidating, setIsValidating] = React.useState(false);
@@ -168,62 +163,35 @@ export function ProfileManagement() {
     }
   };
 
-  const handleNavigate = (
-    tabId: string,
-    target?: { group: "examples" | "schemas" | "manifest" | "generated" | "docs"; path: string }
-  ) => {
-    if (target) setFilesTarget(target);
-
+  const handleNavigate = (tabId: string) => {
     if (tabId === "identity" || tabId === "personal") {
-      setPersonalSection("contact");
       setActiveTab("personal");
       return;
     }
     if (tabId === "private") {
-      setPersonalSection("private");
-      setActiveTab("personal");
+      setActiveTab("personal", "private");
       return;
     }
 
-    const careerMap: Record<string, CareerSubTab> = {
-      experience: "experience",
-      projects: "projects",
-      skills: "skills",
-      education: "education",
-      achievements: "achievements",
-    };
-    if (tabId in careerMap) {
-      setCareerSection(careerMap[tabId]);
-      setActiveTab("career");
+    if (VALID_CAREER_TABS.includes(tabId as CareerSubTab)) {
+      setActiveTab("career", tabId === "experience" ? undefined : tabId);
       return;
     }
 
-    const resumeMap: Record<string, ResumeHubSection> = {
-      templates: "templates",
-      resumes: "created",
-      resume_layout_rules: "layout",
-      resume_creation_rules_md: "guide",
-    };
-    if (tabId in resumeMap) {
-      setResumeSection(resumeMap[tabId]);
-      setActiveTab("resumes");
+    if (tabId === "templates") {
+      navigate("/resumes?tab=templates");
+      return;
+    }
+    if (tabId === "resumes") {
+      navigate("/resumes?tab=created");
+      return;
+    }
+    if (tabId === "tracks") {
+      navigate("/settings?tab=tracks");
       return;
     }
 
-    const rulesMap: Record<string, RulesSubTab> = {
-      job_rules: "job_rules",
-      tracks: "tracks",
-      auto_apply_rules: "auto_apply_rules",
-      communication_rules: "communication_rules",
-      workflow_policies: "workflow_policies",
-    };
-    if (tabId in rulesMap) {
-      setRulesSection(rulesMap[tabId]);
-      setActiveTab("rules");
-      return;
-    }
-
-    if (tabId === "preferences" || tabId === "files" || tabId === "overview" || tabId === "chat") {
+    if (tabId === "preferences" || tabId === "overview" || tabId === "chat") {
       setActiveTab(tabId);
       return;
     }
@@ -231,14 +199,13 @@ export function ProfileManagement() {
     setActiveTab("overview");
   };
 
-  const availableTemplates = (overview?.templates ?? []).map((t) => t.path);
   const errorCount = (validationResult ?? overview?.health)?.errors?.length ?? 0;
 
   return (
     <PageContainer className="max-w-[1440px]">
       <PageHeader
-        title="Profile Management"
-        description="View and manage your profile, career history, preferences, resumes, and automation rules."
+        title="Profile"
+        description="Manage your candidate profile, career history, skills, work preferences, and profile assistant."
         icon={UserCircle2}
         actions={
           <>
@@ -282,74 +249,65 @@ export function ProfileManagement() {
 
       {isLoading ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <Skeleton className="lg:col-span-3 h-[420px] rounded-xl" />
+          <Skeleton className="lg:col-span-3 h-[340px] rounded-xl" />
           <Skeleton className="lg:col-span-9 h-[520px] rounded-xl" />
         </div>
       ) : error || !overview ? (
         <ErrorBanner
           variant="panel"
-          title="Unable to load Profile Management"
+          title="Unable to load Profile"
           message={getApiErrorMessage(error, "Backend profile management API returned an error.")}
           onRetry={() => void refetch()}
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Clean 7-item Sidebar */}
-          <aside className="lg:col-span-3 rounded-xl border border-border/70 bg-card/90 p-3 space-y-4 lg:sticky lg:top-4 shadow-xs">
-            {GROUPS.map((group) => {
-              const items = NAV_ITEMS.filter((i) => i.group === group);
-              return (
-                <div key={group} className="space-y-1">
-                  <div className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                    {group}
-                  </div>
-                  {items.map((item) => {
-                    const active = activeTab === item.id;
-                    const badge =
-                      item.id === "overview" && errorCount > 0
-                        ? { text: `${errorCount}!`, destructive: true }
-                        : item.id === "resumes"
-                          ? { text: String(overview.summaryCounts.resumes_total ?? 0), destructive: false }
-                          : null;
+          {/* Focused 5-item Profile Sidebar */}
+          <aside className="lg:col-span-3 rounded-xl border border-border/70 bg-card/90 p-3 space-y-1 lg:sticky lg:top-4 shadow-xs">
+            <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              Profile
+            </div>
+            {NAV_ITEMS.map((item) => {
+              const active = activeTab === item.id;
+              const badge =
+                item.id === "overview" && errorCount > 0
+                  ? { text: `${errorCount}!`, destructive: true }
+                  : null;
 
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setActiveTab(item.id)}
-                        className={cn(
-                          "w-full flex items-center justify-between gap-2 px-2.5 py-2.5 rounded-lg text-left transition-colors cursor-pointer",
-                          active
-                            ? "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
-                            : "text-foreground/85 hover:bg-muted/60"
-                        )}
-                      >
-                        <span className="flex items-start gap-2.5 min-w-0">
-                          <item.icon
-                            className={cn(
-                              "w-4 h-4 shrink-0 mt-0.5",
-                              active ? "text-indigo-600 dark:text-indigo-400" : "text-muted-foreground"
-                            )}
-                          />
-                          <span className="min-w-0">
-                            <span className="block text-xs font-semibold leading-tight">{item.label}</span>
-                            <span className="block text-[10px] text-muted-foreground leading-tight mt-0.5 truncate">
-                              {item.hint}
-                            </span>
-                          </span>
-                        </span>
-                        {badge && (
-                          <Badge
-                            variant={badge.destructive ? "destructive" : "secondary"}
-                            className="text-[10px] px-1.5 py-0 h-4 font-mono shrink-0"
-                          >
-                            {badge.text}
-                          </Badge>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={cn(
+                    "w-full flex items-center justify-between gap-2 px-2.5 py-2.5 rounded-lg text-left transition-colors cursor-pointer",
+                    active
+                      ? "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
+                      : "text-foreground/85 hover:bg-muted/60"
+                  )}
+                >
+                  <span className="flex items-start gap-2.5 min-w-0">
+                    <item.icon
+                      className={cn(
+                        "w-4 h-4 shrink-0 mt-0.5",
+                        active ? "text-indigo-600 dark:text-indigo-400" : "text-muted-foreground"
+                      )}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold leading-tight">{item.label}</span>
+                      <span className="block text-[10px] text-muted-foreground leading-tight mt-0.5 truncate">
+                        {item.hint}
+                      </span>
+                    </span>
+                  </span>
+                  {badge && (
+                    <Badge
+                      variant={badge.destructive ? "destructive" : "secondary"}
+                      className="text-[10px] px-1.5 py-0 h-4 font-mono shrink-0"
+                    >
+                      {badge.text}
+                    </Badge>
+                  )}
+                </button>
               );
             })}
           </aside>
@@ -456,76 +414,6 @@ export function ProfileManagement() {
             )}
 
             {activeTab === "preferences" && <PreferencesEditor />}
-
-            {activeTab === "resumes" && (
-              <ResumesHubTab
-                overview={overview}
-                availableTemplates={availableTemplates}
-                section={resumeSection}
-                onSectionChange={setResumeSection}
-                onOverviewRefresh={refreshOverview}
-              />
-            )}
-
-            {activeTab === "rules" && (
-              <>
-                <SubTabBar
-                  value={rulesSection}
-                  onChange={setRulesSection}
-                  tabs={[
-                    {
-                      id: "job_rules",
-                      label: "Job Filters",
-                      description: "Experience ceiling, domains, blacklist, expected CTC, classifier, and locations",
-                      icon: SlidersHorizontal,
-                    },
-                    {
-                      id: "tracks",
-                      label: "Track Rules",
-                      description: "Role-matching priorities, fallback track, headlines, signals, and eligibility policies",
-                      icon: GitBranch,
-                      badge: overview.summaryCounts.tracks ?? 0,
-                    },
-                    {
-                      id: "auto_apply_rules",
-                      label: "Auto-Apply",
-                      description: "Question-matching rules and live form question tester",
-                      icon: Wrench,
-                      badge: overview.summaryCounts.auto_apply_rules ?? 0,
-                    },
-                    {
-                      id: "communication_rules",
-                      label: "Communication",
-                      description: "Email signatures, Q&A rules, banned phrases, and sharing policy",
-                      icon: MessageSquareCode,
-                    },
-                    {
-                      id: "workflow_policies",
-                      label: "Workflow",
-                      description: "Automation toggles, match thresholds, portal limits, and staleness checks",
-                      icon: Workflow,
-                    },
-                  ]}
-                />
-                {rulesSection === "job_rules" && <JobRulesEditor />}
-                {rulesSection === "tracks" && <TracksEditor availableTemplates={availableTemplates} />}
-                {rulesSection === "auto_apply_rules" && <AutoApplyRulesEditor />}
-                {rulesSection === "communication_rules" && <CommunicationRulesEditor />}
-                {rulesSection === "workflow_policies" && <WorkflowPoliciesEditor />}
-              </>
-            )}
-
-            {activeTab === "files" && (
-              <ExamplesAndSchemasTab
-                key={`${filesTarget?.group ?? "docs"}::${filesTarget?.path ?? ""}`}
-                overview={overview}
-                isExporting={isExporting}
-                onExportSummary={() => void handleExportSummary()}
-                onOverviewRefresh={refreshOverview}
-                initialGroup={filesTarget?.group}
-                initialPath={filesTarget?.path}
-              />
-            )}
           </section>
         </div>
       )}

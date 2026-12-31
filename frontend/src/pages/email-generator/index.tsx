@@ -190,8 +190,8 @@ export function EmailGenerator() {
   return (
     <PageContainer className="space-y-5">
       <PageHeader
-        title="Email Generator"
-        description="Paste any job details in one box to extract info and generate a short, professional email."
+        title="Outreach Emails"
+        description="Paste any job or recruiter details to draft a concise outreach email with a suggested resume."
         icon={Mail}
       />
 

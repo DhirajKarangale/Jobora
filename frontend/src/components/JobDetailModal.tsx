@@ -18,9 +18,10 @@ import {
   Wrench,
   Sparkles,
   Clock,
+  Calendar,
   FileText,
   ListChecks,
-  Layers
+  Layers,
 } from "lucide-react";
 
 interface JobDetailModalProps {
@@ -56,17 +57,24 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
           <DialogTitle className="text-xl sm:text-2xl font-bold text-foreground leading-snug pr-6">
             {jobTitle}
           </DialogTitle>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-1">
             <DialogDescription className="text-xs sm:text-sm text-indigo-500 font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <Building2 className="w-4 h-4 shrink-0 text-indigo-500" />
               {job.companyName || "Unknown Company"}
             </DialogDescription>
             {job.addedDate && (
-              <div className="text-xs text-muted-foreground/80 font-medium whitespace-nowrap shrink-0">
-                {new Date(job.addedDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground/80 font-medium whitespace-nowrap shrink-0">
+                <Calendar className="w-3.5 h-3.5" />
+                {new Date(job.addedDate).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
               </div>
             )}
             <JobStatusBadge status={job.status} />
+            {job.status === "applied" && job.appliedDate && (
+              <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 px-2 py-0.5 text-[10px]">
+                {job.isAutoApply ? "Auto Applied" : "Manual Applied"}:{" "}
+                {new Date(job.appliedDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+              </Badge>
+            )}
           </div>
           {((job.fitResume && job.fitResume !== "NONE") || (sections.matchTier === "HIGH" && resumeMatchScore === null) || resumeMatchScore !== null || selectionProbability !== null || shortlistingChances || matchedRole) && (
             <div className="flex flex-wrap items-center gap-2 mt-2 min-w-0">
@@ -172,11 +180,15 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
             </div>
 
             {sections.eligibilityReason && (
-              <div className={`p-3.5 rounded-xl border text-xs leading-relaxed ${
-                sections.matchTier === "STRETCH"
-                  ? "bg-amber-500/5 border-amber-500/25 text-foreground/90"
-                  : "bg-indigo-500/5 border-indigo-500/20 text-foreground/90"
-              }`}>
+              <div
+                className={`p-3.5 rounded-xl border text-xs leading-relaxed ${
+                  sections.matchTier === "NO"
+                    ? "bg-orange-500/5 border-orange-500/25 text-foreground/90"
+                    : sections.matchTier === "STRETCH"
+                      ? "bg-amber-500/5 border-amber-500/25 text-foreground/90"
+                      : "bg-indigo-500/5 border-indigo-500/20 text-foreground/90"
+                }`}
+              >
                 <span className="font-bold uppercase tracking-wider text-[10px] text-muted-foreground block mb-1">
                   AI Evaluation Note
                 </span>
@@ -310,7 +322,6 @@ export function JobDetailModal({ job, open, onOpenChange }: JobDetailModalProps)
               <Globe className="w-3 h-3 mr-1 inline" />
               {job.sourceName || "Unknown Portal"}
             </Badge>
-            {/* <span className="text-muted-foreground font-mono text-[11px]">ID: {job.id}</span> */}
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-1.5">

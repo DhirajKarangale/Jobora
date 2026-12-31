@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Job, JobStatus } from "@/types";
 import { useJobs } from "@/api/queries";
 import { JobCard } from "./components/JobCard";
-import { JobDetailModal } from "./components/JobDetailModal";
+import { JobDetailModal } from "@/components/JobDetailModal";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -33,8 +33,8 @@ export function JobGrid() {
   return (
     <PageContainer>
       <PageHeader
-        title="Eligible Opportunities"
-        description="Fetch and view AI-matched eligible jobs."
+        title="Eligible Jobs"
+        description="Review and apply to AI-matched eligible job opportunities."
         icon={Briefcase}
         actions={
           <Button

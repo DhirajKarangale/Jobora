@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { FilePlus2, Wifi, WifiOff } from "lucide-react";
+import { FilePlus2 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ListPanelSkeleton } from "@/components/LoadingState";
 import { PageContainer, PageHeader } from "@/components/PageLayout";
@@ -56,7 +56,11 @@ function WorkflowDetailSkeleton() {
   );
 }
 
-export function ResumeCreation() {
+export function ResumeBuilderContent({
+  onConnectionChange,
+}: {
+  onConnectionChange?: (connected: boolean) => void;
+}) {
   const {
     workflows,
     isLoading,
@@ -78,6 +82,10 @@ export function ResumeCreation() {
     isUpdatingJobStatus,
     updatingJobStatusWorkflowId,
   } = useResumeCreationWorkflows();
+
+  useEffect(() => {
+    onConnectionChange?.(sseConnected);
+  }, [sseConnected, onConnectionChange]);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -121,25 +129,7 @@ export function ResumeCreation() {
   };
 
   return (
-    <PageContainer>
-      <PageHeader
-        title="Resume Creation"
-        description="Create tailored resumes for external job opportunities using Jobora's multi-agent evaluation & optimization pipeline."
-        icon={FilePlus2}
-        actions={
-          <div
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${
-              sseConnected
-                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25"
-                : "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25"
-            }`}
-          >
-            {sseConnected ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-            {sseConnected ? "Live Updates Connected" : "Reconnecting..."}
-          </div>
-        }
-      />
-
+    <div className="space-y-6">
       {/* Summary Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
         <div className="bg-card p-4 rounded-2xl border border-border shadow-sm">
@@ -240,6 +230,19 @@ export function ResumeCreation() {
           }
         />
       )}
+    </div>
+  );
+}
+
+export function ResumeCreation() {
+  return (
+    <PageContainer>
+      <PageHeader
+        title="Resume Builder"
+        description="Create tailored resumes for external job opportunities using Jobora's multi-agent evaluation & optimization pipeline."
+        icon={FilePlus2}
+      />
+      <ResumeBuilderContent />
     </PageContainer>
   );
 }

@@ -5,7 +5,7 @@ export function AnalyticsHeader() {
   return (
     <PageHeader
       title="Analytics"
-      description="Monitor job scraping metrics and your application progress over time."
+      description="Track job discovery volume, pipeline conversion, portal performance, and application trends."
       icon={BarChart3}
     />
   );

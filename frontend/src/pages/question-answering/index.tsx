@@ -147,8 +147,8 @@ export function QuestionAnswering() {
   return (
     <PageContainer className="space-y-5">
       <PageHeader
-        title="Question Answering"
-        description="Submit a job description once to reuse it across every question, or ask directly using your profile."
+        title="Application Q&A"
+        description="Draft tailored answers to job application and recruiter questions using your profile and an optional JD."
         icon={MessageSquareText}
       />
 
