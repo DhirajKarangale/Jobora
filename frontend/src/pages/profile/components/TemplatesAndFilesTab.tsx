@@ -19,6 +19,7 @@ import { cn, getApiErrorMessage } from "@/lib/utils";
 import { SectionCard } from "./FieldPrimitives";
 import { RawCodeEditor } from "./RawCodeEditor";
 import { MarkdownRenderer } from "./MarkdownRenderer";
+import { ResumeDocumentPreview, ResumeVisualEditor } from "./ResumeDocumentPreview";
 
 function TextFileEditor({
   filePath,
@@ -39,6 +40,7 @@ function TextFileEditor({
   const [baseline, setBaseline] = React.useState("");
   const [status, setStatus] = React.useState<{ type: "success" | "error"; message: string } | null>(null);
   const [mdMode, setMdMode] = React.useState<"preview" | "split" | "edit">("preview");
+  const [texMode, setTexMode] = React.useState<"preview" | "visual" | "split" | "source">("preview");
 
   const keyRef = React.useRef("");
   const fileKey = fileRes ? `${fileRes.path}::${fileRes.updatedAt ?? ""}` : "";
@@ -113,6 +115,66 @@ function TextFileEditor({
         </div>
         <div className="flex items-center gap-1.5 flex-wrap">
           {extraActions}
+          {language === "latex" && (
+            <div className="inline-flex rounded-lg border border-border/60 p-0.5 bg-muted/40">
+              <button
+                type="button"
+                onClick={() => setTexMode("preview")}
+                className={cn(
+                  "px-2 py-1 rounded-md text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer",
+                  texMode === "preview"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Eye className="w-3 h-3" />
+                PDF Preview
+              </button>
+              {writable && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setTexMode("visual")}
+                    className={cn(
+                      "px-2 py-1 rounded-md text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer",
+                      texMode === "visual"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Pencil className="w-3 h-3" />
+                    Visual Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTexMode("split")}
+                    className={cn(
+                      "px-2 py-1 rounded-md text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer",
+                      texMode === "split"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Columns2 className="w-3 h-3" />
+                    Split
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setTexMode("source")}
+                className={cn(
+                  "px-2 py-1 rounded-md text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer",
+                  texMode === "source"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <FileCode2 className="w-3 h-3" />
+                LaTeX
+              </button>
+            </div>
+          )}
           {language === "markdown" && (
             <div className="inline-flex rounded-lg border border-border/60 p-0.5 bg-muted/40">
               <button
@@ -213,7 +275,31 @@ function TextFileEditor({
         </div>
       </div>
 
-      {language === "markdown" && mdMode === "preview" ? (
+      {language === "latex" && texMode === "preview" ? (
+        <ResumeDocumentPreview
+          source={draft}
+          title={filePath.split("/").pop() || "Resume"}
+        />
+      ) : language === "latex" && texMode === "visual" && writable ? (
+        <ResumeVisualEditor
+          source={draft}
+          onChange={setDraft}
+          readOnly={!writable}
+        />
+      ) : language === "latex" && texMode === "split" && writable ? (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+          <RawCodeEditor
+            value={draft}
+            onChange={setDraft}
+            language="latex"
+            minHeight="660px"
+          />
+          <ResumeDocumentPreview
+            source={draft}
+            title={filePath.split("/").pop() || "Resume"}
+          />
+        </div>
+      ) : language === "markdown" && mdMode === "preview" ? (
         <div className="rounded-xl border border-border/70 bg-card p-6 shadow-xs">
           <MarkdownRenderer content={draft} />
         </div>
@@ -266,7 +352,8 @@ export function ResumeTemplatesTab({
   onOverviewRefresh: () => void;
 }) {
   const templates = overview.templates ?? [];
-  const [selectedPath, setSelectedPath] = React.useState<string | null>(templates[0]?.path ?? null);
+  const defaultTemplate = templates.find((t) => !t.isMasterTemplate) ?? templates[0] ?? null;
+  const [selectedPath, setSelectedPath] = React.useState<string | null>(defaultTemplate?.path ?? null);
   const [newName, setNewName] = React.useState("");
   const [creating, setCreating] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
@@ -274,7 +361,7 @@ export function ResumeTemplatesTab({
 
   const activePath = templates.some((t) => t.path === selectedPath)
     ? selectedPath
-    : (templates[0]?.path ?? null);
+    : (defaultTemplate?.path ?? null);
   const selectedMeta = templates.find((t) => t.path === activePath) ?? null;
 
   const handleCreate = async () => {
@@ -303,8 +390,8 @@ export function ResumeTemplatesTab({
   return (
     <div className="space-y-4">
       <SectionCard
-        title={`LuaLaTeX Resume Templates (${templates.length})`}
-        description="Edit master_template.tex and all track-linked .tex templates directly. New templates clone master_template.tex for formatting parity."
+        title={`Resume Preview & Templates (${templates.length})`}
+        description="Preview your resumes in a PDF-like document view. Switch between PDF Preview, Visual Edit, Split (live preview + LaTeX), and raw LaTeX — then save directly to disk."
         actions={
           <div className="flex items-center gap-1.5">
             <Input

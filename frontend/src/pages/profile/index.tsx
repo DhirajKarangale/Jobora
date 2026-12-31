@@ -65,10 +65,10 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: "overview", label: "Overview & Health", group: "General", icon: ShieldCheck, keywords: "health validate summary hash" },
+  { id: "overview", label: "Overview", group: "General", icon: ShieldCheck, keywords: "general summary identity profile health validate hash" },
 
   { id: "identity", label: "Personal & Contact", group: "Core Profile", icon: UserCircle2, keywords: "name email phone links location summary" },
-  { id: "private", label: "Private & Sensitive", group: "Core Profile", icon: Lock, keywords: "pii dob address ctc notice lwd eeo declarations portal sharing" },
+  { id: "private", label: "Private Information", group: "Core Profile", icon: Lock, keywords: "pii dob address ctc salary notice lwd eeo declarations portal sharing" },
   { id: "experience", label: "Experience", group: "Core Profile", icon: Briefcase, keywords: "roles employers systems bullets evidence" },
   { id: "projects", label: "Projects", group: "Core Profile", icon: FolderGit2, keywords: "portfolio urls highlights proof" },
   { id: "skills", label: "Skills Taxonomy", group: "Core Profile", icon: Code2, keywords: "owned non-owned aliases synonyms clusters catalog" },
@@ -84,7 +84,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "resume_creation_rules_md", label: "Creation Guide (.md)", group: "Rules & Config", icon: BookOpen, keywords: "lualatex markdown rules formatting" },
   { id: "workflow_policies", label: "Workflow Policies", group: "Rules & Config", icon: Workflow, keywords: "thresholds automation limits staleness toggles" },
 
-  { id: "templates", label: "Resume Templates (.tex)", group: "Resumes & Files", icon: FileCode2, keywords: "master_template latex tex track templates" },
+  { id: "templates", label: "Resume & Templates", group: "Resumes & Files", icon: FileCode2, keywords: "preview pdf master_template latex tex track templates edit" },
   { id: "resumes", label: "Created Resumes", group: "Resumes & Files", icon: FileCheck2, keywords: "pdf generated external download preview" },
   { id: "files", label: "Examples, Schemas & Docs", group: "Resumes & Files", icon: FileJson, keywords: "example json schema manifest profile_summary readme docs markdown" },
 ];
@@ -168,7 +168,7 @@ export function ProfileManagement() {
     <PageContainer className="max-w-[1440px]">
       <PageHeader
         title="Profile Management"
-        description="Single unified editor for all personal details, private data, career evidence, rules, requirements, templates, examples, and created resumes."
+        description="Manage your personal details, private information, career profile, rules, resume preview & templates, and generated resumes."
         icon={UserCircle2}
         actions={
           <>

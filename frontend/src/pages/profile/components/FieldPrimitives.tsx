@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { AccordionItem } from "./AccordionGroup";
 
 export interface SelectOption {
   value: string;
@@ -176,8 +177,8 @@ export function FormField({
 }
 
 /**
- * Masked-by-default input with an individual eye button to reveal/hide its value.
- * Supports optional global reveal state while letting each field be toggled independently.
+ * Password-style masked input with an eye icon embedded inside the right side of the container.
+ * Used for salary and notice period fields in Private Information.
  */
 export function SensitiveInput({
   value,
@@ -208,54 +209,44 @@ export function SensitiveInput({
   mono?: boolean;
   disabled?: boolean;
 }) {
-  const hasValue = value !== null && value !== undefined && String(value) !== "";
+  const stringVal = value === null || value === undefined ? "" : String(value);
 
   return (
-    <div className={cn("relative flex items-center gap-1.5", className)}>
-      {revealed ? (
-        <Input
-          type={inputType}
-          value={value ?? ""}
-          min={min}
-          max={max}
-          step={step}
-          disabled={disabled}
-          placeholder={placeholder}
-          aria-label={ariaLabel}
-          onChange={(e) => onChange(e.target.value)}
-          className={cn("h-8 text-xs flex-1 min-w-0", mono && "font-mono")}
-        />
-      ) : (
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={onToggleReveal}
-          title={disabled ? "Disabled" : "Click eye icon to reveal and edit"}
-          aria-label={ariaLabel ? `Reveal ${ariaLabel}` : "Reveal value"}
-          className={cn(
-            "h-8 flex-1 min-w-0 rounded-md border border-input bg-muted/40 px-2.5 text-left text-xs flex items-center justify-between gap-2 transition-colors",
-            disabled ? "opacity-50 cursor-not-allowed" : "hover:bg-muted/70 cursor-pointer",
-            hasValue ? "text-foreground/75 tracking-widest font-mono" : "text-muted-foreground italic"
-          )}
-        >
-          <span>{hasValue ? "••••••••••••" : placeholder}</span>
-        </button>
-      )}
-      <Button
+    <div className={cn("relative flex items-center", className)}>
+      <Input
+        type={revealed ? inputType : "password"}
+        value={stringVal}
+        min={revealed ? min : undefined}
+        max={revealed ? max : undefined}
+        step={revealed ? step : undefined}
+        disabled={disabled}
+        readOnly={!revealed && !disabled}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        autoComplete="off"
+        onChange={(e) => {
+          if (revealed && !disabled) onChange(e.target.value);
+        }}
+        className={cn(
+          "h-9 text-xs pr-10 flex-1 min-w-0",
+          mono && "font-mono",
+          !revealed && "tracking-[0.2em] cursor-default select-none",
+          !revealed && !disabled && "bg-muted/30"
+        )}
+      />
+      <button
         type="button"
-        size="icon-sm"
-        variant="outline"
         onClick={onToggleReveal}
         title={revealed ? "Hide value" : "Show value"}
         aria-label={revealed ? `Hide ${ariaLabel || "value"}` : `Show ${ariaLabel || "value"}`}
-        className="h-8 w-8 shrink-0"
+        className="absolute right-1.5 inline-flex items-center justify-center h-7 w-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer"
       >
         {revealed ? (
-          <EyeOff className="w-3.5 h-3.5 text-muted-foreground" />
+          <EyeOff className="w-4 h-4" />
         ) : (
-          <Eye className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+          <Eye className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
         )}
-      </Button>
+      </button>
     </div>
   );
 }
@@ -717,19 +708,22 @@ export function DynamicObjectEditor({
     }
   };
 
+  const humanizeKey = (key: string) =>
+    key
+      .replace(/[_-]+/g, " ")
+      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+
   return (
-    <div className={cn("space-y-2", depth > 0 && "pl-3 border-l-2 border-border/60")}>
+    <div className={cn("space-y-2.5", depth > 0 && "pl-3.5 border-l-2 border-border/50")}>
       {entries.length === 0 && (
         <p className="text-[11px] text-muted-foreground italic">No fields configured.</p>
       )}
       {entries.map(([k, v]) => (
-        <div key={k} className="rounded-lg border border-border/50 bg-background/50 p-2.5 space-y-1.5">
+        <div key={k} className="rounded-lg border border-border/50 bg-background/60 p-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-xs font-semibold font-mono text-foreground/90 break-all">{k}</span>
-              <Badge variant="outline" className="text-[9px] px-1.5 py-0 font-mono text-muted-foreground shrink-0">
-                {v === null ? "null" : Array.isArray(v) ? `array[${v.length}]` : typeof v}
-              </Badge>
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+              <span className="text-xs font-semibold text-foreground">{humanizeKey(k)}</span>
+              <span className="text-[10px] font-mono text-muted-foreground/80">{k}</span>
             </div>
             <button
               type="button"
@@ -738,10 +732,10 @@ export function DynamicObjectEditor({
                 delete next[k];
                 onChange(next);
               }}
-              className="text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
+              className="text-muted-foreground hover:text-destructive cursor-pointer shrink-0 p-0.5 rounded hover:bg-destructive/10"
               title={`Delete ${k}`}
             >
-              <Trash2 className="w-3 h-3" />
+              <Trash2 className="w-3.5 h-3.5" />
             </button>
           </div>
           {v === null ? (
@@ -926,6 +920,114 @@ export function ExtraFieldsCard({
         }}
       />
     </SectionCard>
+  );
+}
+
+export function ExtraFieldsAccordion({
+  data,
+  knownKeys,
+  onChange,
+  title = "Additional Fields",
+  id = "extra_fields",
+}: {
+  data: Record<string, unknown>;
+  knownKeys: readonly string[];
+  onChange: (next: Record<string, unknown>) => void;
+  title?: string;
+  id?: string;
+}) {
+  const known = React.useMemo(() => new Set(knownKeys), [knownKeys]);
+  const extraEntries = Object.entries(data ?? {}).filter(([k]) => !known.has(k));
+  if (extraEntries.length === 0) return null;
+
+  const extraObj = Object.fromEntries(extraEntries);
+  return (
+    <AccordionItem
+      id={id}
+      title={`${title} (${extraEntries.length})`}
+      description="Additional fields found in the source file. Preserved and editable here so nothing is omitted."
+    >
+      <DynamicObjectEditor
+        value={extraObj}
+        onChange={(nextExtra) => {
+          const base: Record<string, unknown> = {};
+          for (const k of Object.keys(data)) {
+            if (known.has(k)) base[k] = data[k];
+          }
+          onChange({ ...base, ...nextExtra });
+        }}
+      />
+    </AccordionItem>
+  );
+}
+
+export function MetaEditorAccordion({
+  meta,
+  onChange,
+  id = "meta",
+}: {
+  meta: ProvenanceMeta;
+  onChange: (next: ProvenanceMeta) => void;
+  id?: string;
+}) {
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <AccordionItem
+      id={id}
+      title="Verification Metadata"
+      description={
+        meta
+          ? `Status: ${meta.status ?? "verified"} · Last verified: ${meta.last_verified || "—"} · Source: ${meta.source || "—"}`
+          : "Verification tracking used for profile health checks."
+      }
+      actions={
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          onClick={() => onChange({ ...meta, last_verified: today })}
+        >
+          <CalendarCheck2 className="w-3 h-3 mr-1" />
+          Verify Today
+        </Button>
+      }
+    >
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+        <FormField label="ID">
+          <Input
+            value={meta.id ?? ""}
+            onChange={(e) => onChange({ ...meta, id: e.target.value })}
+            className="h-8 text-xs font-mono"
+          />
+        </FormField>
+        <FormField label="Status">
+          <ShadcnSelect
+            value={meta.status ?? "verified"}
+            onValueChange={(v) =>
+              onChange({ ...meta, status: v as ProvenanceMeta["status"] })
+            }
+            options={["verified", "unverified", "draft", "deprecated"]}
+            className="w-full"
+            ariaLabel="Status"
+          />
+        </FormField>
+        <FormField label="Last Verified (YYYY-MM-DD)">
+          <Input
+            type="date"
+            value={meta.last_verified ?? ""}
+            onChange={(e) => onChange({ ...meta, last_verified: e.target.value })}
+            className="h-8 text-xs font-mono"
+          />
+        </FormField>
+        <FormField label="Source">
+          <Input
+            value={meta.source ?? ""}
+            onChange={(e) => onChange({ ...meta, source: e.target.value })}
+            className="h-8 text-xs"
+          />
+        </FormField>
+      </div>
+    </AccordionItem>
   );
 }
 
