@@ -86,7 +86,7 @@ const NAV_ITEMS: NavItem[] = [
 
   { id: "templates", label: "Resume Templates (.tex)", group: "Resumes & Files", icon: FileCode2, keywords: "master_template latex tex track templates" },
   { id: "resumes", label: "Created Resumes", group: "Resumes & Files", icon: FileCheck2, keywords: "pdf generated external download preview" },
-  { id: "files", label: "Examples, Schemas & Manifest", group: "Resumes & Files", icon: FileJson, keywords: "example json schema manifest profile_summary" },
+  { id: "files", label: "Examples, Schemas & Docs", group: "Resumes & Files", icon: FileJson, keywords: "example json schema manifest profile_summary readme docs markdown" },
 ];
 
 const GROUPS: NavItem["group"][] = ["General", "Core Profile", "Rules & Config", "Resumes & Files"];
@@ -96,6 +96,10 @@ export function ProfileManagement() {
   const { data: overview, isLoading, error, refetch, isFetching } = useProfileOverview();
 
   const [activeTab, setActiveTab] = React.useState<string>("overview");
+  const [filesTarget, setFilesTarget] = React.useState<{
+    group: "examples" | "schemas" | "manifest" | "generated" | "docs";
+    path: string;
+  } | null>(null);
   const [navSearch, setNavSearch] = React.useState("");
   const [validationResult, setValidationResult] = React.useState<ValidateProfileResponse | null>(null);
   const [isValidating, setIsValidating] = React.useState(false);
@@ -310,7 +314,10 @@ export function ProfileManagement() {
                 onValidate={() => void handleValidate()}
                 isExporting={isExporting}
                 onExportSummary={() => void handleExportSummary()}
-                onNavigate={setActiveTab}
+                onNavigate={(tabId, target) => {
+                  if (target) setFilesTarget(target);
+                  setActiveTab(tabId);
+                }}
               />
             )}
             {activeTab === "identity" && <IdentityEditor />}
@@ -334,10 +341,13 @@ export function ProfileManagement() {
             {activeTab === "resumes" && <CreatedResumesTab onCountChanged={refreshOverview} />}
             {activeTab === "files" && (
               <ExamplesAndSchemasTab
+                key={`${filesTarget?.group ?? "docs"}::${filesTarget?.path ?? ""}`}
                 overview={overview}
                 isExporting={isExporting}
                 onExportSummary={() => void handleExportSummary()}
                 onOverviewRefresh={refreshOverview}
+                initialGroup={filesTarget?.group}
+                initialPath={filesTarget?.path}
               />
             )}
           </section>

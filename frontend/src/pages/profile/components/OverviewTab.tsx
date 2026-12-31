@@ -42,7 +42,7 @@ export function OverviewTab({
   onValidate: () => void;
   isExporting: boolean;
   onExportSummary: () => void;
-  onNavigate: (tabId: string) => void;
+  onNavigate: (tabId: string, fileTarget?: { group: "examples" | "schemas" | "manifest" | "generated" | "docs"; path: string }) => void;
 }) {
   const health = validationResult ?? overview.health;
   const errors = health.errors ?? [];
@@ -67,20 +67,32 @@ export function OverviewTab({
     ...overview.rules,
     ...overview.templates,
     ...overview.examples,
+    ...overview.schemas,
     ...overview.generated,
+    ...(overview.docs ?? []),
     overview.manifest,
   ];
 
-  const mapFileToTab = (file: ProfileFileMeta): string => {
+  const handleOpenFile = (file: ProfileFileMeta) => {
     if (file.group === "core" || file.group === "rules") {
-      if (file.key === "resume_creation_rules_md") return "resume_creation_rules_md";
-      return file.key;
+      onNavigate(file.key === "resume_creation_rules_md" ? "resume_creation_rules_md" : file.key);
+      return;
     }
-    if (file.group === "templates") return "templates";
-    if (file.group === "examples" || file.group === "generated" || file.group === "manifest" || file.group === "schemas") {
-      return "files";
+    if (file.group === "templates") {
+      onNavigate("templates");
+      return;
     }
-    return "overview";
+    if (
+      file.group === "examples" ||
+      file.group === "generated" ||
+      file.group === "manifest" ||
+      file.group === "schemas" ||
+      file.group === "docs"
+    ) {
+      onNavigate("files", { group: file.group, path: file.path });
+      return;
+    }
+    onNavigate("overview");
   };
 
   return (
@@ -139,8 +151,8 @@ export function OverviewTab({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
           <div className="rounded-lg border border-border/60 bg-background/60 p-3">
             <div className="text-muted-foreground font-medium">Active Hash</div>
-            <div className="font-mono text-foreground mt-1 break-all">
-              {overview.profileHash ? overview.profileHash.slice(0, 20) + "..." : "Unavailable"}
+            <div className="font-mono text-[11px] text-foreground mt-1 break-all">
+              {overview.profileHash || "Unavailable"}
             </div>
           </div>
           <div className="rounded-lg border border-border/60 bg-background/60 p-3">
@@ -163,7 +175,7 @@ export function OverviewTab({
               <XCircle className="w-4 h-4" />
               Validation Errors ({errors.length})
             </div>
-            <ul className="list-disc pl-5 text-xs text-destructive/90 space-y-1 max-h-48 overflow-y-auto">
+            <ul className="list-disc pl-5 text-xs text-destructive/90 space-y-1">
               {errors.map((err, i) => (
                 <li key={i} className="break-words">{err}</li>
               ))}
@@ -235,9 +247,9 @@ export function OverviewTab({
                         <FileText className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                       )}
                       <div className="min-w-0">
-                        <div className="font-mono text-[11px] font-medium text-foreground truncate">{f.path}</div>
+                        <div className="font-mono text-[11px] font-medium text-foreground break-all">{f.path}</div>
                         {f.description && (
-                          <div className="text-[10px] text-muted-foreground line-clamp-1">{f.description}</div>
+                          <div className="text-[10px] text-muted-foreground break-words">{f.description}</div>
                         )}
                       </div>
                     </div>
@@ -272,7 +284,7 @@ export function OverviewTab({
                       type="button"
                       size="xs"
                       variant="ghost"
-                      onClick={() => onNavigate(mapFileToTab(f))}
+                      onClick={() => handleOpenFile(f)}
                     >
                       <Layers className="w-3 h-3 mr-1" />
                       Open

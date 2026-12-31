@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
   DynamicObjectEditor,
+  ExtraFieldsCard,
   FormField,
   MetaEditor,
   SectionCard,
@@ -442,7 +443,7 @@ export function JobRulesEditor() {
                   </Button>
                 }
               >
-                <div className="space-y-2 max-h-80 overflow-y-auto pr-1 custom-scrollbar">
+                <div className="space-y-2">
                   {(data.pre_llm_triage?.hard_skip_title_patterns ?? []).map((p, idx) => (
                     <div key={idx} className="flex gap-2 items-center">
                       <Input
@@ -511,7 +512,7 @@ export function JobRulesEditor() {
                   </Button>
                 }
               >
-                <div className="space-y-2 max-h-80 overflow-y-auto pr-1 custom-scrollbar">
+                <div className="space-y-2">
                   {(data.classifier_rules?.non_target_title_patterns ?? []).map((p, idx) => (
                     <div key={idx} className="flex gap-2 items-center">
                       <Input
@@ -670,6 +671,27 @@ export function JobRulesEditor() {
               </FormField>
             </SectionCard>
           )}
+
+          <ExtraFieldsCard
+            data={data}
+            knownKeys={[
+              "meta",
+              "experience_policy",
+              "seniority_hard_reject",
+              "ai_relaxable_seniority_titles",
+              "compatible_domains",
+              "incompatible_domains",
+              "incompatible_primary_stacks",
+              "core_skill_match_min_ratio",
+              "employment_type_catalog",
+              "blacklisted_companies",
+              "pre_llm_triage",
+              "classifier_rules",
+              "portal_search",
+              "location_catalog",
+            ]}
+            onChange={(next) => onChange(next as JobRulesData)}
+          />
 
           <MetaEditor meta={data.meta} onChange={(meta) => onChange({ ...data, meta })} />
         </>
@@ -866,8 +888,29 @@ export function TracksEditor({ availableTemplates }: { availableTemplates: strin
                   }
                 >
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <FormField label="Track ID">
-                      <Input value={track.id} onChange={(e) => updateTrack({ ...track, id: e.target.value })} className="h-8 text-xs font-mono" />
+                    <FormField label="Track ID" hint="Updates key and fallback_track">
+                      <Input
+                        value={track.id}
+                        onChange={(e) => {
+                          const newId = e.target.value.trim();
+                          if (!newId || (newId !== activeId && newId in data.tracks)) {
+                            updateTrack({ ...track, id: e.target.value });
+                            return;
+                          }
+                          const nextTracks: Record<string, TrackSpec> = {};
+                          for (const [k, v] of Object.entries(data.tracks)) {
+                            if (k === activeId) nextTracks[newId] = { ...v, id: newId };
+                            else nextTracks[k] = v;
+                          }
+                          onChange({
+                            ...data,
+                            fallback_track: data.fallback_track === activeId ? newId : data.fallback_track,
+                            tracks: nextTracks,
+                          });
+                          setSelectedTrack(newId);
+                        }}
+                        className="h-8 text-xs font-mono"
+                      />
                     </FormField>
                     <FormField label="Display Name">
                       <Input value={track.display_name} onChange={(e) => updateTrack({ ...track, display_name: e.target.value })} className="h-8 text-xs" />
@@ -983,6 +1026,12 @@ export function TracksEditor({ availableTemplates }: { availableTemplates: strin
                 </SectionCard>
               </>
             )}
+
+            <ExtraFieldsCard
+              data={data}
+              knownKeys={["meta", "fallback_track", "tracks"]}
+              onChange={(next) => onChange(next as TracksData)}
+            />
 
             <MetaEditor meta={data.meta} onChange={(meta) => onChange({ ...data, meta })} />
           </>
@@ -1147,28 +1196,47 @@ export function AutoApplyRulesEditor() {
               title={`Rules (${filtered.length} / ${rules.length})`}
               description="Order matters — rules are evaluated top to bottom."
               actions={
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  onClick={() => {
-                    onChange({
-                      ...data,
-                      rules: [
-                        {
-                          id: `rule_${Date.now()}`,
-                          category: "preferences",
-                          pattern: "",
-                          verification_policy: "manual_review",
-                        },
-                        ...rules,
-                      ],
-                    });
-                    setExpanded((p) => ({ ...p, 0: true }));
-                  }}
-                >
-                  <Plus className="w-3 h-3 mr-1" /> Add Rule
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => {
+                      const allOpen: Record<number, boolean> = {};
+                      rules.forEach((_, i) => {
+                        allOpen[i] = true;
+                      });
+                      setExpanded(allOpen);
+                    }}
+                  >
+                    Expand All
+                  </Button>
+                  <Button type="button" size="xs" variant="ghost" onClick={() => setExpanded({})}>
+                    Collapse All
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      onChange({
+                        ...data,
+                        rules: [
+                          {
+                            id: `rule_${Date.now()}`,
+                            category: "preferences",
+                            pattern: "",
+                            verification_policy: "manual_review",
+                          },
+                          ...rules,
+                        ],
+                      });
+                      setExpanded((p) => ({ ...p, 0: true }));
+                    }}
+                  >
+                    <Plus className="w-3 h-3 mr-1" /> Add Rule
+                  </Button>
+                </>
               }
             >
               <div className="flex flex-wrap gap-2">
@@ -1200,7 +1268,7 @@ export function AutoApplyRulesEditor() {
                 />
               </div>
 
-              <div className="space-y-2 max-h-[600px] overflow-y-auto pr-1 custom-scrollbar">
+              <div className="space-y-2">
                 {filtered.map(({ rule, idx }) => {
                   const isOpen = expanded[idx] ?? false;
                   const updateRule = (next: AutoApplyRule) => {
@@ -1210,17 +1278,31 @@ export function AutoApplyRulesEditor() {
                   };
                   return (
                     <div key={`${rule.id}-${idx}`} className="rounded-lg border border-border/60 bg-background/60 overflow-hidden">
-                      <div className="px-3 py-2 flex items-center justify-between gap-2">
+                      <div className="px-3 py-2 flex items-start justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => setExpanded((p) => ({ ...p, [idx]: !isOpen }))}
-                          className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                          className="flex flex-col items-start gap-1 min-w-0 flex-1 text-left cursor-pointer"
                         >
-                          {isOpen ? <ChevronDown className="w-3.5 h-3.5 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 shrink-0" />}
-                          <span className="text-[10px] font-mono text-muted-foreground w-7">#{idx + 1}</span>
-                          <code className="text-xs font-mono font-bold truncate">{rule.id}</code>
-                          <Badge variant="outline" className="text-[10px]">{rule.category || "—"}</Badge>
-                          <Badge variant="secondary" className="text-[10px]">{rule.verification_policy}</Badge>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {isOpen ? <ChevronDown className="w-3.5 h-3.5 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 shrink-0" />}
+                            <span className="text-[10px] font-mono text-muted-foreground">#{idx + 1}</span>
+                            <code className="text-xs font-mono font-bold break-all">{rule.id}</code>
+                            <Badge variant="outline" className="text-[10px]">{rule.category || "—"}</Badge>
+                            <Badge variant="secondary" className="text-[10px]">{rule.verification_policy}</Badge>
+                          </div>
+                          {!isOpen && (
+                            <div className="pl-5 space-y-0.5 text-[10px] text-muted-foreground w-full break-words">
+                              <div className="font-mono break-all"><strong className="text-foreground/70">pattern:</strong> {rule.pattern || "—"}</div>
+                              <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+                                {rule.value_ref && <span className="font-mono text-indigo-600 dark:text-indigo-400">ref: {rule.value_ref}</span>}
+                                {rule.text_value !== undefined && rule.text_value !== null && <span>text: &ldquo;{rule.text_value}&rdquo;</span>}
+                                {rule.numeric_value !== undefined && rule.numeric_value !== null && <span className="font-mono">num: {rule.numeric_value}</span>}
+                                {rule.dropdown_value && <span>dropdown: {rule.dropdown_value}</span>}
+                                {rule.note && <span className="italic">{rule.note}</span>}
+                              </div>
+                            </div>
+                          )}
                         </button>
                         <div className="flex items-center gap-0.5 shrink-0">
                           <Button type="button" size="icon-xs" variant="ghost" disabled={idx === 0} onClick={() => moveRule(idx, -1)}>
@@ -1325,6 +1407,12 @@ export function AutoApplyRulesEditor() {
                 })}
               </div>
             </SectionCard>
+
+            <ExtraFieldsCard
+              data={data}
+              knownKeys={["meta", "unmatched_policy", "rules"]}
+              onChange={(next) => onChange(next as AutoApplyData)}
+            />
 
             <MetaEditor meta={data.meta} onChange={(meta) => onChange({ ...data, meta })} />
           </>
@@ -1434,6 +1522,7 @@ export function CommunicationRulesEditor() {
             </FormField>
             <FormField label={`Email Banned Phrases (${data.email.banned_phrases?.length ?? 0})`}>
               <TagListEditor
+                splitOnComma={false}
                 values={data.email.banned_phrases ?? []}
                 onChange={(v) => onChange({ ...data, email: { ...data.email, banned_phrases: v } })}
               />
@@ -1457,6 +1546,7 @@ export function CommunicationRulesEditor() {
             </div>
             <FormField label={`Q&A Banned Phrases (${data.qa.banned_phrases?.length ?? 0})`}>
               <TagListEditor
+                splitOnComma={false}
                 values={data.qa.banned_phrases ?? []}
                 onChange={(v) => onChange({ ...data, qa: { ...data.qa, banned_phrases: v } })}
               />
@@ -1536,6 +1626,12 @@ export function CommunicationRulesEditor() {
               ))}
             </div>
           </SectionCard>
+
+          <ExtraFieldsCard
+            data={data}
+            knownKeys={["meta", "email", "qa", "sharing_policy", "plain_english_replacements"]}
+            onChange={(next) => onChange(next as CommunicationData)}
+          />
 
           <MetaEditor meta={data.meta} onChange={(meta) => onChange({ ...data, meta })} />
         </>
@@ -1698,6 +1794,25 @@ export function ResumeLayoutRulesEditor({ availableTemplates }: { availableTempl
               ))}
             </div>
           </SectionCard>
+
+          <ExtraFieldsCard
+            data={data}
+            knownKeys={[
+              "meta",
+              "template_style",
+              "master_template",
+              "required_section_order",
+              "recommended_section_order",
+              "bounds",
+              "safety",
+              "layout_tightening_levels",
+              "condensation_order",
+              "internship_inclusion_policy",
+              "section_rules",
+              "default_lengths",
+            ]}
+            onChange={(next) => onChange(next as ResumeLayoutData)}
+          />
 
           <MetaEditor meta={data.meta} onChange={(meta) => onChange({ ...data, meta })} />
         </>
@@ -1888,6 +2003,12 @@ export function WorkflowPoliciesEditor() {
               </FormField>
             </div>
           </SectionCard>
+
+          <ExtraFieldsCard
+            data={data}
+            knownKeys={["meta", "resume_creation", "reuse_thresholds", "portal_automation", "staleness_thresholds"]}
+            onChange={(next) => onChange(next as WorkflowPoliciesData)}
+          />
 
           <MetaEditor meta={data.meta} onChange={(meta) => onChange({ ...data, meta })} />
         </>

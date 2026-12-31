@@ -10,7 +10,8 @@ export type ProfileFileGroup =
   | "examples"
   | "schemas"
   | "generated"
-  | "manifest";
+  | "manifest"
+  | "docs";
 
 export type ProfileFileKind = "json" | "markdown" | "latex";
 
@@ -43,6 +44,7 @@ export interface ProfileOverviewResponse {
   examples: ProfileFileMeta[];
   schemas: ProfileFileMeta[];
   generated: ProfileFileMeta[];
+  docs?: ProfileFileMeta[];
   manifest: ProfileFileMeta;
   summaryCounts: Record<string, number>;
 }

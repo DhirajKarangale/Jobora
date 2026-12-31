@@ -23,7 +23,7 @@ const AI_DIR = path.resolve(REPO_ROOT, "ai");
 const AI_SRC = path.resolve(AI_DIR, "src");
 const RESUMES_DIR = path.resolve(AI_DIR, "resumes");
 
-export type ProfileFileGroup = "core" | "rules" | "templates" | "examples" | "schemas" | "generated" | "manifest";
+export type ProfileFileGroup = "core" | "rules" | "templates" | "examples" | "schemas" | "generated" | "manifest" | "docs";
 export type ProfileFileKind = "json" | "markdown" | "latex";
 
 interface FileMetaEntry {
@@ -63,6 +63,7 @@ const FILE_DESCRIPTIONS: Record<string, string> = {
   workflow_policies: "Resume creation toggles, reuse thresholds, portal automation settings, and staleness thresholds.",
   manifest: "Central profile file & schema registry.",
   profile_summary_md: "Generated markdown export summarizing profile/core/*.json.",
+  readme_md: "Centralized profile layout guide and quick commands documentation.",
 };
 
 function normalizeRelPath(raw: string): string {
@@ -136,6 +137,9 @@ function isAllowedProfilePath(relPath: string): { allowed: boolean; writable: bo
   const clean = normalizeRelPath(relPath);
   if (clean === "manifest.json") {
     return { allowed: true, writable: true, group: "manifest" };
+  }
+  if (clean === "README.md") {
+    return { allowed: true, writable: true, group: "docs" };
   }
   if (/^core\/[a-zA-Z0-9._-]+\.json$/.test(clean)) {
     const isExample = clean.endsWith(".example.json");
@@ -225,6 +229,7 @@ function buildFilesCatalog(root: string): {
   examples: FileMetaEntry[];
   schemas: FileMetaEntry[];
   generated: FileMetaEntry[];
+  docs: FileMetaEntry[];
   manifest: FileMetaEntry;
   summaryCounts: Record<string, number>;
 } {
@@ -308,6 +313,7 @@ function buildFilesCatalog(root: string): {
   const examples: FileMetaEntry[] = [];
   const schemas: FileMetaEntry[] = [];
   const generated: FileMetaEntry[] = [];
+  const docs: FileMetaEntry[] = [];
 
   // Templates: master first, then all track templates, then any extra .tex files
   const tplDir = path.join(root, "templates", "resume");
@@ -364,6 +370,11 @@ function buildFilesCatalog(root: string): {
     generated.push(makeEntry(k, rel, "generated", false));
   }
 
+  // Docs
+  if (fs.existsSync(path.join(root, "README.md"))) {
+    docs.push(makeEntry("readme_md", "README.md", "docs", true));
+  }
+
   const manifestEntry = makeEntry("manifest", "manifest.json", "manifest", true);
 
   // Summary counts
@@ -394,7 +405,7 @@ function buildFilesCatalog(root: string): {
     // Counts optional if profile fails to load.
   }
 
-  return { core, rules, templates, examples, schemas, generated, manifest: manifestEntry, summaryCounts };
+  return { core, rules, templates, examples, schemas, generated, docs, manifest: manifestEntry, summaryCounts };
 }
 
 function runPythonProfileCli(code: string): { ok: boolean; stdout: string; stderr: string; exitCode: number } {

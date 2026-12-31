@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
+  ExtraFieldsCard,
   FormField,
   MetaEditor,
   SectionCard,
@@ -61,7 +62,7 @@ interface SkillsData extends Record<string, unknown> {
   jd_skill_catalog: JdSkillCatalogEntry[];
 }
 
-const PAGE_SIZE = 25;
+const DEFAULT_PAGE_SIZE = 25;
 
 export function SkillsEditor() {
   const [subTab, setSubTab] = React.useState<
@@ -71,12 +72,9 @@ export function SkillsEditor() {
   const [evFilter, setEvFilter] = React.useState("all");
   const [catFilter, setCatFilter] = React.useState("all");
   const [page, setPage] = React.useState(0);
+  const [pageSize, setPageSize] = React.useState<string>(String(DEFAULT_PAGE_SIZE));
   const [editingIdx, setEditingIdx] = React.useState<number | null>(null);
   const [newFamilyKey, setNewFamilyKey] = React.useState("");
-
-  React.useEffect(() => {
-    setPage(0);
-  }, [search, evFilter, catFilter, subTab]);
 
   return (
     <ProfileFileEditorShell<SkillsData>
@@ -99,9 +97,13 @@ export function SkillsEditor() {
             );
           });
 
-        const totalPages = Math.max(1, Math.ceil(filteredOwned.length / PAGE_SIZE));
+        const numericPageSize = pageSize === "all" ? Math.max(1, filteredOwned.length) : Number(pageSize);
+        const totalPages = pageSize === "all" ? 1 : Math.max(1, Math.ceil(filteredOwned.length / numericPageSize));
         const safePage = Math.min(page, totalPages - 1);
-        const pageSlice = filteredOwned.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+        const pageSlice =
+          pageSize === "all"
+            ? filteredOwned
+            : filteredOwned.slice(safePage * numericPageSize, (safePage + 1) * numericPageSize);
 
         const catalog = data.jd_skill_catalog ?? [];
         const filteredCatalog = catalog
@@ -131,6 +133,7 @@ export function SkillsEditor() {
                   onClick={() => {
                     setSubTab(id);
                     setSearch("");
+                    setPage(0);
                   }}
                   className={cn(
                     "px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer",
@@ -178,13 +181,19 @@ export function SkillsEditor() {
                 <div className="flex flex-wrap gap-2">
                   <Input
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setPage(0);
+                    }}
                     placeholder="Search skill name, ID, alias, or track..."
                     className="h-8 text-xs flex-1 min-w-[200px]"
                   />
                   <ShadcnSelect
                     value={evFilter}
-                    onValueChange={setEvFilter}
+                    onValueChange={(v) => {
+                      setEvFilter(v);
+                      setPage(0);
+                    }}
                     options={[
                       { value: "all", label: "All evidence levels" },
                       { value: "production", label: "production" },
@@ -196,13 +205,31 @@ export function SkillsEditor() {
                   />
                   <ShadcnSelect
                     value={catFilter}
-                    onValueChange={setCatFilter}
+                    onValueChange={(v) => {
+                      setCatFilter(v);
+                      setPage(0);
+                    }}
                     options={[
                       { value: "all", label: "All categories" },
                       ...categories.map((c) => ({ value: c.id, label: c.title })),
                     ]}
                     className="min-w-[148px]"
                     ariaLabel="Filter by category"
+                  />
+                  <ShadcnSelect
+                    value={pageSize}
+                    onValueChange={(v) => {
+                      setPageSize(v);
+                      setPage(0);
+                    }}
+                    options={[
+                      { value: "25", label: "25 / page" },
+                      { value: "50", label: "50 / page" },
+                      { value: "100", label: "100 / page" },
+                      { value: "all", label: `Show All (${filteredOwned.length})` },
+                    ]}
+                    className="min-w-[125px]"
+                    ariaLabel="Skills per page"
                   />
                 </div>
 
@@ -220,14 +247,35 @@ export function SkillsEditor() {
                           <button
                             type="button"
                             onClick={() => setEditingIdx(isEditing ? null : idx)}
-                            className="flex items-center gap-2 min-w-0 text-left flex-1 cursor-pointer"
+                            className="flex flex-col items-start gap-1 min-w-0 text-left flex-1 cursor-pointer"
                           >
-                            <span className="text-xs font-bold text-foreground truncate">{sk.canonical}</span>
-                            <code className="text-[10px] font-mono text-muted-foreground">{sk.id}</code>
-                            <Badge variant="outline" className="text-[10px]">{sk.evidence_level}</Badge>
-                            <Badge variant="secondary" className="text-[10px]">{sk.category}</Badge>
-                            {sk.is_generic_supporting && (
-                              <Badge variant="outline" className="text-[10px] text-amber-600">generic</Badge>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs font-bold text-foreground break-words">{sk.canonical}</span>
+                              <code className="text-[10px] font-mono text-muted-foreground">{sk.id}</code>
+                              <Badge variant="outline" className="text-[10px]">{sk.evidence_level}</Badge>
+                              <Badge variant="secondary" className="text-[10px]">{sk.category}</Badge>
+                              {sk.is_generic_supporting && (
+                                <Badge variant="outline" className="text-[10px] text-amber-600">generic</Badge>
+                              )}
+                              {sk.rating_1_to_5 !== null && (
+                                <Badge variant="outline" className="text-[10px] font-mono">★ {sk.rating_1_to_5}/5</Badge>
+                              )}
+                              {sk.rating_1_to_10 !== null && (
+                                <Badge variant="outline" className="text-[10px] font-mono">{sk.rating_1_to_10}/10</Badge>
+                              )}
+                              {(sk.track_tags ?? []).map((t) => (
+                                <Badge key={t} className="text-[9px] px-1.5 py-0 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/30">{t}</Badge>
+                              ))}
+                            </div>
+                            {!isEditing && ((sk.aliases?.length ?? 0) > 0 || (sk.evidence_refs?.length ?? 0) > 0) && (
+                              <div className="text-[10px] text-muted-foreground flex flex-wrap gap-x-3 gap-y-0.5 break-words">
+                                {sk.aliases?.length > 0 && (
+                                  <span><strong>Aliases:</strong> {sk.aliases.join(", ")}</span>
+                                )}
+                                {sk.evidence_refs?.length > 0 && (
+                                  <span><strong>Refs:</strong> {sk.evidence_refs.join(", ")}</span>
+                                )}
+                              </div>
                             )}
                           </button>
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -265,7 +313,17 @@ export function SkillsEditor() {
                                 <Input value={sk.canonical} onChange={(e) => updateSkill({ ...sk, canonical: e.target.value })} className="h-8 text-xs" />
                               </FormField>
                               <FormField label="Category">
-                                <Input value={sk.category} onChange={(e) => updateSkill({ ...sk, category: e.target.value })} className="h-8 text-xs font-mono" />
+                                <Input
+                                  list="skills-categories-datalist"
+                                  value={sk.category}
+                                  onChange={(e) => updateSkill({ ...sk, category: e.target.value })}
+                                  className="h-8 text-xs font-mono"
+                                />
+                                <datalist id="skills-categories-datalist">
+                                  {categories.map((c) => (
+                                    <option key={c.id} value={c.id}>{c.title}</option>
+                                  ))}
+                                </datalist>
                               </FormField>
                               <FormField label="Evidence Level">
                                 <ShadcnSelect
@@ -494,7 +552,7 @@ export function SkillsEditor() {
                     </Button>
                   }
                 >
-                  <div className="space-y-2 max-h-96 overflow-y-auto pr-1 custom-scrollbar">
+                  <div className="space-y-2">
                     {(data.adjacent_tech_groups ?? []).map((grp, idx) => (
                       <div key={idx} className="rounded-lg border border-border/60 bg-background/60 p-2.5 flex items-start gap-2">
                         <div className="flex-1">
@@ -658,7 +716,7 @@ export function SkillsEditor() {
                   </>
                 }
               >
-                <div className="space-y-1.5 max-h-[540px] overflow-y-auto pr-1 custom-scrollbar">
+                <div className="space-y-1.5">
                   {filteredCatalog.map(({ c, idx }) => (
                     <div key={idx} className="flex items-center gap-2">
                       <Input
@@ -695,6 +753,26 @@ export function SkillsEditor() {
                 </div>
               </SectionCard>
             )}
+
+            <ExtraFieldsCard
+              data={data}
+              knownKeys={[
+                "meta",
+                "categories",
+                "owned_skills",
+                "known_non_owned_skills",
+                "skill_aliases",
+                "strict_synonyms",
+                "adjacent_tech_groups",
+                "umbrella_evidence_map",
+                "semantic_concept_clusters",
+                "industry_domain_terms",
+                "tech_families",
+                "generic_supporting_skills",
+                "jd_skill_catalog",
+              ]}
+              onChange={(next) => onChange(next as SkillsData)}
+            />
 
             <MetaEditor meta={data.meta} onChange={(meta) => onChange({ ...data, meta })} />
           </>

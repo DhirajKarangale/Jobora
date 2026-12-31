@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Download, Eye, FileCode2, FileJson, FileText, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
+import { BookOpen, Columns2, Download, Eye, FileCode2, FileJson, FileText, Pencil, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,7 @@ import {
 import { cn, getApiErrorMessage } from "@/lib/utils";
 import { SectionCard } from "./FieldPrimitives";
 import { RawCodeEditor } from "./RawCodeEditor";
+import { MarkdownRenderer } from "./MarkdownRenderer";
 
 function TextFileEditor({
   filePath,
@@ -37,7 +38,7 @@ function TextFileEditor({
   const [draft, setDraft] = React.useState("");
   const [baseline, setBaseline] = React.useState("");
   const [status, setStatus] = React.useState<{ type: "success" | "error"; message: string } | null>(null);
-  const [mdPreview, setMdPreview] = React.useState(false);
+  const [mdMode, setMdMode] = React.useState<"preview" | "split" | "edit">("preview");
 
   const keyRef = React.useRef("");
   React.useEffect(() => {
@@ -56,10 +57,7 @@ function TextFileEditor({
   const handleSave = async () => {
     setStatus(null);
     try {
-      const payload =
-        language === "json"
-          ? { path: filePath, content: draft }
-          : { path: filePath, content: draft };
+      const payload = { path: filePath, content: draft };
       const res = await saveMutation.mutateAsync(payload);
       keyRef.current = `${res.path}::${res.updatedAt ?? ""}`;
       setBaseline(res.content);
@@ -91,9 +89,9 @@ function TextFileEditor({
 
   return (
     <div className="space-y-3">
-      <div className="rounded-xl border border-border/70 bg-background/95 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="sticky top-0 z-20 rounded-xl border border-border/70 bg-background/95 backdrop-blur-md px-3.5 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 flex-wrap min-w-0">
-          <code className="text-[11px] font-mono px-2 py-0.5 rounded bg-muted">profile/{filePath}</code>
+          <code className="text-[11px] font-mono px-2 py-0.5 rounded bg-muted break-all">profile/{filePath}</code>
           {!writable && <Badge variant="outline" className="text-[10px]">Read-only</Badge>}
           {dirty && writable && (
             <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30 text-[10px]">
@@ -103,7 +101,7 @@ function TextFileEditor({
           {status && (
             <span
               className={cn(
-                "text-[11px] font-medium",
+                "text-[11px] font-medium break-words",
                 status.type === "success" ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"
               )}
             >
@@ -114,10 +112,66 @@ function TextFileEditor({
         <div className="flex items-center gap-1.5 flex-wrap">
           {extraActions}
           {language === "markdown" && (
-            <Button type="button" size="xs" variant="outline" onClick={() => setMdPreview((p) => !p)}>
-              <Eye className="w-3 h-3 mr-1" />
-              {mdPreview ? "Edit Source" : "Preview"}
-            </Button>
+            <div className="inline-flex rounded-lg border border-border/60 p-0.5 bg-muted/40">
+              <button
+                type="button"
+                onClick={() => setMdMode("preview")}
+                className={cn(
+                  "px-2 py-1 rounded-md text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer",
+                  mdMode === "preview"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Eye className="w-3 h-3" />
+                Preview
+              </button>
+              {writable && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setMdMode("split")}
+                    className={cn(
+                      "px-2 py-1 rounded-md text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer",
+                      mdMode === "split"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Columns2 className="w-3 h-3" />
+                    Split
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMdMode("edit")}
+                    className={cn(
+                      "px-2 py-1 rounded-md text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer",
+                      mdMode === "edit"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Pencil className="w-3 h-3" />
+                    Edit
+                  </button>
+                </>
+              )}
+              {!writable && (
+                <button
+                  type="button"
+                  onClick={() => setMdMode("edit")}
+                  className={cn(
+                    "px-2 py-1 rounded-md text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer",
+                    mdMode === "edit"
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <FileCode2 className="w-3 h-3" />
+                  Source
+                </button>
+              )}
+            </div>
           )}
           {writable && (
             <>
@@ -157,9 +211,25 @@ function TextFileEditor({
         </div>
       </div>
 
-      {language === "markdown" && mdPreview ? (
-        <div className="rounded-xl border border-border/70 bg-card p-5 prose prose-sm dark:prose-invert max-w-none whitespace-pre-wrap text-xs leading-relaxed">
-          {draft}
+      {language === "markdown" && mdMode === "preview" ? (
+        <div className="rounded-xl border border-border/70 bg-card p-6 shadow-xs">
+          <MarkdownRenderer content={draft} />
+        </div>
+      ) : language === "markdown" && mdMode === "split" && writable ? (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+          <RawCodeEditor
+            value={draft}
+            onChange={setDraft}
+            language="markdown"
+            minHeight="580px"
+          />
+          <div className="rounded-xl border border-border/70 bg-card p-5 shadow-xs min-h-[580px]">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-3 pb-2 border-b border-border/50 flex items-center gap-1.5">
+              <BookOpen className="w-3.5 h-3.5 text-indigo-500" />
+              Live Rendered Preview
+            </div>
+            <MarkdownRenderer content={draft} />
+          </div>
         </div>
       ) : (
         <RawCodeEditor
@@ -200,15 +270,10 @@ export function ResumeTemplatesTab({
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<ProfileFileMeta | null>(null);
 
-  React.useEffect(() => {
-    if (!selectedPath && templates.length > 0) {
-      setSelectedPath(templates[0].path);
-    } else if (selectedPath && !templates.some((t) => t.path === selectedPath)) {
-      setSelectedPath(templates[0]?.path ?? null);
-    }
-  }, [templates, selectedPath]);
-
-  const selectedMeta = templates.find((t) => t.path === selectedPath) ?? null;
+  const activePath = templates.some((t) => t.path === selectedPath)
+    ? selectedPath
+    : (templates[0]?.path ?? null);
+  const selectedMeta = templates.find((t) => t.path === activePath) ?? null;
 
   const handleCreate = async () => {
     if (!newName.trim()) return;
@@ -262,7 +327,7 @@ export function ResumeTemplatesTab({
         {actionError && <ErrorBanner variant="inline" message={actionError} />}
         <div className="flex flex-wrap gap-2">
           {templates.map((tpl) => {
-            const active = tpl.path === selectedPath;
+            const active = tpl.path === activePath;
             return (
               <button
                 key={tpl.path}
@@ -337,14 +402,21 @@ export function ExamplesAndSchemasTab({
   isExporting,
   onExportSummary,
   onOverviewRefresh,
+  initialGroup,
+  initialPath,
 }: {
   overview: ProfileOverviewResponse;
   isExporting: boolean;
   onExportSummary: () => void;
   onOverviewRefresh: () => void;
+  initialGroup?: "examples" | "schemas" | "manifest" | "generated" | "docs";
+  initialPath?: string | null;
 }) {
-  const [group, setGroup] = React.useState<"examples" | "schemas" | "manifest" | "generated">("examples");
+  const [group, setGroup] = React.useState<"examples" | "schemas" | "manifest" | "generated" | "docs">(
+    initialGroup ?? "docs"
+  );
   const filesByGroup: Record<typeof group, ProfileFileMeta[]> = {
+    docs: overview.docs ?? [],
     examples: overview.examples ?? [],
     schemas: overview.schemas ?? [],
     manifest: [overview.manifest],
@@ -352,15 +424,9 @@ export function ExamplesAndSchemasTab({
   };
 
   const list = filesByGroup[group];
-  const [selectedPath, setSelectedPath] = React.useState<string | null>(list[0]?.path ?? null);
-
-  React.useEffect(() => {
-    if (!list.some((f) => f.path === selectedPath)) {
-      setSelectedPath(list[0]?.path ?? null);
-    }
-  }, [group, list, selectedPath]);
-
-  const selected = list.find((f) => f.path === selectedPath) ?? null;
+  const [selectedPath, setSelectedPath] = React.useState<string | null>(initialPath ?? list[0]?.path ?? null);
+  const activePath = list.some((f) => f.path === selectedPath) ? selectedPath : (list[0]?.path ?? null);
+  const selected = list.find((f) => f.path === activePath) ?? null;
 
   return (
     <div className="space-y-4">
@@ -368,6 +434,7 @@ export function ExamplesAndSchemasTab({
         <div className="flex flex-wrap gap-1.5">
           {(
             [
+              ["docs", `Docs (${(overview.docs ?? []).length})`],
               ["examples", `Examples (${overview.examples.length})`],
               ["schemas", `JSON Schemas (${overview.schemas.length})`],
               ["manifest", "manifest.json"],
@@ -399,28 +466,31 @@ export function ExamplesAndSchemasTab({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div className="lg:col-span-4 rounded-xl border border-border/70 bg-card p-2 space-y-1 max-h-[600px] overflow-y-auto custom-scrollbar">
+        <div className="lg:col-span-4 rounded-xl border border-border/70 bg-card p-2 space-y-1">
           {list.map((f) => (
             <button
               key={f.path}
               type="button"
               onClick={() => setSelectedPath(f.path)}
               className={cn(
-                "w-full text-left px-2.5 py-2 rounded-lg text-xs transition-colors flex items-center gap-2 cursor-pointer",
-                f.path === selectedPath
+                "w-full text-left px-2.5 py-2 rounded-lg text-xs transition-colors flex items-start gap-2 cursor-pointer",
+                f.path === activePath
                   ? "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-semibold"
                   : "hover:bg-muted/50 text-foreground/85"
               )}
             >
               {f.kind === "json" ? (
-                <FileJson className="w-3.5 h-3.5 shrink-0 text-indigo-500" />
+                <FileJson className="w-3.5 h-3.5 shrink-0 text-indigo-500 mt-0.5" />
               ) : f.kind === "latex" ? (
-                <FileCode2 className="w-3.5 h-3.5 shrink-0 text-purple-500" />
+                <FileCode2 className="w-3.5 h-3.5 shrink-0 text-purple-500 mt-0.5" />
               ) : (
-                <FileText className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                <FileText className="w-3.5 h-3.5 shrink-0 text-emerald-500 mt-0.5" />
               )}
               <div className="min-w-0 flex-1">
-                <div className="font-mono text-[11px] truncate">{f.path}</div>
+                <div className="font-mono text-[11px] break-all">{f.path}</div>
+                {f.description && (
+                  <div className="text-[10px] font-normal text-muted-foreground mt-0.5 break-words">{f.description}</div>
+                )}
                 {!f.exists && (
                   <span className="text-[10px] text-amber-600 dark:text-amber-400">Not generated yet</span>
                 )}

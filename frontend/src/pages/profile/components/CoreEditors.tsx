@@ -1,18 +1,21 @@
 import * as React from "react";
-import { Eye, EyeOff, Plus, Trash2 } from "lucide-react";
+import { ExternalLink, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import {
+  ExtraFieldsCard,
   FormField,
   MetaEditor,
   SectionCard,
+  SensitiveInput,
   ShadcnSelect,
   TagListEditor,
   ToggleRow,
   type ProvenanceMeta,
 } from "./FieldPrimitives";
+import { useRevealMap } from "./useRevealMap";
 import { ProfileFileEditorShell } from "./ProfileFileEditorShell";
 
 /* ---------------- IDENTITY ---------------- */
@@ -53,15 +56,39 @@ interface IdentityData extends Record<string, unknown> {
   };
 }
 
+const IDENTITY_KNOWN_KEYS = [
+  "meta",
+  "display_name",
+  "preferred_first_name",
+  "initials",
+  "email",
+  "secondary_email",
+  "phone",
+  "links",
+  "current_location",
+  "resume_download_filename",
+  "summary",
+] as const;
+
 export function IdentityEditor() {
   const [newLinkKey, setNewLinkKey] = React.useState("");
+  const reveal = useRevealMap();
 
   return (
     <ProfileFileEditorShell<IdentityData>
       filePath="core/identity.json"
       renderForm={(data, onChange) => (
         <>
-          <SectionCard title="Basic Identity" description="Public identity used in headers, emails, resumes, and UI.">
+          <SectionCard
+            title="Basic Identity"
+            description="Public identity used in headers, emails, resumes, and UI. Contact emails and phone numbers are masked by default."
+            actions={
+              <Button type="button" size="xs" variant="outline" onClick={reveal.toggleAll}>
+                {reveal.globalRevealed ? <EyeOff className="w-3.5 h-3.5 mr-1" /> : <Eye className="w-3.5 h-3.5 mr-1" />}
+                {reveal.globalRevealed ? "Hide Contact Info" : "Show All Contact Info"}
+              </Button>
+            }
+          >
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               <FormField label="Display Name" required>
                 <Input
@@ -93,27 +120,31 @@ export function IdentityEditor() {
                 />
               </FormField>
               <FormField label="Primary Email" required className="md:col-span-2">
-                <Input
-                  type="email"
+                <SensitiveInput
+                  inputType="email"
                   value={data.email ?? ""}
-                  onChange={(e) => onChange({ ...data, email: e.target.value })}
-                  className="h-8 text-xs"
+                  revealed={reveal.isRevealed("email")}
+                  onToggleReveal={() => reveal.toggle("email")}
+                  onChange={(val) => onChange({ ...data, email: val })}
+                  ariaLabel="Primary Email"
                 />
               </FormField>
               <FormField label="Secondary Email" hint="Optional" className="md:col-span-2">
-                <Input
-                  type="email"
+                <SensitiveInput
+                  inputType="email"
                   value={data.secondary_email ?? ""}
-                  onChange={(e) => onChange({ ...data, secondary_email: e.target.value.trim() || null })}
-                  className="h-8 text-xs"
-                  placeholder="Optional secondary email"
+                  revealed={reveal.isRevealed("secondary_email")}
+                  onToggleReveal={() => reveal.toggle("secondary_email")}
+                  onChange={(val) => onChange({ ...data, secondary_email: val.trim() || null })}
+                  placeholder="Not set"
+                  ariaLabel="Secondary Email"
                 />
               </FormField>
             </div>
           </SectionCard>
 
           <SectionCard title="Phone Formats" description="Keep display_hyphenated matched to country_code-national.">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               <FormField label="Country Code" required>
                 <Input
                   value={data.phone?.country_code ?? ""}
@@ -122,31 +153,47 @@ export function IdentityEditor() {
                 />
               </FormField>
               <FormField label="National Number" required>
-                <Input
+                <SensitiveInput
+                  inputType="tel"
+                  mono
                   value={data.phone?.national ?? ""}
-                  onChange={(e) => onChange({ ...data, phone: { ...data.phone, national: e.target.value } })}
-                  className="h-8 text-xs font-mono"
+                  revealed={reveal.isRevealed("phone.national")}
+                  onToggleReveal={() => reveal.toggle("phone.national")}
+                  onChange={(val) => onChange({ ...data, phone: { ...data.phone, national: val } })}
+                  ariaLabel="National Number"
                 />
               </FormField>
               <FormField label="E.164" required>
-                <Input
+                <SensitiveInput
+                  inputType="tel"
+                  mono
                   value={data.phone?.e164 ?? ""}
-                  onChange={(e) => onChange({ ...data, phone: { ...data.phone, e164: e.target.value } })}
-                  className="h-8 text-xs font-mono"
+                  revealed={reveal.isRevealed("phone.e164")}
+                  onToggleReveal={() => reveal.toggle("phone.e164")}
+                  onChange={(val) => onChange({ ...data, phone: { ...data.phone, e164: val } })}
+                  ariaLabel="E.164 Phone"
                 />
               </FormField>
               <FormField label="Display Hyphenated" required>
-                <Input
+                <SensitiveInput
+                  inputType="tel"
+                  mono
                   value={data.phone?.display_hyphenated ?? ""}
-                  onChange={(e) => onChange({ ...data, phone: { ...data.phone, display_hyphenated: e.target.value } })}
-                  className="h-8 text-xs font-mono"
+                  revealed={reveal.isRevealed("phone.display_hyphenated")}
+                  onToggleReveal={() => reveal.toggle("phone.display_hyphenated")}
+                  onChange={(val) => onChange({ ...data, phone: { ...data.phone, display_hyphenated: val } })}
+                  ariaLabel="Display Hyphenated Phone"
                 />
               </FormField>
               <FormField label="Display Spaced" required>
-                <Input
+                <SensitiveInput
+                  inputType="tel"
+                  mono
                   value={data.phone?.display_spaced ?? ""}
-                  onChange={(e) => onChange({ ...data, phone: { ...data.phone, display_spaced: e.target.value } })}
-                  className="h-8 text-xs font-mono"
+                  revealed={reveal.isRevealed("phone.display_spaced")}
+                  onToggleReveal={() => reveal.toggle("phone.display_spaced")}
+                  onChange={(val) => onChange({ ...data, phone: { ...data.phone, display_spaced: val } })}
+                  ariaLabel="Display Spaced Phone"
                 />
               </FormField>
             </div>
@@ -232,13 +279,26 @@ export function IdentityEditor() {
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                     <FormField label="URL (https://...)" required>
-                      <Input
-                        value={link.url}
-                        onChange={(e) =>
-                          onChange({ ...data, links: { ...data.links, [key]: { ...link, url: e.target.value } } })
-                        }
-                        className="h-8 text-xs font-mono"
-                      />
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          value={link.url}
+                          onChange={(e) =>
+                            onChange({ ...data, links: { ...data.links, [key]: { ...link, url: e.target.value } } })
+                          }
+                          className="h-8 text-xs font-mono flex-1 min-w-0"
+                        />
+                        {link.url && link.url.startsWith("http") && (
+                          <a
+                            href={link.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Open link"
+                            className="inline-flex items-center justify-center h-8 w-8 rounded-md border border-input bg-background hover:bg-muted shrink-0"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 text-indigo-500" />
+                          </a>
+                        )}
+                      </div>
                     </FormField>
                     <FormField label="Display Text" required>
                       <Input
@@ -303,6 +363,12 @@ export function IdentityEditor() {
             </FormField>
           </SectionCard>
 
+          <ExtraFieldsCard
+            data={data}
+            knownKeys={IDENTITY_KNOWN_KEYS}
+            onChange={(next) => onChange(next as IdentityData)}
+          />
+
           <MetaEditor meta={data.meta} onChange={(meta) => onChange({ ...data, meta })} />
         </>
       )}
@@ -355,8 +421,21 @@ interface PrivateData extends Record<string, unknown> {
   };
 }
 
+const PRIVATE_KNOWN_KEYS = [
+  "meta",
+  "legal_name",
+  "date_of_birth",
+  "address",
+  "compensation_current",
+  "availability",
+  "eeo_demographics",
+  "declarations",
+  "portal_accounts",
+  "sharing_policy",
+] as const;
+
 export function PrivateEditor() {
-  const [reveal, setReveal] = React.useState(false);
+  const reveal = useRevealMap();
 
   return (
     <ProfileFileEditorShell<PrivateData>
@@ -370,64 +449,74 @@ export function PrivateEditor() {
           Math.abs(comp.fixed_inr + comp.variable_inr - comp.annual_ctc_inr) > 1;
 
         const boolDeclarationKeys = Object.keys(data.declarations ?? {}).filter(
-          (k) => k !== "work_authorized_countries"
+          (k) => !Array.isArray(data.declarations?.[k])
+        );
+        const arrayDeclarationKeys = Object.keys(data.declarations ?? {}).filter((k) =>
+          Array.isArray(data.declarations?.[k])
         );
 
         return (
           <>
-            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
-              <span>
-                <strong>Sensitive PII:</strong> Stored locally in gitignored <code>profile/core/private.json</code>. Sharing with LLMs/Q&amp;A/Email is governed by the sharing policy below.
+            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
+              <span className="min-w-0">
+                <strong>Sensitive PII:</strong> Stored locally in gitignored <code>profile/core/private.json</code>. All sensitive values are masked by default — use the eye icon beside each field to show/hide individually.
               </span>
               <Button
                 type="button"
                 size="xs"
                 variant="outline"
-                onClick={() => setReveal((r) => !r)}
+                onClick={reveal.toggleAll}
                 className="shrink-0"
               >
-                {reveal ? <EyeOff className="w-3.5 h-3.5 mr-1" /> : <Eye className="w-3.5 h-3.5 mr-1" />}
-                {reveal ? "Mask Values" : "Reveal Values"}
+                {reveal.globalRevealed ? <EyeOff className="w-3.5 h-3.5 mr-1" /> : <Eye className="w-3.5 h-3.5 mr-1" />}
+                {reveal.globalRevealed ? "Hide All Values" : "Show All Values"}
               </Button>
             </div>
 
             <SectionCard title="Legal Identity & Address">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 <FormField label="Legal Name">
-                  <Input
-                    type={reveal ? "text" : "password"}
+                  <SensitiveInput
                     value={data.legal_name ?? ""}
-                    onChange={(e) => onChange({ ...data, legal_name: e.target.value || null })}
-                    className="h-8 text-xs"
+                    revealed={reveal.isRevealed("legal_name")}
+                    onToggleReveal={() => reveal.toggle("legal_name")}
+                    onChange={(val) => onChange({ ...data, legal_name: val || null })}
+                    ariaLabel="Legal Name"
                   />
                 </FormField>
                 <FormField label="Date of Birth (YYYY-MM-DD)">
-                  <Input
-                    type={reveal ? "date" : "password"}
+                  <SensitiveInput
+                    inputType="date"
+                    mono
                     value={data.date_of_birth ?? ""}
-                    onChange={(e) => onChange({ ...data, date_of_birth: e.target.value || null })}
-                    className="h-8 text-xs font-mono"
+                    revealed={reveal.isRevealed("date_of_birth")}
+                    onToggleReveal={() => reveal.toggle("date_of_birth")}
+                    onChange={(val) => onChange({ ...data, date_of_birth: val || null })}
+                    ariaLabel="Date of Birth"
                   />
                 </FormField>
                 <FormField label="Address Line 1">
-                  <Input
-                    type={reveal ? "text" : "password"}
+                  <SensitiveInput
                     value={data.address?.line1 ?? ""}
-                    onChange={(e) =>
-                      onChange({ ...data, address: { ...data.address, line1: e.target.value || null } })
+                    revealed={reveal.isRevealed("address.line1")}
+                    onToggleReveal={() => reveal.toggle("address.line1")}
+                    onChange={(val) =>
+                      onChange({ ...data, address: { ...data.address, line1: val || null } })
                     }
-                    className="h-8 text-xs"
+                    ariaLabel="Address Line 1"
                   />
                 </FormField>
                 {(["city", "state", "postal_code", "country"] as const).map((field) => (
                   <FormField key={field} label={field.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}>
-                    <Input
-                      type={field === "postal_code" && !reveal ? "password" : "text"}
+                    <SensitiveInput
+                      mono={field === "postal_code"}
                       value={data.address?.[field] ?? ""}
-                      onChange={(e) =>
-                        onChange({ ...data, address: { ...data.address, [field]: e.target.value || null } })
+                      revealed={reveal.isRevealed(`address.${field}`)}
+                      onToggleReveal={() => reveal.toggle(`address.${field}`)}
+                      onChange={(val) =>
+                        onChange({ ...data, address: { ...data.address, [field]: val || null } })
                       }
-                      className="h-8 text-xs"
+                      ariaLabel={`Address ${field}`}
                     />
                   </FormField>
                 ))}
@@ -444,7 +533,7 @@ export function PrivateEditor() {
                 ) : null
               }
             >
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 <FormField label="Currency">
                   <Input
                     value={comp.currency ?? "INR"}
@@ -463,19 +552,22 @@ export function PrivateEditor() {
                   ] as const
                 ).map(([key, label]) => (
                   <FormField key={key} label={label}>
-                    <Input
-                      type={reveal ? "number" : "password"}
+                    <SensitiveInput
+                      inputType="number"
+                      mono
                       value={comp[key] ?? ""}
-                      onChange={(e) =>
+                      revealed={reveal.isRevealed(`comp.${key}`)}
+                      onToggleReveal={() => reveal.toggle(`comp.${key}`)}
+                      onChange={(val) =>
                         onChange({
                           ...data,
                           compensation_current: {
                             ...comp,
-                            [key]: e.target.value === "" ? null : Number(e.target.value),
+                            [key]: val === "" ? null : Number(val),
                           },
                         })
                       }
-                      className="h-8 text-xs font-mono"
+                      ariaLabel={label}
                     />
                   </FormField>
                 ))}
@@ -483,38 +575,44 @@ export function PrivateEditor() {
             </SectionCard>
 
             <SectionCard title="Availability & Notice Period">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 <FormField label="Notice Period (Days)">
-                  <Input
-                    type="number"
+                  <SensitiveInput
+                    inputType="number"
                     min={0}
+                    mono
                     value={data.availability?.notice_period_days ?? ""}
-                    onChange={(e) =>
+                    revealed={reveal.isRevealed("availability.notice_period_days")}
+                    onToggleReveal={() => reveal.toggle("availability.notice_period_days")}
+                    onChange={(val) =>
                       onChange({
                         ...data,
                         availability: {
                           ...data.availability,
-                          notice_period_days: e.target.value === "" ? null : Number(e.target.value),
+                          notice_period_days: val === "" ? null : Number(val),
                         },
                       })
                     }
-                    className="h-8 text-xs font-mono"
+                    ariaLabel="Notice Period Days"
                   />
                 </FormField>
                 <FormField label="Last Working Day (YYYY-MM-DD)">
-                  <Input
-                    type="date"
+                  <SensitiveInput
+                    inputType="date"
+                    mono
                     value={data.availability?.last_working_day ?? ""}
-                    onChange={(e) =>
+                    revealed={reveal.isRevealed("availability.last_working_day")}
+                    onToggleReveal={() => reveal.toggle("availability.last_working_day")}
+                    onChange={(val) =>
                       onChange({
                         ...data,
                         availability: {
                           ...data.availability,
-                          last_working_day: e.target.value || null,
+                          last_working_day: val || null,
                         },
                       })
                     }
-                    className="h-8 text-xs font-mono"
+                    ariaLabel="Last Working Day"
                   />
                 </FormField>
                 <ToggleRow
@@ -538,26 +636,27 @@ export function PrivateEditor() {
               </div>
             </SectionCard>
 
-            <SectionCard title="EEO Demographics">
+            <SectionCard title={`EEO Demographics (${Object.keys(data.eeo_demographics ?? {}).length})`}>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                 {Object.entries(data.eeo_demographics ?? {}).map(([key, eeo]) => (
                   <div key={key} className="rounded-lg border border-border/60 bg-background/60 p-3 space-y-2">
                     <div className="text-xs font-bold capitalize">{key.replace(/_/g, " ")}</div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <FormField label="Value">
-                        <Input
-                          type={reveal ? "text" : "password"}
+                        <SensitiveInput
                           value={eeo.value ?? ""}
-                          onChange={(e) =>
+                          revealed={reveal.isRevealed(`eeo.${key}`)}
+                          onToggleReveal={() => reveal.toggle(`eeo.${key}`)}
+                          onChange={(val) =>
                             onChange({
                               ...data,
                               eeo_demographics: {
                                 ...data.eeo_demographics,
-                                [key]: { ...eeo, value: e.target.value || null },
+                                [key]: { ...eeo, value: val || null },
                               },
                             })
                           }
-                          className="h-8 text-xs"
+                          ariaLabel={`EEO ${key}`}
                         />
                       </FormField>
                       <FormField label="Default Action">
@@ -597,19 +696,21 @@ export function PrivateEditor() {
               </div>
             </SectionCard>
 
-            <SectionCard title="Legal & Application Declarations">
-              <FormField label="Work Authorized Countries">
-                <TagListEditor
-                  values={(data.declarations?.work_authorized_countries as string[]) ?? []}
-                  onChange={(next) =>
-                    onChange({
-                      ...data,
-                      declarations: { ...data.declarations, work_authorized_countries: next },
-                    })
-                  }
-                  placeholder="e.g. India"
-                />
-              </FormField>
+            <SectionCard title={`Legal & Application Declarations (${Object.keys(data.declarations ?? {}).length})`}>
+              {arrayDeclarationKeys.map((key) => (
+                <FormField key={key} label={key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}>
+                  <TagListEditor
+                    values={(data.declarations?.[key] as string[]) ?? []}
+                    onChange={(next) =>
+                      onChange({
+                        ...data,
+                        declarations: { ...data.declarations, [key]: next },
+                      })
+                    }
+                    placeholder="e.g. India"
+                  />
+                </FormField>
+              ))}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                 {boolDeclarationKeys.map((key) => (
                   <ToggleRow
@@ -631,19 +732,21 @@ export function PrivateEditor() {
             <SectionCard title="Portal Accounts">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <FormField label="Cutshort Matches-For ID">
-                  <Input
-                    type={reveal ? "text" : "password"}
+                  <SensitiveInput
+                    mono
                     value={data.portal_accounts?.cutshort_matches_for_id ?? ""}
-                    onChange={(e) =>
+                    revealed={reveal.isRevealed("portal.cutshort_matches_for_id")}
+                    onToggleReveal={() => reveal.toggle("portal.cutshort_matches_for_id")}
+                    onChange={(val) =>
                       onChange({
                         ...data,
                         portal_accounts: {
                           ...data.portal_accounts,
-                          cutshort_matches_for_id: e.target.value || null,
+                          cutshort_matches_for_id: val || null,
                         },
                       })
                     }
-                    className="h-8 text-xs font-mono"
+                    ariaLabel="Cutshort Matches-For ID"
                   />
                 </FormField>
                 <FormField label="Default Application Source">
@@ -701,6 +804,12 @@ export function PrivateEditor() {
                 ))}
               </div>
             </SectionCard>
+
+            <ExtraFieldsCard
+              data={data}
+              knownKeys={PRIVATE_KNOWN_KEYS}
+              onChange={(next) => onChange(next as PrivateData)}
+            />
 
             <MetaEditor meta={data.meta} onChange={(meta) => onChange({ ...data, meta })} />
           </>
@@ -928,6 +1037,12 @@ export function EducationEditor() {
                 ))}
               </div>
             </SectionCard>
+
+            <ExtraFieldsCard
+              data={data}
+              knownKeys={["meta", "entries"]}
+              onChange={(next) => onChange(next as EducationData)}
+            />
 
             <MetaEditor meta={data.meta} onChange={(meta) => onChange({ ...data, meta })} />
           </>
@@ -1214,19 +1329,23 @@ export function PreferencesEditor() {
 
           <SectionCard title="Portal Default Answers">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {(
-                [
-                  ["application_source", "Application Source"],
-                  ["company_interest", "Company Interest"],
-                  ["reason_for_change", "Reason for Change"],
-                  ["why_join", "Why Join"],
-                  ["career_goals", "Career Goals"],
-                  ["cover_letter_fallback", "Cover Letter Fallback"],
-                ] as const
-              ).map(([key, label]) => (
-                <FormField key={key} label={label}>
+              {Array.from(
+                new Set([
+                  "application_source",
+                  "company_interest",
+                  "reason_for_change",
+                  "why_join",
+                  "career_goals",
+                  "cover_letter_fallback",
+                  ...Object.keys(data.portal_defaults ?? {}),
+                ])
+              ).map((key) => (
+                <FormField
+                  key={key}
+                  label={key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+                >
                   <Textarea
-                    value={data.portal_defaults?.[key] ?? ""}
+                    value={String((data.portal_defaults as Record<string, unknown>)?.[key] ?? "")}
                     onChange={(e) =>
                       onChange({
                         ...data,
@@ -1243,13 +1362,38 @@ export function PreferencesEditor() {
           <SectionCard title="Likes & Dislikes">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <FormField label="Explicit Likes">
-                <TagListEditor values={data.likes ?? []} onChange={(v) => onChange({ ...data, likes: v })} />
+                <TagListEditor
+                  splitOnComma={false}
+                  values={data.likes ?? []}
+                  onChange={(v) => onChange({ ...data, likes: v })}
+                />
               </FormField>
               <FormField label="Explicit Dislikes">
-                <TagListEditor values={data.dislikes ?? []} onChange={(v) => onChange({ ...data, dislikes: v })} />
+                <TagListEditor
+                  splitOnComma={false}
+                  values={data.dislikes ?? []}
+                  onChange={(v) => onChange({ ...data, dislikes: v })}
+                />
               </FormField>
             </div>
           </SectionCard>
+
+          <ExtraFieldsCard
+            data={data}
+            knownKeys={[
+              "meta",
+              "employment_types",
+              "work_modes",
+              "locations",
+              "compensation_preference",
+              "willingness",
+              "self_ratings",
+              "portal_defaults",
+              "likes",
+              "dislikes",
+            ]}
+            onChange={(next) => onChange(next as PreferencesData)}
+          />
 
           <MetaEditor meta={data.meta} onChange={(meta) => onChange({ ...data, meta })} />
         </>

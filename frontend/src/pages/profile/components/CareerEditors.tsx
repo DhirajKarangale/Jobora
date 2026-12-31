@@ -1,12 +1,14 @@
 import * as React from "react";
-import { ChevronDown, ChevronRight, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, Eye, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
+  ExtraFieldsCard,
   FormField,
+  LongTextListEditor,
   MetaEditor,
   SectionCard,
   ShadcnSelect,
@@ -73,6 +75,7 @@ interface ExperienceData extends Record<string, unknown> {
 }
 
 export function ExperienceEditor() {
+  const [viewMode, setViewMode] = React.useState<"view" | "edit">("view");
   const [expandedRoles, setExpandedRoles] = React.useState<Record<string, boolean>>({});
   const [expandedSystems, setExpandedSystems] = React.useState<Record<string, boolean>>({});
 
@@ -87,63 +90,119 @@ export function ExperienceEditor() {
           onChange({ ...data, roles: next });
         };
 
+        const expandAll = () => {
+          const rMap: Record<string, boolean> = {};
+          const sMap: Record<string, boolean> = {};
+          for (const r of roles) {
+            rMap[r.id] = true;
+            for (const s of r.systems ?? []) sMap[s.id] = true;
+          }
+          setExpandedRoles(rMap);
+          setExpandedSystems(sMap);
+        };
+
+        const collapseAll = () => {
+          const rMap: Record<string, boolean> = {};
+          const sMap: Record<string, boolean> = {};
+          for (const r of roles) {
+            rMap[r.id] = false;
+            for (const s of r.systems ?? []) sMap[s.id] = false;
+          }
+          setExpandedRoles(rMap);
+          setExpandedSystems(sMap);
+        };
+
         return (
           <>
             <SectionCard
               title={`Experience Roles (${roles.length})`}
-              description="Employers, nested systems, bullets, skill IDs, metric refs, and evidence blocks."
+              description="Complete employment history, nested systems, responsibilities, bullets, tech stacks, skill IDs, metrics, and evidence blocks."
               actions={
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  onClick={() => {
-                    const today = new Date().toISOString().slice(0, 10);
-                    const id = `role_${Date.now()}`;
-                    setExpandedRoles((p) => ({ ...p, [id]: true }));
-                    onChange({
-                      ...data,
-                      roles: [
-                        ...roles,
-                        {
-                          id,
-                          company: "New Company",
-                          base_title: "Software Engineer",
-                          role_variants_allowed: [],
-                          employment_type: "full-time",
-                          is_internship: false,
-                          yoe_weight: 1,
-                          start_date: today.slice(0, 7),
-                          end_date: null,
-                          is_current: true,
-                          location: "",
-                          resume_location: "",
-                          summary_default: "",
-                          track_specializations: [],
-                          track_tags: [],
-                          status: "draft",
-                          last_verified: today,
-                          source: "manual",
-                          systems: [],
-                        },
-                      ],
-                    });
-                  }}
-                >
-                  <Plus className="w-3 h-3 mr-1" />
-                  Add Role
-                </Button>
+                <>
+                  <div className="inline-flex rounded-lg border border-border/60 p-0.5 bg-muted/40">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode("view")}
+                      className={cn(
+                        "px-2 py-1 rounded-md text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer",
+                        viewMode === "view" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Eye className="w-3 h-3" /> Read View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode("edit")}
+                      className={cn(
+                        "px-2 py-1 rounded-md text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer",
+                        viewMode === "edit" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Pencil className="w-3 h-3" /> Edit Fields
+                    </button>
+                  </div>
+                  <Button type="button" size="xs" variant="ghost" onClick={expandAll}>
+                    Expand All
+                  </Button>
+                  <Button type="button" size="xs" variant="ghost" onClick={collapseAll}>
+                    Collapse All
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      const today = new Date().toISOString().slice(0, 10);
+                      const id = `role_${Date.now()}`;
+                      setExpandedRoles((p) => ({ ...p, [id]: true }));
+                      setViewMode("edit");
+                      onChange({
+                        ...data,
+                        roles: [
+                          ...roles,
+                          {
+                            id,
+                            company: "New Company",
+                            base_title: "Software Engineer",
+                            role_variants_allowed: [],
+                            employment_type: "full-time",
+                            is_internship: false,
+                            yoe_weight: 1,
+                            start_date: today.slice(0, 7),
+                            end_date: null,
+                            is_current: true,
+                            location: "",
+                            resume_location: "",
+                            summary_default: "",
+                            track_specializations: [],
+                            track_tags: [],
+                            status: "draft",
+                            last_verified: today,
+                            source: "manual",
+                            systems: [],
+                          },
+                        ],
+                      });
+                    }}
+                  >
+                    <Plus className="w-3 h-3 mr-1" />
+                    Add Role
+                  </Button>
+                </>
               }
             >
-              <div className="space-y-3">
+              <div className="space-y-4">
                 {roles.map((role, rIdx) => {
-                  const isOpen = expandedRoles[role.id] ?? rIdx === 0;
+                  const isOpen = expandedRoles[role.id] ?? true;
+                  const totalBullets = (role.systems ?? []).reduce((acc, s) => acc + (s.bullets?.length ?? 0), 0);
+                  const totalEvidence = (role.systems ?? []).reduce((acc, s) => acc + (s.evidence_blocks?.length ?? 0), 0);
+
                   return (
                     <div key={`${role.id}-${rIdx}`} className="rounded-xl border border-border/70 bg-background/60 overflow-hidden">
                       <button
                         type="button"
                         onClick={() => setExpandedRoles((p) => ({ ...p, [role.id]: !isOpen }))}
-                        className="w-full px-4 py-3 flex items-center justify-between gap-2 bg-muted/20 hover:bg-muted/40 transition-colors text-left cursor-pointer"
+                        className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-muted/20 hover:bg-muted/40 transition-colors text-left cursor-pointer"
                       >
                         <div className="flex items-center gap-2 min-w-0 flex-wrap">
                           {isOpen ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
@@ -153,15 +212,204 @@ export function ExperienceEditor() {
                             {role.start_date} → {role.is_current ? "Present" : role.end_date || "?"}
                           </Badge>
                           <Badge variant="secondary" className="text-[10px]">
-                            {role.systems?.length ?? 0} systems
+                            {role.systems?.length ?? 0} systems • {totalBullets} bullets • {totalEvidence} evidence
                           </Badge>
                         </div>
-                        <Badge variant={role.is_internship ? "outline" : "secondary"} className="text-[10px]">
-                          {role.is_internship ? "Internship" : role.employment_type}
-                        </Badge>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Badge variant={role.status === "verified" ? "secondary" : "outline"} className="text-[10px]">
+                            {role.status}
+                          </Badge>
+                          <Badge variant={role.is_internship ? "outline" : "secondary"} className="text-[10px]">
+                            {role.is_internship ? "Internship" : role.employment_type}
+                          </Badge>
+                        </div>
                       </button>
 
-                      {isOpen && (
+                      {isOpen && viewMode === "view" && (
+                        <div className="p-4 space-y-4 border-t border-border/50 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+                              <span><strong className="text-foreground">Location:</strong> {role.location || "—"}</span>
+                              <span><strong className="text-foreground">Resume Location:</strong> {role.resume_location || "—"}</span>
+                              <span><strong className="text-foreground">YoE Weight:</strong> <code className="font-mono">{role.yoe_weight}</code></span>
+                              <span><strong className="text-foreground">ID:</strong> <code className="font-mono">{role.id}</code></span>
+                              <span><strong className="text-foreground">Verified:</strong> <code className="font-mono">{role.last_verified}</code> ({role.source})</span>
+                            </div>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              onClick={() => setViewMode("edit")}
+                            >
+                              <Pencil className="w-3 h-3 mr-1" /> Edit Role
+                            </Button>
+                          </div>
+
+                          {role.summary_default && (
+                            <p className="text-xs leading-6 text-foreground/90 bg-muted/25 rounded-lg p-3 border border-border/50">
+                              {role.summary_default}
+                            </p>
+                          )}
+
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            {role.role_variants_allowed?.length > 0 && (
+                              <div className="space-y-1">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Allowed Title Variants</div>
+                                <div className="flex flex-wrap gap-1">
+                                  {role.role_variants_allowed.map((v, i) => (
+                                    <Badge key={i} variant="outline" className="text-[11px] font-normal whitespace-normal">{v}</Badge>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            {role.track_specializations?.length > 0 && (
+                              <div className="space-y-1">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Track Specializations</div>
+                                <div className="flex flex-wrap gap-1">
+                                  {role.track_specializations.map((v, i) => (
+                                    <Badge key={i} variant="secondary" className="text-[11px] font-normal whitespace-normal">{v}</Badge>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            {role.track_tags?.length > 0 && (
+                              <div className="space-y-1">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Track Tags</div>
+                                <div className="flex flex-wrap gap-1">
+                                  {role.track_tags.map((v, i) => (
+                                    <Badge key={i} className="text-[11px] bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/30">{v}</Badge>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="space-y-3 pt-2 border-t border-border/50">
+                            <h4 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                              Systems &amp; Contributions ({role.systems?.length ?? 0})
+                            </h4>
+                            {(role.systems ?? []).map((sysItem, sIdx) => {
+                              const sysOpen = expandedSystems[sysItem.id] ?? true;
+                              return (
+                                <div key={`${sysItem.id}-${sIdx}`} className="rounded-lg border border-border/60 bg-card overflow-hidden">
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedSystems((p) => ({ ...p, [sysItem.id]: !sysOpen }))}
+                                    className="w-full px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-muted/20 hover:bg-muted/35 text-left cursor-pointer"
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                                      {sysOpen ? <ChevronDown className="w-3.5 h-3.5 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 shrink-0" />}
+                                      <span className="text-xs font-bold text-foreground">{sysItem.name}</span>
+                                      <code className="text-[10px] font-mono text-muted-foreground">{sysItem.id}</code>
+                                    </div>
+                                    <span className="text-[10px] text-muted-foreground shrink-0">
+                                      {sysItem.bullets?.length ?? 0} bullets • {sysItem.evidence_blocks?.length ?? 0} evidence
+                                    </span>
+                                  </button>
+
+                                  {sysOpen && (
+                                    <div className="p-3.5 space-y-3 border-t border-border/40">
+                                      {sysItem.overview && (
+                                        <p className="text-xs leading-6 text-foreground/90">{sysItem.overview}</p>
+                                      )}
+
+                                      <div className="flex flex-wrap gap-1.5">
+                                        {(sysItem.tech_stack_labels ?? []).map((t, i) => (
+                                          <Badge key={i} variant="secondary" className="text-[10px] whitespace-normal">{t}</Badge>
+                                        ))}
+                                        {(sysItem.track_tags ?? []).map((t, i) => (
+                                          <Badge key={`tt-${i}`} variant="outline" className="text-[10px] border-indigo-500/30 text-indigo-600 dark:text-indigo-400">{t}</Badge>
+                                        ))}
+                                      </div>
+
+                                      {sysItem.skill_ids?.length > 0 && (
+                                        <div className="space-y-1">
+                                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Linked Skill IDs ({sysItem.skill_ids.length})</div>
+                                          <div className="flex flex-wrap gap-1">
+                                            {sysItem.skill_ids.map((sid, i) => (
+                                              <code key={i} className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-foreground/80">{sid}</code>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      {sysItem.bullets?.length > 0 && (
+                                        <div className="space-y-2 pt-2 border-t border-border/40">
+                                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                            Responsibilities &amp; Achievements ({sysItem.bullets.length})
+                                          </div>
+                                          <ul className="space-y-2">
+                                            {sysItem.bullets.map((bl, bIdx) => (
+                                              <li key={`${bl.id}-${bIdx}`} className="rounded-md border border-border/50 bg-background/60 p-2.5 space-y-1.5">
+                                                <div className="flex items-start gap-2">
+                                                  <span className="text-[10px] font-mono text-muted-foreground pt-0.5 shrink-0">{bIdx + 1}.</span>
+                                                  <div className="space-y-1.5 flex-1 min-w-0">
+                                                    {bl.group && (
+                                                      <Badge variant="outline" className="text-[10px] font-semibold">{bl.group}</Badge>
+                                                    )}
+                                                    <p className="text-xs leading-5 text-foreground/95 break-words">{bl.text}</p>
+                                                    <div className="flex flex-wrap gap-1 items-center">
+                                                      <code className="text-[9px] font-mono text-muted-foreground mr-1">{bl.id}</code>
+                                                      {(bl.metric_refs ?? []).map((mr, i) => (
+                                                        <Badge key={i} className="text-[9px] px-1.5 py-0 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30">
+                                                          metric: {mr}
+                                                        </Badge>
+                                                      ))}
+                                                      {(bl.skill_ids ?? []).map((sid, i) => (
+                                                        <code key={i} className="text-[9px] font-mono px-1 py-0 rounded bg-muted/80 text-muted-foreground">
+                                                          {sid}
+                                                        </code>
+                                                      ))}
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                              </li>
+                                            ))}
+                                          </ul>
+                                        </div>
+                                      )}
+
+                                      {sysItem.evidence_blocks?.length > 0 && (
+                                        <div className="space-y-2 pt-2 border-t border-border/40">
+                                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                            Evidence Blocks ({sysItem.evidence_blocks.length})
+                                          </div>
+                                          <div className="space-y-2">
+                                            {sysItem.evidence_blocks.map((eb, eIdx) => (
+                                              <div key={`${eb.id}-${eIdx}`} className="rounded-md border border-border/50 bg-muted/20 p-2.5 space-y-1.5">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                  <code className="text-[10px] font-mono font-semibold">{eb.id}</code>
+                                                  {eb.system && <Badge variant="outline" className="text-[10px]">{eb.system}</Badge>}
+                                                  {(eb.lenses ?? []).map((l, i) => (
+                                                    <Badge key={i} variant="secondary" className="text-[10px]">{l}</Badge>
+                                                  ))}
+                                                </div>
+                                                <p className="text-xs leading-5 text-foreground/90 break-words">{eb.text}</p>
+                                                <div className="flex flex-wrap gap-1">
+                                                  {(eb.metric_refs ?? []).map((mr, i) => (
+                                                    <Badge key={i} className="text-[9px] px-1.5 py-0 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30">
+                                                      metric: {mr}
+                                                    </Badge>
+                                                  ))}
+                                                  {(eb.skills ?? []).map((s, i) => (
+                                                    <Badge key={i} variant="outline" className="text-[9px] px-1.5 py-0">{s}</Badge>
+                                                  ))}
+                                                </div>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {isOpen && viewMode === "edit" && (
                         <div className="p-4 space-y-4 border-t border-border/50">
                           <div className="flex justify-end">
                             <Button
@@ -600,6 +848,12 @@ export function ExperienceEditor() {
               </div>
             </SectionCard>
 
+            <ExtraFieldsCard
+              data={data}
+              knownKeys={["meta", "roles"]}
+              onChange={(next) => onChange(next as ExperienceData)}
+            />
+
             <MetaEditor meta={data.meta} onChange={(meta) => onChange({ ...data, meta })} />
           </>
         );
@@ -647,7 +901,9 @@ interface ProjectsData extends Record<string, unknown> {
 }
 
 export function ProjectsEditor() {
+  const [viewMode, setViewMode] = React.useState<"view" | "edit">("view");
   const [search, setSearch] = React.useState("");
+  const [trackFilter, setTrackFilter] = React.useState("all");
   const [expanded, setExpanded] = React.useState<Record<string, boolean>>({});
   const [newUrlKey, setNewUrlKey] = React.useState<Record<string, string>>({});
 
@@ -656,16 +912,22 @@ export function ProjectsEditor() {
       filePath="core/projects.json"
       renderForm={(data, onChange) => {
         const projects = data.projects ?? [];
+        const allTracks = Array.from(new Set(projects.flatMap((p) => p.track_tags ?? []))).sort();
         const filtered = projects
           .map((p, idx) => ({ p, idx }))
           .filter(({ p }) => {
+            if (trackFilter !== "all" && !(p.track_tags ?? []).includes(trackFilter)) return false;
             if (!search.trim()) return true;
             const q = search.toLowerCase();
             return (
               p.title.toLowerCase().includes(q) ||
+              (p.subtitle ?? "").toLowerCase().includes(q) ||
               p.id.toLowerCase().includes(q) ||
+              p.summary.toLowerCase().includes(q) ||
               p.default_tech_stack.toLowerCase().includes(q) ||
-              p.track_tags.some((t) => t.toLowerCase().includes(q))
+              (p.tech_labels ?? []).some((t) => t.toLowerCase().includes(q)) ||
+              (p.track_tags ?? []).some((t) => t.toLowerCase().includes(q)) ||
+              (p.highlights ?? []).some((h) => h.text.toLowerCase().includes(q))
             );
           });
 
@@ -675,19 +937,47 @@ export function ProjectsEditor() {
           onChange({ ...data, projects: copy });
         };
 
+        const setAllExpanded = (val: boolean) => {
+          const next: Record<string, boolean> = {};
+          for (const p of projects) next[p.id] = val;
+          setExpanded(next);
+        };
+
         return (
           <>
             <SectionCard
-              title={`Projects Portfolio (${projects.length})`}
-              description="All verified projects, URLs, highlights, skill links, metrics, and proof pitches."
+              title={`Projects Portfolio (${filtered.length} / ${projects.length})`}
+              description="Complete project details including descriptions, tech stacks, URLs, inline links, highlights, skill IDs, metrics, and proof pitches."
               actions={
                 <>
-                  <Input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Filter projects..."
-                    className="h-7 text-xs w-44"
-                  />
+                  <div className="inline-flex rounded-lg border border-border/60 p-0.5 bg-muted/40">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode("view")}
+                      className={cn(
+                        "px-2 py-1 rounded-md text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer",
+                        viewMode === "view" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Eye className="w-3 h-3" /> Read View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode("edit")}
+                      className={cn(
+                        "px-2 py-1 rounded-md text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer",
+                        viewMode === "edit" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Pencil className="w-3 h-3" /> Edit Fields
+                    </button>
+                  </div>
+                  <Button type="button" size="xs" variant="ghost" onClick={() => setAllExpanded(true)}>
+                    Expand All
+                  </Button>
+                  <Button type="button" size="xs" variant="ghost" onClick={() => setAllExpanded(false)}>
+                    Collapse All
+                  </Button>
                   <Button
                     type="button"
                     size="xs"
@@ -696,6 +986,7 @@ export function ProjectsEditor() {
                       const today = new Date().toISOString().slice(0, 10);
                       const id = `proj_${Date.now()}`;
                       setExpanded((e) => ({ ...e, [id]: true }));
+                      setViewMode("edit");
                       onChange({
                         ...data,
                         projects: [
@@ -734,25 +1025,50 @@ export function ProjectsEditor() {
                 </>
               }
             >
-              <div className="space-y-2.5">
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search title, summary, tech stack, highlight text..."
+                  className="h-8 text-xs flex-1 min-w-[200px]"
+                />
+                {allTracks.length > 0 && (
+                  <ShadcnSelect
+                    size="sm"
+                    value={trackFilter}
+                    onValueChange={setTrackFilter}
+                    options={[
+                      { value: "all", label: "All tracks" },
+                      ...allTracks.map((t) => ({ value: t, label: t })),
+                    ]}
+                    className="min-w-[130px]"
+                    ariaLabel="Filter by track"
+                  />
+                )}
+              </div>
+
+              <div className="space-y-3">
                 {filtered.map(({ p, idx }) => {
-                  const isOpen = expanded[p.id] ?? false;
+                  const isOpen = expanded[p.id] ?? true;
                   const primaryUrl = p.urls?.[p.primary_url_key];
                   return (
                     <div key={`${p.id}-${idx}`} className="rounded-xl border border-border/70 bg-background/60 overflow-hidden">
                       <button
                         type="button"
                         onClick={() => setExpanded((prev) => ({ ...prev, [p.id]: !isOpen }))}
-                        className="w-full px-4 py-2.5 flex items-center justify-between gap-2 bg-muted/20 hover:bg-muted/35 text-left cursor-pointer"
+                        className="w-full px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-muted/20 hover:bg-muted/35 text-left cursor-pointer"
                       >
                         <div className="flex items-center gap-2 min-w-0 flex-wrap">
                           {isOpen ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
                           <Badge variant="outline" className="font-mono text-[10px]">#{p.priority}</Badge>
-                          <span className="font-bold text-sm truncate">{p.title}</span>
-                          <span className="text-xs text-muted-foreground">({p.year})</span>
-                          {p.track_tags.map((t) => (
+                          <span className="font-bold text-sm">{p.title}</span>
+                          <span className="text-xs text-muted-foreground">({p.date_label || p.year})</span>
+                          {(p.track_tags ?? []).map((t) => (
                             <Badge key={t} variant="secondary" className="text-[10px]">{t}</Badge>
                           ))}
+                          <Badge variant={p.status === "verified" ? "secondary" : "outline"} className="text-[10px]">
+                            {p.status}
+                          </Badge>
                         </div>
                         <div className="flex items-center gap-2 text-[11px] text-muted-foreground shrink-0">
                           <span>{p.highlights?.length ?? 0} highlights</span>
@@ -770,7 +1086,152 @@ export function ProjectsEditor() {
                         </div>
                       </button>
 
-                      {isOpen && (
+                      {isOpen && viewMode === "view" && (
+                        <div className="p-4 space-y-3 border-t border-border/50 text-xs">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="space-y-1 min-w-0 flex-1">
+                              {p.subtitle && <div className="text-xs font-medium text-muted-foreground">{p.subtitle}</div>}
+                              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                                <span><strong className="text-foreground">ID:</strong> <code className="font-mono">{p.id}</code></span>
+                                <span><strong className="text-foreground">Year:</strong> <code className="font-mono">{p.year}</code></span>
+                                <span><strong className="text-foreground">Primary URL Key:</strong> <code className="font-mono">{p.primary_url_key}</code></span>
+                                <span><strong className="text-foreground">Verified:</strong> <code className="font-mono">{p.last_verified}</code> ({p.source})</span>
+                              </div>
+                            </div>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              onClick={() => setViewMode("edit")}
+                            >
+                              <Pencil className="w-3 h-3 mr-1" /> Edit
+                            </Button>
+                          </div>
+
+                          {p.summary && (
+                            <p className="text-xs leading-6 text-foreground/90 bg-muted/25 rounded-lg p-3 border border-border/50 break-words">
+                              {p.summary}
+                            </p>
+                          )}
+
+                          {p.default_tech_stack && (
+                            <div>
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Default Tech Stack: </span>
+                              <span className="text-xs text-foreground/90">{p.default_tech_stack}</span>
+                            </div>
+                          )}
+
+                          {(Object.keys(p.urls ?? {}).length > 0 || (p.inline_links?.length ?? 0) > 0) && (
+                            <div className="flex flex-wrap gap-2">
+                              {Object.entries(p.urls ?? {}).map(([uk, uval]) => (
+                                <a
+                                  key={uk}
+                                  href={uval}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-background px-2 py-1 text-[11px] text-indigo-600 dark:text-indigo-400 hover:bg-muted/50 break-all"
+                                >
+                                  <span className="font-mono font-semibold text-foreground">{uk}:</span>
+                                  <span>{uval}</span>
+                                  <ExternalLink className="w-3 h-3 shrink-0" />
+                                </a>
+                              ))}
+                              {(p.inline_links ?? []).map((lnk, i) => (
+                                <a
+                                  key={`il-${i}`}
+                                  href={lnk.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/5 px-2 py-1 text-[11px] text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/10 break-all"
+                                >
+                                  <span className="font-semibold">{lnk.label}:</span>
+                                  <span>{lnk.url}</span>
+                                  <ExternalLink className="w-3 h-3 shrink-0" />
+                                </a>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            {p.tech_labels?.length > 0 && (
+                              <div className="space-y-1">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Technologies ({p.tech_labels.length})</div>
+                                <div className="flex flex-wrap gap-1">
+                                  {p.tech_labels.map((t, i) => (
+                                    <Badge key={i} variant="secondary" className="text-[10px] whitespace-normal">{t}</Badge>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            {p.skill_ids?.length > 0 && (
+                              <div className="space-y-1">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Skill IDs ({p.skill_ids.length})</div>
+                                <div className="flex flex-wrap gap-1">
+                                  {p.skill_ids.map((sid, i) => (
+                                    <code key={i} className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-foreground/80">{sid}</code>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            {p.metric_refs?.length > 0 && (
+                              <div className="space-y-1">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Metric Refs ({p.metric_refs.length})</div>
+                                <div className="flex flex-wrap gap-1">
+                                  {p.metric_refs.map((mr, i) => (
+                                    <Badge key={i} className="text-[10px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30">{mr}</Badge>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {(p.proof_name || p.proof_pitch || (p.proof_tags?.length ?? 0) > 0) && (
+                            <div className="rounded-lg border border-border/50 bg-muted/20 p-3 space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Proof Pitch</span>
+                                {p.proof_name && <Badge variant="outline" className="text-[10px]">{p.proof_name}</Badge>}
+                                {(p.proof_tags ?? []).map((pt, i) => (
+                                  <Badge key={i} variant="secondary" className="text-[10px]">{pt}</Badge>
+                                ))}
+                              </div>
+                              {p.proof_pitch && <p className="text-xs leading-5 text-foreground/90 break-words">{p.proof_pitch}</p>}
+                            </div>
+                          )}
+
+                          {p.highlights?.length > 0 && (
+                            <div className="space-y-1.5 pt-2 border-t border-border/40">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                Highlights ({p.highlights.length})
+                              </div>
+                              <ul className="space-y-1.5">
+                                {p.highlights.map((h, hIdx) => (
+                                  <li key={`${h.id}-${hIdx}`} className="rounded-md border border-border/50 bg-card p-2.5 space-y-1">
+                                    <div className="flex items-start gap-2">
+                                      <span className="text-[10px] font-mono text-muted-foreground pt-0.5 shrink-0">{hIdx + 1}.</span>
+                                      <div className="space-y-1 flex-1 min-w-0">
+                                        <p className="text-xs leading-5 text-foreground/95 break-words">{h.text}</p>
+                                        <div className="flex flex-wrap gap-1 items-center">
+                                          <code className="text-[9px] font-mono text-muted-foreground mr-1">{h.id}</code>
+                                          {(h.metric_refs ?? []).map((mr, i) => (
+                                            <Badge key={i} className="text-[9px] px-1.5 py-0 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30">
+                                              metric: {mr}
+                                            </Badge>
+                                          ))}
+                                          {(h.skill_ids ?? []).map((sid, i) => (
+                                            <code key={i} className="text-[9px] font-mono px-1 py-0 rounded bg-muted/80 text-muted-foreground">{sid}</code>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {isOpen && viewMode === "edit" && (
                         <div className="p-4 space-y-3 border-t border-border/50">
                           <div className="flex justify-end">
                             <Button
@@ -1066,6 +1527,12 @@ export function ProjectsEditor() {
                 })}
               </div>
             </SectionCard>
+
+            <ExtraFieldsCard
+              data={data}
+              knownKeys={["meta", "projects"]}
+              onChange={(next) => onChange(next as ProjectsData)}
+            />
 
             <MetaEditor meta={data.meta} onChange={(meta) => onChange({ ...data, meta })} />
           </>
@@ -1395,7 +1862,7 @@ export function AchievementsEditor() {
                   </div>
                 }
               >
-                <div className="space-y-2.5 max-h-[600px] overflow-y-auto pr-1 custom-scrollbar">
+                <div className="space-y-2.5">
                   {Object.entries(data.metrics ?? {}).map(([k, m]) => (
                     <div key={k} className="rounded-lg border border-border/60 bg-background/60 p-3 space-y-2">
                       <div className="flex items-center justify-between gap-2">
@@ -1464,22 +1931,30 @@ export function AchievementsEditor() {
 
             {subTab === "highlights" && (
               <SectionCard title="Signature Highlights & Superseded Metrics">
-                <FormField label="Signature Highlights">
-                  <TagListEditor
+                <FormField label={`Signature Highlights (${data.signature_highlights?.length ?? 0})`}>
+                  <LongTextListEditor
                     values={data.signature_highlights ?? []}
                     onChange={(v) => onChange({ ...data, signature_highlights: v })}
-                    placeholder="Add highlight string"
+                    placeholder="Enter signature highlight..."
+                    addLabel="Add Highlight"
                   />
                 </FormField>
-                <FormField label="Superseded Metrics (stale values flagged by validator)">
-                  <TagListEditor
+                <FormField label={`Superseded Metrics (${data.superseded_metrics?.length ?? 0})`} hint="Stale values flagged by validator">
+                  <LongTextListEditor
                     values={data.superseded_metrics ?? []}
                     onChange={(v) => onChange({ ...data, superseded_metrics: v })}
                     placeholder="e.g. old metric text"
+                    addLabel="Add Superseded Metric"
                   />
                 </FormField>
               </SectionCard>
             )}
+
+            <ExtraFieldsCard
+              data={data}
+              knownKeys={["meta", "superseded_metrics", "metrics", "signature_highlights", "items"]}
+              onChange={(next) => onChange(next as AchievementsData)}
+            />
 
             <MetaEditor meta={data.meta} onChange={(meta) => onChange({ ...data, meta })} />
           </>
