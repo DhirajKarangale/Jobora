@@ -15,6 +15,7 @@ from profile_chat.operations import (
     ProfileOperation,
     VerificationReport,
     classify_operation_sensitivity,
+    deep_merge_dicts,
     find_array_element_index,
     get_at_path,
     is_allowed_profile_path,
@@ -131,9 +132,7 @@ def _apply_json_op(doc: Dict[str, Any], op: ProfileOperation) -> Tuple[ChangeAct
             raise ValueError(f"No element in '{path}' with {match_key}='{op.match_value}' in {op.file}.")
         before = copy.deepcopy(target[idx])
         if isinstance(target[idx], dict) and isinstance(op.value, dict):
-            merged = copy.deepcopy(target[idx])
-            merged.update(copy.deepcopy(op.value))
-            target[idx] = merged
+            target[idx] = deep_merge_dicts(target[idx], op.value)
         else:
             target[idx] = copy.deepcopy(op.value)
         loc = f"{path}[{match_key}={op.match_value}]"
@@ -365,6 +364,14 @@ def build_change_plan(
     return changes, plan_errors, schema_errors
 
 
+def _values_match(actual: Any, expected: Any) -> bool:
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        return all(k in actual and _values_match(actual[k], v) for k, v in expected.items())
+    if isinstance(actual, (int, float)) and not isinstance(actual, bool) and isinstance(expected, (int, float)) and not isinstance(expected, bool):
+        return abs(float(actual) - float(expected)) < 1e-6
+    return actual == expected
+
+
 def _verify_readback(ops: List[ProfileOperation], profile_root: Path, repo_root: Path) -> Tuple[int, List[str]]:
     checks = 0
     failures: List[str] = []
@@ -411,7 +418,7 @@ def _verify_readback(ops: List[ProfileOperation], profile_root: Path, repo_root:
             path = (op.path or "").strip()
             if op.op == "set" and path:
                 found, actual = get_at_path(doc, path)
-                if not found or actual != op.value:
+                if not found or not _values_match(actual, op.value):
                     failures.append(f"{rel}:{path} readback mismatch after set.")
             elif op.op == "delete" and path:
                 found, _ = get_at_path(doc, path)
@@ -421,6 +428,25 @@ def _verify_readback(ops: List[ProfileOperation], profile_root: Path, repo_root:
                 found, arr = get_at_path(doc, path)
                 if not found or not isinstance(arr, list):
                     failures.append(f"{rel}:{path} not an array after append.")
+                elif isinstance(op.value, str):
+                    low = op.value.strip().lower()
+                    if not any(isinstance(x, str) and x.strip().lower() == low for x in arr):
+                        failures.append(f"{rel}:{path} missing appended value '{op.value}'.")
+                elif isinstance(op.value, dict):
+                    matched = any(isinstance(x, dict) and _values_match(x, op.value) for x in arr)
+                    if not matched:
+                        for id_field in ("id", "canonical", "name", "label"):
+                            if op.value.get(id_field) is not None:
+                                needle = str(op.value[id_field]).strip().lower()
+                                matched = any(
+                                    isinstance(x, dict) and str(x.get(id_field, "")).strip().lower() == needle
+                                    for x in arr
+                                )
+                                break
+                    if not matched:
+                        failures.append(f"{rel}:{path} missing appended object.")
+                elif op.value not in arr:
+                    failures.append(f"{rel}:{path} missing appended element.")
             elif op.op == "remove_by_id" and path and op.match_value is not None:
                 found, arr = get_at_path(doc, path)
                 if found and isinstance(arr, list):
@@ -435,11 +461,19 @@ def _verify_readback(ops: List[ProfileOperation], profile_root: Path, repo_root:
                     idx = find_array_element_index(arr, op.match_key or "id", op.match_value)
                     if idx is None:
                         failures.append(f"{rel}:{path}[{op.match_key or 'id'}={op.match_value}] not found after update.")
+                    elif isinstance(op.value, dict) and isinstance(arr[idx], dict):
+                        if not _values_match(arr[idx], op.value):
+                            failures.append(f"{rel}:{path}[{op.match_key or 'id'}={op.match_value}] updated fields did not match on disk.")
+                    elif not _values_match(arr[idx], op.value):
+                        failures.append(f"{rel}:{path}[{op.match_key or 'id'}={op.match_value}] value mismatch on disk.")
         else:
             checks += 1
             text = abs_path.read_text(encoding="utf-8")
-            if op.op == "replace_text" and op.new_text and op.new_text not in text:
-                failures.append(f"{rel}: expected replacement text not found after write.")
+            if op.op == "replace_text":
+                if op.new_text and op.new_text not in text:
+                    failures.append(f"{rel}: expected replacement text not found after write.")
+                elif not op.new_text and op.replace_all and op.old_text and op.old_text in text:
+                    failures.append(f"{rel}: removed text still present after replace_all deletion.")
 
     return checks, failures
 

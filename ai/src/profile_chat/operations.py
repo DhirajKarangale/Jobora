@@ -347,3 +347,64 @@ def find_array_element_index(arr: List[Any], match_key: str, match_value: str) -
         elif isinstance(item, str) and item.strip().lower() == target:
             return idx
     return None
+
+
+def deep_merge_dicts(base: Dict[str, Any], patch: Dict[str, Any]) -> Dict[str, Any]:
+    """Recursively merge `patch` into a copy of `base` so nested updates preserve sibling fields."""
+    import copy as _copy
+
+    result = _copy.deepcopy(base)
+    for k, v in patch.items():
+        if isinstance(v, dict) and isinstance(result.get(k), dict):
+            result[k] = deep_merge_dicts(result[k], v)
+        else:
+            result[k] = _copy.deepcopy(v)
+    return result
+
+
+def escape_latex_text(text: str) -> str:
+    """Escape common special characters as they appear in LuaLaTeX resume body text."""
+    out = text
+    for raw, escaped in (
+        ("%", r"\%"),
+        ("&", r"\&"),
+        ("_", r"\_"),
+        ("#", r"\#"),
+        ("$", r"\$"),
+    ):
+        # Avoid double-escaping already escaped tokens
+        out = re.sub(rf"(?<!\\){re.escape(raw)}", lambda _m, e=escaped: e, out)
+    return out
+
+
+def latex_text_variants(old_text: str, new_text: str) -> List[tuple[str, str]]:
+    """Return unique (old_variant, new_variant) pairs covering raw and LaTeX-escaped forms."""
+    pairs: List[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for o, n in (
+        (escape_latex_text(old_text), escape_latex_text(new_text)),
+        (old_text, new_text),
+    ):
+        if o and o != n and (o, n) not in seen:
+            seen.add((o, n))
+            pairs.append((o, n))
+    # Also handle URLs with/without trailing slash
+    if old_text.startswith(("http://", "https://")):
+        o_no = old_text.rstrip("/")
+        n_no = new_text.rstrip("/")
+        if o_no and o_no != n_no and (o_no, n_no) not in seen:
+            pairs.append((o_no, n_no))
+    return pairs
+
+
+def coerce_number(val: Any) -> Optional[float]:
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, (int, float)):
+        return float(val)
+    if isinstance(val, str):
+        s = val.strip().replace(",", "")
+        if re.fullmatch(r"-?\d+(?:\.\d+)?", s):
+            return float(s)
+    return None
+

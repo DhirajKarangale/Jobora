@@ -549,9 +549,37 @@ export function saveProfileFileHandler(req: Request, res: Response): void {
       }
 
       if (rel === "core/private.json" && parsedData && typeof parsedData === "object" && !Array.isArray(parsedData)) {
-        const priv = parsedData as { availability?: { is_immediate_joiner?: boolean | null; notice_period_days?: number | null } };
-        if (priv.availability?.is_immediate_joiner === true) {
-          priv.availability.notice_period_days = 0;
+        const priv = parsedData as {
+          availability?: {
+            is_immediate_joiner?: boolean | null;
+            notice_period_days?: number | null;
+          };
+        };
+        if (priv.availability) {
+          const prevPrivPath = path.join(root, "core", "private.json");
+          let prevAvail: { is_immediate_joiner?: boolean | null; notice_period_days?: number | null } = {};
+          try {
+            if (fs.existsSync(prevPrivPath)) {
+              const prevJson = JSON.parse(fs.readFileSync(prevPrivPath, "utf-8")) as { availability?: typeof prevAvail };
+              prevAvail = prevJson.availability ?? {};
+            }
+          } catch {
+            prevAvail = {};
+          }
+          const nextDays = priv.availability.notice_period_days;
+          const nextImm = priv.availability.is_immediate_joiner;
+          const daysChanged = nextDays !== prevAvail.notice_period_days;
+          const immChanged = nextImm !== prevAvail.is_immediate_joiner;
+
+          if (daysChanged && nextDays === 0) {
+            priv.availability.is_immediate_joiner = true;
+          } else if (daysChanged && typeof nextDays === "number" && nextDays > 0) {
+            priv.availability.is_immediate_joiner = false;
+          } else if (immChanged && nextImm === true) {
+            priv.availability.notice_period_days = 0;
+          } else if (nextImm === true && nextDays !== 0) {
+            priv.availability.notice_period_days = 0;
+          }
           finalContent = `${JSON.stringify(parsedData, null, 2)}\n`;
         }
       }
