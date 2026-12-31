@@ -102,6 +102,8 @@ signal.signal(signal.SIGTERM, _signal_handler)
 
 def run_embedding_worker(worker_id: int = 1) -> None:
     global running
+    # Explicitly authorize this dedicated worker process to load Qwen3-Embedding-0.6B.
+    os.environ["JOBORA_EMBEDDING_WORKER"] = "1"
     redis_handler = EmbeddingRedisClient(worker_id=worker_id)
 
     try:

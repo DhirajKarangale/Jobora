@@ -81,6 +81,8 @@ class ValidateJobRequest(BaseModel):
 
 class ExternalResumeServiceState:
     def __init__(self, max_workers: int) -> None:
+        # Ensure the external resume service never loads the local embedding model into GPU/RAM.
+        os.environ["JOBORA_EMBEDDING_WORKER"] = "0"
         self.repo = WorkflowRepository()
         self.repo.ensure_table()
         interrupted = self.repo.mark_interrupted_running_workflows()

@@ -1421,30 +1421,9 @@ def find_matching_existing_resume(
         raw_fit = str(job_info.get("fit_resume") or "")
         effective_profile = raw_fit if raw_fit in live_tracks else fb_track
 
-    # Fast path: query indexed pgvector / JSONB resume embeddings first (avoids scanning 460+ PDFs on disk).
-    resume_records: List[Dict[str, Any]] = []
-    try:
-        from matching.reuse_index import backfill_directory_embeddings, query_similar_resumes
-
-        jd_probe = str(job_info.get("description_text") or job_info.get("role") or "")
-        indexed_hits = query_similar_resumes(jd_probe, top_k=25)
-        if indexed_hits:
-            resume_records = [
-                {
-                    "path": str(h["resume_path"]),
-                    "filename": str(h["filename"]),
-                    "page_count": int(h.get("page_count") or 1),
-                    "normalized_text": str(h["plain_text"]),
-                    "headline": str(h.get("headline") or ""),
-                }
-                for h in indexed_hits
-            ]
-        else:
-            resume_records = scan_generated_resumes(resumes_dir=resumes_dir)
-            if resume_records:
-                backfill_directory_embeddings(get_generated_resumes_dir(resumes_dir), resume_records)
-    except Exception:
-        resume_records = scan_generated_resumes(resumes_dir=resumes_dir)
+    # Scan existing 1-page PDFs on disk directly. Do NOT load the embedding model or
+    # run backfill here — only the dedicated Resume Embedding Worker handles embeddings.
+    resume_records = scan_generated_resumes(resumes_dir=resumes_dir)
 
     if not resume_records:
         return OldResumeCheckResult(

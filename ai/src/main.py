@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 
 def main():
+    # Ensure AI job workers never load the local embedding model into GPU/RAM.
+    os.environ["JOBORA_EMBEDDING_WORKER"] = "0"
     workers_env = os.getenv("WORKERS")
     if not workers_env:
         raise ValueError("Environment variable 'WORKERS' is required but not set.")

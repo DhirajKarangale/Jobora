@@ -377,34 +377,13 @@ def _select_relevant_catalog_projects(
         )
     }
 
-    jd_query = " ".join(
-        str(job_info.get(f) or "")
-        for f in ("role", "domain", "required_core_skills", "preferred_skills")
-    )
-    emb_scores: Dict[str, float] = {}
-    try:
-        from matching.embeddings import cosine_similarity, embed_documents, embed_query
-
-        q_vec = embed_query(jd_query)
-        proj_texts = [
-            f"{p.get('title', '')}. {p.get('default_tech_stack', '')}. {p.get('summary', '')}"
-            for p in catalog_payload
-        ]
-        p_vecs = embed_documents(proj_texts)
-        if q_vec is not None and p_vecs and len(p_vecs) == len(proj_texts):
-            for p, p_vec in zip(catalog_payload, p_vecs):
-                emb_scores[str(p.get("title") or "").strip().lower()] = max(0.0, cosine_similarity(q_vec, p_vec))
-    except Exception:
-        emb_scores = {}
-
     def _score_proj(proj: Dict[str, Any]) -> Tuple[float, int]:
         title = str(proj.get("title") or "").strip().lower()
         is_current = 1 if title in template_titles else 0
         blob = f"{title} {proj.get('default_tech_stack', '')} {proj.get('summary', '')} {' '.join(str(h) for h in (proj.get('highlights') or []))}".lower()
         proj_tokens = set(re.findall(r"[a-z0-9+#.-]{2,}", blob))
         overlap = float(len(jd_terms & proj_tokens)) if jd_terms else 0.0
-        sem_boost = emb_scores.get(title, 0.0) * 6.0
-        return (overlap + sem_boost + (2.0 if is_current else 0.0), is_current)
+        return (overlap + (2.0 if is_current else 0.0), is_current)
 
     ranked = sorted(catalog_payload, key=_score_proj, reverse=True)
     return ranked[:max_projects]

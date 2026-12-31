@@ -63,6 +63,8 @@ signal.signal(signal.SIGTERM, signal_handler)
 
 def run_worker(worker_id: int = 1):
     global running
+    # Ensure AI job workers never load the local embedding model into GPU/RAM.
+    os.environ["JOBORA_EMBEDDING_WORKER"] = "0"
     redis_handler = RedisClient(worker_id=worker_id)
     exhausted_streak = 0
 

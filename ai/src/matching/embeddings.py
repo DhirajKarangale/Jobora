@@ -24,7 +24,13 @@ _INIT_FAILED = False
 
 
 def _is_enabled() -> bool:
-    return os.getenv("ENABLE_EMBEDDINGS", "true").strip().lower() not in ("0", "false", "no", "off")
+    if os.getenv("ENABLE_EMBEDDINGS", "true").strip().lower() in ("0", "false", "no", "off"):
+        return False
+    # Only the dedicated Resume Embedding Worker is permitted to load Qwen3-Embedding-0.6B
+    # into GPU/RAM or run local embedding inference.
+    if os.getenv("JOBORA_EMBEDDING_WORKER", "").strip().lower() not in ("1", "true", "yes", "on"):
+        return False
+    return True
 
 
 def get_embedding_model_name() -> str:
