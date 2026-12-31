@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Request, Response } from "express";
@@ -756,12 +757,23 @@ export function exportProfileSummaryHandler(_req: Request, res: Response): void 
     const summaryAbs = path.join(root, "generated", "profile_summary.md");
     const content = fs.existsSync(summaryAbs) ? fs.readFileSync(summaryAbs, "utf-8") : "";
     const stats = getFileStats(summaryAbs);
+
+    const downloadsDir = path.join(os.homedir(), "Downloads");
+    fs.mkdirSync(downloadsDir, { recursive: true });
+    const downloadFileName = "profile_summary.md";
+    const savedPath = path.join(downloadsDir, downloadFileName);
+    if (content) {
+      atomicWriteFile(savedPath, content);
+    }
+
     res.status(200).json({
       ok: true,
       path: "generated/profile_summary.md",
       content,
       sizeBytes: stats.sizeBytes,
       updatedAt: stats.updatedAt,
+      downloadFileName: content ? downloadFileName : undefined,
+      savedPath: content ? savedPath : undefined,
     });
   } catch (err) {
     console.error("[profile-manage] Export summary failed:", err);

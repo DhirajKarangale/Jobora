@@ -148,11 +148,6 @@ interface AchievementsSnapshot {
   metrics?: Record<string, unknown>;
 }
 
-interface TracksSnapshot {
-  fallback_track?: string;
-  tracks?: Record<string, { id: string; display_name: string; priority: number; resume_template: string; default_headline?: string }>;
-}
-
 export function OverviewTab({
   overview,
   validationResult,
@@ -181,7 +176,6 @@ export function OverviewTab({
   const projQuery = useProfileFile<ProjectsSnapshot>("core/projects.json");
   const skillsQuery = useProfileFile<SkillsSnapshot>("core/skills.json");
   const achQuery = useProfileFile<AchievementsSnapshot>("core/achievements.json");
-  const tracksQuery = useProfileFile<TracksSnapshot>("rules/tracks.json");
 
   const identity = identityQuery.data?.data ?? null;
   const priv = privateQuery.data?.data ?? null;
@@ -191,7 +185,6 @@ export function OverviewTab({
   const projects = projQuery.data?.data ?? null;
   const skills = skillsQuery.data?.data ?? null;
   const achievements = achQuery.data?.data ?? null;
-  const tracksData = tracksQuery.data?.data ?? null;
 
   const health = validationResult ?? overview.health;
   const errors = health.errors ?? [];
@@ -259,14 +252,6 @@ export function OverviewTab({
   const sortedProjects = React.useMemo(
     () => [...(projects?.projects ?? [])].sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99)),
     [projects]
-  );
-
-  const sortedTracks = React.useMemo(
-    () =>
-      Object.entries(tracksData?.tracks ?? {}).sort(
-        ([, a], [, b]) => (a.priority ?? 99) - (b.priority ?? 99)
-      ),
-    [tracksData]
   );
 
   const phoneText =
@@ -642,7 +627,7 @@ export function OverviewTab({
       {/* Collapsible Technical & Administrative Details (Single-open Accordion, all collapsed by default) */}
       <div className="space-y-2 pt-1">
         <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground px-1">
-          Health, Tracks &amp; Source Files
+          Health &amp; Source Files
         </div>
         <AccordionGroup>
           <AccordionItem
@@ -752,48 +737,10 @@ export function OverviewTab({
           </AccordionItem>
 
           <AccordionItem
-            id="tracks"
-            icon={GitBranch}
-            title="Resume Tracks & Templates"
-            description={tracksData?.fallback_track ? `Fallback track: ${tracksData.fallback_track}` : "Configured resume tracks"}
-            badge={<Badge variant="secondary" className="text-[10px]">{sortedTracks.length}</Badge>}
-          >
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {sortedTracks.map(([id, track]) => (
-                <div key={id} className="rounded-lg border border-border/60 bg-background/60 p-3 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-foreground">{track.display_name}</span>
-                    <div className="flex items-center gap-1">
-                      <Badge variant="outline" className="text-[10px] font-mono">P{track.priority}</Badge>
-                      {tracksData?.fallback_track === id && (
-                        <Badge variant="secondary" className="text-[9px]">Fallback</Badge>
-                      )}
-                    </div>
-                  </div>
-                  {track.default_headline && (
-                    <div className="text-[11px] text-muted-foreground break-words">{track.default_headline}</div>
-                  )}
-                  <div className="text-[10px] font-mono text-muted-foreground/80 break-all">
-                    {track.resume_template}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button type="button" size="xs" variant="outline" onClick={() => onNavigate("tracks")}>
-                Configure Tracks
-              </Button>
-              <Button type="button" size="xs" variant="outline" onClick={() => onNavigate("templates")}>
-                Open Resume Templates
-              </Button>
-            </div>
-          </AccordionItem>
-
-          <AccordionItem
             id="files"
             icon={Layers}
-            title="All Discovered Profile Files"
-            description="Every core file, rule, template, example, schema, and generated file on disk"
+            title="All Source Files"
+            description="Every profile, rule, template, example, and schema file on disk"
             badge={<Badge variant="secondary" className="text-[10px]">{allFiles.length}</Badge>}
           >
             <div className="overflow-x-auto">

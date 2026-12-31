@@ -809,7 +809,7 @@ export function PrivateEditor() {
                 id="portal_accounts"
                 icon={Briefcase}
                 title="Portal Accounts"
-                description={data.portal_accounts?.default_application_source || "Portal identifiers and default application source"}
+                description="Portal-specific IDs (general portal answers live in Preferences → Portal Default Answers)"
               >
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   <FormField label="Cutshort Matches-For ID">
@@ -850,8 +850,8 @@ export function PrivateEditor() {
               <AccordionItem
                 id="sharing_policy"
                 icon={Shield}
-                title="Sharing Policy"
-                description="Controls which private fields can be shared with Q&A, Email, and the frontend"
+                title="Private Data Sharing Policy"
+                description="Controls which private fields are shared with Q&A, Email, and the frontend"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <ToggleRow
@@ -1313,7 +1313,7 @@ export function PreferencesEditor() {
             id="willingness"
             icon={CheckCircle2}
             title="Willingness & Consents"
-            description={data.willingness?.english_proficiency ? `English: ${data.willingness.english_proficiency}` : "Travel, background check, and consent defaults"}
+            description="General consent preferences (legal compliance flags live in Personal Info → Private & Salary)"
           >
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {(

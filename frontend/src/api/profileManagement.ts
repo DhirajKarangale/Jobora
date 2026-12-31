@@ -86,6 +86,8 @@ export interface ExportSummaryResponse {
   content: string;
   sizeBytes: number;
   updatedAt: string | null;
+  downloadFileName?: string;
+  savedPath?: string;
 }
 
 export interface CreatedResumeItem {
