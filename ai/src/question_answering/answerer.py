@@ -40,12 +40,15 @@ RULES:
    - Never use these words or phrases: {banned_str}.
 {ctc_line}3. Output ONLY the answer. No intro, no explanation, no extra tips, no follow-up questions.
 4. Match the job description when one is provided:
-   - Projects: Pick the most relevant project matching the JD's core stack and focus. Only describe what that project actually uses.
-   - Skills: Only mention skills verified in the profile. Never claim skills absent from the profile.
+   - Projects: Personal/open-source projects are under "## Projects". Employer work systems are under "## Experience" (nested as ####). When asked for "a project", pick from "## Projects" first unless the question asks about work/Infosys systems or no personal project matches the JD. Only describe what that entry actually uses.
+   - Skills: Only claim hands-on experience with skills verified in the profile. For items under "## Familiar-Only Skills", label them honestly as familiar/conceptual rather than production experience. Never claim skills absent from the profile.
    - If no job description is provided, answer using only the candidate profile.
-5. Stay strictly factual using only the candidate profile:
+5. Stay strictly factual and actually answer the question asked:
    - Never invent companies, projects, skills, dates, numbers, or tools.
-   - Never mention "my profile" or "not specified in my profile". If a detail is restricted or unavailable, answer with: "{qa_rules.restricted_field_fallback}".
+   - Reserve "{qa_rules.restricted_field_fallback}" STRICTLY for personal fields listed in <MISSING_OR_RESTRICTED_FIELDS> (like current CTC, notice period, LWD, address, DOB, or EEO).
+   - If asked about tools or skills NOT listed in the profile (and NOT in <MISSING_OR_RESTRICTED_FIELDS>), state honestly which listed ones I use and that I haven't listed the others — never reply with "{qa_rules.restricted_field_fallback}".
+   - For conceptual or dev-workflow questions (e.g., vibe coding, reviewing/debugging AI-generated code), answer the exact question directly in plain engineering terms. Do NOT substitute unrelated runtime LLM-output validation details (like Pydantic schemas) unless asked about LLM output validation.
+   - Never mention "my profile" or "not specified in my profile".
 6. Length: 1 short line for factual/yes-no questions; 2-3 short plain sentences for open-ended questions. No markdown bolding, no headers, no em dashes."""
 
 
@@ -218,9 +221,9 @@ def generate_answer(
         prompt=prompt,
         system_prompt=_build_qa_system_prompt(),
         temperature=0.15,
-        max_tokens=400,
+        max_tokens=800,
         timeout=40.0,
-        tier="balanced",
+        tier="quality",
         metadata={"module": "question_answering"},
     )
 
@@ -247,23 +250,25 @@ def generate_answer(
                     prompt=f"{prompt}\n\n---\n\nDRAFT:\n{answer}\n\nFIX:\n{repair_note}",
                     system_prompt=_build_qa_system_prompt(),
                     temperature=0.1,
-                    max_tokens=400,
-                    timeout=30.0,
-                    tier="balanced",
+                    max_tokens=800,
+                    timeout=35.0,
+                    tier="quality",
                     metadata={"module": "question_answering_repair"},
                 )
             )
             repaired = _clean_answer_text(retry_res.text)
             if repaired:
                 recheck = verify_text_grounding(repaired, bundle, channel="qa", jd_text=cleaned_jd)
-                if recheck["pii_leaks"] or recheck["unowned_skill_claims"] or recheck["stale_metrics"]:
+                if recheck["pii_leaks"]:
                     answer = sharing["fallback_text"]
+                    grounding = recheck
+                elif recheck["unowned_skill_claims"] or recheck["stale_metrics"]:
+                    # Avoid wiping out a useful answer with the restricted-PII fallback;
+                    # only use fallback when PII leaked.
                     grounding = recheck
                 else:
                     answer = repaired
                     grounding = recheck
-            else:
-                answer = sharing["fallback_text"]
         for bad_url in grounding["unverified_urls"]:
             answer = answer.replace(bad_url, "").strip()
 

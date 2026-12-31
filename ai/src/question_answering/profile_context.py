@@ -53,12 +53,12 @@ _FOLLOW_UP_RE = re.compile(
 )
 
 _PROJECTS_Q_RE = re.compile(
-    r"\b(?:project|projects|built|build|portfolio|github|open[\s-]source|npm|side\s+project|personal\s+project|best\s+work|proudest|favorite\s+project|architecture|walk\s+me\s+through\s+(?:a|one|your)\s+(?:system|app|project)|example\s+of\s+(?:a|something))\b",
+    r"\b(?:project|projects|built|build|portfolio|github(?!\s+(?:copilot|actions))|open[\s-]source|npm|side\s+project|personal\s+project|best\s+work|proudest|favorite\s+project|architecture|walk\s+me\s+through\s+(?:a|one|your)\s+(?:system|app|project)|example\s+of\s+(?:a|something))\b",
     re.IGNORECASE,
 )
 
 _SKILLS_Q_RE = re.compile(
-    r"\b(?:skills?|tech\s+stack|stack|technologies|languages?|frameworks?|tools?|proficienc\w*|rate\s+your|strengths?\s+in|hands[\s-]on\s+with|familiar\s+with|do\s+you\s+know|experience\s+(?:with|in)\s+[a-z0-9+#.\-]+)\b",
+    r"\b(?:skills?|tech\s+stack|stack|technologies|languages?|frameworks?|libraries?|techniques?|tools?|coding\s+tools?|ai\s+(?:coding\s+)?tools?|ide\s+tools?|copilot|claude\s+code|cursor|windsurf|vibe\s+cod\w*|proficienc\w*|rate\s+your|strengths?\s+in|hands[\s-]on\s+with|familiar\s+with|do\s+you\s+know|worked\s+on|experience\s+(?:with|in)\s+[a-z0-9+#.\-]+)\b",
     re.IGNORECASE,
 )
 
@@ -80,7 +80,7 @@ def _mentions_known_employer(question: str) -> bool:
     return False
 
 _FACTUAL_Q_RE = re.compile(
-    r"\b(?:ctc|salary|compensation|expected\s+(?:ctc|salary|pay)|current\s+(?:ctc|salary)|notice\s+period|joining|start\s+date|available|availability|location|relocat\w*|remote|hybrid|on[\s-]?site|email|phone|mobile|contact|number|linkedin|github\s+(?:url|link)|portfolio\s+(?:url|link)|leetcode|cgpa|gpa|degree|college|university|education|graduation|graduated|years?\s+of\s+experience|total\s+experience)\b",
+    r"\b(?:ctc|salary|compensation|expected\s+(?:ctc|salary|pay)|current\s+(?:ctc|salary)|notice\s+period|joining|start\s+date|available|availability|location|relocat\w*|remote|hybrid|on[\s-]?site|email|phone|mobile|contact|number|linkedin|github\s+(?:url|link)|portfolio\s+(?:url|link)|leetcode|cgpa|gpa|degree|college|university|education|graduation|graduated|years?\s+of\s+experi[ae]nce|tot(?:a|e)l\s+experi[ae]nce)\b",
     re.IGNORECASE,
 )
 
@@ -89,22 +89,22 @@ _FIT_Q_RE = re.compile(
     re.IGNORECASE,
 )
 
-MAX_PROFILE_CHARS = 13500
+MAX_PROFILE_CHARS = 14500
 MAX_JD_CHARS = 5000
 
 # Explicit per-section budgets (total comfortably <= MAX_PROFILE_CHARS so Projects NEVER vanish).
 _SECTION_BUDGETS: Dict[str, Dict[str, int]] = {
     "projects": {
         "contact": 320, "summary": 700, "education": 240, "preferences": 280,
-        "achievements": 500, "skills": 1600, "experience": 2400, "projects": 6200,
+        "achievements": 500, "skills": 1800, "experience": 2400, "projects": 6200,
     },
     "skills": {
         "contact": 260, "summary": 650, "education": 220, "preferences": 260,
-        "achievements": 500, "skills": 4500, "experience": 2500, "projects": 3200,
+        "achievements": 500, "skills": 5800, "experience": 2400, "projects": 3000,
     },
     "experience": {
         "contact": 260, "summary": 800, "education": 240, "preferences": 260,
-        "achievements": 650, "skills": 1800, "experience": 5500, "projects": 2700,
+        "achievements": 650, "skills": 2000, "experience": 5500, "projects": 2700,
     },
     "factual": {
         "contact": 550, "summary": 900, "education": 380, "preferences": 450,
@@ -112,11 +112,11 @@ _SECTION_BUDGETS: Dict[str, Dict[str, int]] = {
     },
     "fit": {
         "contact": 280, "summary": 950, "education": 240, "preferences": 320,
-        "achievements": 800, "skills": 2200, "experience": 4000, "projects": 3400,
+        "achievements": 800, "skills": 2400, "experience": 4000, "projects": 3400,
     },
     "general": {
         "contact": 320, "summary": 850, "education": 260, "preferences": 320,
-        "achievements": 700, "skills": 2200, "experience": 3900, "projects": 3600,
+        "achievements": 700, "skills": 2600, "experience": 3700, "projects": 3500,
     },
 }
 
@@ -132,6 +132,12 @@ def classify_question_type(question: str) -> str:
         return "projects"
     if _FIT_Q_RE.search(q):
         return "fit"
+    if re.search(
+        r"\b(?:vibe\s+cod\w*|ai[\s-]+(?:coding\s+tools?|generated\s+code)|claude\s+code|github\s+copilot|cursor|windsurf)\b",
+        q,
+        re.IGNORECASE,
+    ):
+        return "skills"
     if _SKILLS_Q_RE.search(q) and not (_EXPERIENCE_Q_RE.search(q) or _mentions_known_employer(q)):
         return "skills"
     if _EXPERIENCE_Q_RE.search(q) or _mentions_known_employer(q):
@@ -531,6 +537,7 @@ def _render_ranked_items(
     total_budget: int,
     is_project: bool = False,
     annotate_matches: bool = False,
+    heading_prefix: str = "###",
 ) -> str:
     """Rank items in DESCENDING relevance order (best match first) within an explicit character budget."""
     if not items or total_budget <= 120:
@@ -565,7 +572,7 @@ def _render_ranked_items(
         item_cap = max(350, min(remaining - 60, int(total_budget * share)))
         if pos == 0 and len(chosen) == 1:
             item_cap = remaining - 60
-        header = f"### {title}"
+        header = f"{heading_prefix} {title}"
         if annotate_matches and query["has_jd"] and matched and score >= 5.0:
             header += f" [Matches JD: {', '.join(matched)}]"
         compact_body = _compact_block(body, max(160, item_cap - len(header) - 2))
@@ -578,46 +585,76 @@ def _render_ranked_items(
     return "\n\n".join(out_blocks)
 
 
+_BROAD_AI_LIB_HINTS = (
+    "**models & platforms:**",
+    "**llm frameworks & orchestration:**",
+    "**retrieval-augmented generation (rag):**",
+    "**voice ai & speech:**",
+    "**multimodal ai:**",
+    "**llm evaluation & observability:**",
+    "**protocols & agent sdks:**",
+)
+
+
 def _prioritize_skill_categories(
     skill_subs: List[Tuple[str, str]],
     query: Dict[str, Any],
     total_budget: int,
+    *,
+    question_low: str = "",
 ) -> str:
     """Rank skill categories and float JD-matching bullet lines to the top of each category."""
     if not skill_subs or total_budget <= 150:
         return ""
 
+    asks_libraries = any(tok in question_low for tok in ("librar", "framework", "sdk", "model", "platform", "vector"))
+    asks_ai_tools = any(tok in question_low for tok in ("coding tool", "ai tool", "copilot", "claude code", "cursor", "windsurf"))
+
     scored = []
     for idx, (title, body) in enumerate(skill_subs):
         score, matched = _score_entry(title, body, query, is_project=False)
+        t_low = title.lower()
+        if asks_ai_tools and "ai-assisted development" in t_low:
+            score += 40.0
+        if asks_libraries and ("libraries" in t_low or "databases" in t_low or "ai / ml" in t_low):
+            score += 12.0
         scored.append((idx, score, title, body, matched))
 
     ranked = sorted(scored, key=lambda x: (-x[1], x[0]))
     match_terms = query["q_canon"] | query["jd_req_canon"] | query["jd_role_canon"] | query["jd_pref_canon"]
+    wide_budget = total_budget >= 4000
 
     out_blocks: List[str] = []
     used = 0
     for pos, (_idx, score, title, body, _matched) in enumerate(ranked):
-        if pos >= 6:
+        if pos >= 9:
             break
         remaining = total_budget - used
-        if remaining < 180 and out_blocks:
+        if remaining < 140 and out_blocks:
             break
 
         # Float matching lines within large categories (e.g. AI/ML) so relevant skills aren't clipped.
         lines = [ln for ln in body.splitlines() if ln.strip()]
-        if match_terms and len(lines) > 2:
+        if (match_terms or asks_libraries) and len(lines) > 2:
             line_scores = []
             for li, ln in enumerate(lines):
                 ln_low = ln.lower()
                 hits = sum(1 for term in match_terms if _term_in_text(ln_low, term))
-                line_scores.append((li, hits, ln))
-            ordered_lines = [ln for _li, _h, ln in sorted(line_scores, key=lambda x: (-x[1], x[0]))]
+                hint_boost = 1 if (asks_libraries and any(h in ln_low for h in _BROAD_AI_LIB_HINTS)) else 0
+                line_scores.append((li, hits, hint_boost, ln))
+            ordered_lines = [ln for _li, _h, _hb, ln in sorted(line_scores, key=lambda x: (-x[1], -x[2], x[0]))]
             reordered_body = "\n".join(ordered_lines)
         else:
             reordered_body = body
 
-        per_cat_cap = min(remaining - 40, 1100 if pos == 0 and score > 0 else 700)
+        is_ai_cat = "ai / ml" in title.lower()
+        if pos == 0 and score > 0:
+            cap_limit = 2600 if (wide_budget and is_ai_cat) else (1800 if wide_budget else 1300)
+        elif wide_budget and is_ai_cat:
+            cap_limit = 2400
+        else:
+            cap_limit = 950 if wide_budget else 750
+        per_cat_cap = min(remaining - 40, cap_limit)
         block = f"### {title}\n{_compact_block(reordered_body, max(120, per_cat_cap))}"
         if out_blocks and used + len(block) + 2 > total_budget:
             continue
@@ -673,6 +710,7 @@ def _build_experience_section(
             total_budget=sub_budget,
             is_project=False,
             annotate_matches=True,
+            heading_prefix="####",
         )
         block = f"### {p_title}\n{intro}"
         if rendered_subs:
@@ -709,16 +747,25 @@ def build_qa_profile_context(
     budgets = _SECTION_BUDGETS.get(q_type, _SECTION_BUDGETS["general"])
     query = _build_weighted_query(question, jd_text, processed_jd, recent_history)
 
-    from profile_store import build_qa_sharing_slice, load_profile_bundle
+    from profile_store import build_qa_sharing_slice, compute_experience_summary, load_profile_bundle
 
     bundle = load_profile_bundle()
     sharing = build_qa_sharing_slice(bundle)
+    exp_summary = compute_experience_summary(bundle)
     parts: List[str] = [f"# Candidate Profile: {bundle.identity.display_name}"]
 
     # Enforce A5 sharing_policy strictly: only approved personal fields enter Q&A context
     approved_bits = [f"- {k.replace('_', ' ').title()}: {v}" for k, v in sharing["allowed_fields"].items()]
     if approved_bits:
         parts.append("## Approved Details\n" + "\n".join(approved_bits))
+
+    parts.append(
+        "## Verified Experience Summary\n"
+        f"- Full-time: {exp_summary['full_time_years_int']} yrs {exp_summary['additional_months']} mos "
+        f"({exp_summary['full_time_years']} yrs, {exp_summary['full_time_months']} mos)\n"
+        f"- Internship: {exp_summary['internship_months']} mos ({exp_summary['internship_years']} yrs)\n"
+        f"- Weighted Effective Experience: {exp_summary['effective_years']} yrs"
+    )
 
     if "professional summary" in sections:
         parts.append("## Summary\n" + _compact_block(sections["professional summary"], budgets["summary"]))
@@ -746,9 +793,33 @@ def build_qa_profile_context(
     if "core technical skills" in sections:
         skill_subs = _split_subsections(sections["core technical skills"], "### ")
         if skill_subs:
-            skills_rendered = _prioritize_skill_categories(skill_subs, query, budgets["skills"])
+            skills_rendered = _prioritize_skill_categories(
+                skill_subs,
+                query,
+                budgets["skills"],
+                question_low=(question or "").lower(),
+            )
             if skills_rendered:
                 parts.append("## Relevant Skills\n" + skills_rendered)
+                # Flag listed_only skills as familiar-only (no production/project evidence) so Q&A stays honest.
+                rendered_low = skills_rendered.lower()
+                priority_familiar = {
+                    "fine-tuning", "lora", "peft", "model distillation", "quantization",
+                    "vllm", "next.js", "graphql", "pinecone", "pgvector", "kubernetes",
+                    "langfuse", "ragas", "deepeval", "aws bedrock", "gcp vertex ai",
+                }
+                familiar_hits: List[str] = []
+                for sk in bundle.skills.owned_skills:
+                    if sk.evidence_level != "listed_only":
+                        continue
+                    c_low = sk.canonical.lower()
+                    if c_low in priority_familiar and _contains_token(rendered_low, c_low):
+                        familiar_hits.append(sk.canonical)
+                if familiar_hits:
+                    parts.append(
+                        "## Familiar-Only Skills (conceptual / listed only — do NOT claim production project experience with these)\n"
+                        + ", ".join(dict.fromkeys(familiar_hits))
+                    )
 
     # Experience section (primary employer subsystems ranked best-first + secondary roles)
     if "professional experience" in sections:

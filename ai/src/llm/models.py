@@ -87,3 +87,4 @@ class LLMManagerConfig:
     max_timeouts_per_provider: int = 2
     providers: dict[str, ProviderConfig] = field(default_factory=dict)
     task_tiers: dict[str, list[str]] = field(default_factory=dict)
+    task_tier_models: dict[str, dict[str, list[str]]] = field(default_factory=dict)

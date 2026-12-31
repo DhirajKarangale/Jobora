@@ -197,6 +197,44 @@ class TestQuestionAnswering(unittest.TestCase):
         self.assertEqual(classify_question_type("Describe your experience at Infosys"), "experience")
         self.assertEqual(classify_question_type("What is your expected CTC?"), "factual")
         self.assertEqual(classify_question_type("Why are you a good fit for this role?"), "fit")
+        self.assertEqual(classify_question_type("totel experiance"), "factual")
+        self.assertEqual(
+            classify_question_type("Which AI coding tools have you used, such as Cursor, Claude Code, GitHub Copilot, or Windsurf?"),
+            "skills",
+        )
+        self.assertEqual(
+            classify_question_type("What is your experience with vibe coding, and how do you validate AI-generated code?"),
+            "skills",
+        )
+        self.assertEqual(
+            classify_question_type("Please select the Artificial Intelligence and Machine Learning libraries that you have worked on"),
+            "skills",
+        )
+
+    def test_ai_tools_libraries_familiar_only_and_experience_hierarchy(self):
+        tools_ctx = build_qa_profile_context(
+            "Which AI coding tools have you used, such as Cursor, Claude Code, GitHub Copilot, or Windsurf?"
+        )
+        self.assertIn("Claude Code", tools_ctx)
+        self.assertIn("GitHub Copilot", tools_ctx)
+        self.assertNotIn("Windsurf", tools_ctx)
+
+        libs_ctx = build_qa_profile_context(
+            "Please select the Artificial Intelligence and Machine Learning libraries that you have worked on"
+        )
+        for lib in ("LangChain", "LangGraph", "PyTorch", "Hugging Face", "Faster-Whisper", "FAISS", "Qdrant"):
+            self.assertIn(lib, libs_ctx, f"Missing AI/ML library in context: {lib}")
+
+        tech_ctx = build_qa_profile_context("Please specify the AI techniques that you have worked on")
+        fam_sec = _section(tech_ctx, "Familiar-Only Skills (conceptual / listed only — do NOT claim production project experience with these)")
+        self.assertIn("Fine-Tuning", fam_sec)
+        self.assertIn("Model Distillation", fam_sec)
+        self.assertIn("Quantization", fam_sec)
+
+        proj_ctx = build_qa_profile_context("one project")
+        exp_sec = _section(proj_ctx, "Experience (ranked by relevance)")
+        self.assertIn("#### ", exp_sec)
+        self.assertIn("## Verified Experience Summary", proj_ctx)
 
     def test_process_jd_with_llm_response_and_manual_override(self):
         fake_resp = LLMResponse(
@@ -226,6 +264,7 @@ class TestQuestionAnswering(unittest.TestCase):
 
         def _fake_llm(req):
             captured["prompt"] = req.prompt
+            captured["tier"] = req.tier
             return LLMResponse(
                 text="I built Consent Management with Java, Spring Boot, and PostgreSQL.",
                 provider="mock",
@@ -241,6 +280,7 @@ class TestQuestionAnswering(unittest.TestCase):
                 processed_jd=extract_jd_deterministic(clean_jd_text(JAVA_JD)),
             )
         self.assertIn("Consent Management", out["answer"])
+        self.assertEqual(captured["tier"], "quality")
         self.assertIn("Required Skills:", captured["prompt"])
         self.assertIn("Consent Management", captured["prompt"])
 

@@ -249,10 +249,28 @@ def load_llm_manager_config(config_path: Optional[str] = None) -> LLMManagerConf
             if parsed_tier:
                 task_tiers[str(tier_name).strip().lower()] = parsed_tier
 
+    raw_tier_models = raw.get("task_tier_models")
+    task_tier_models: dict[str, dict[str, list[str]]] = {}
+    if isinstance(raw_tier_models, dict):
+        for tier_name, prov_map in raw_tier_models.items():
+            if not isinstance(prov_map, dict):
+                continue
+            tier_key = str(tier_name).strip().lower()
+            parsed_prov_map: dict[str, list[str]] = {}
+            for prov_name, model_list in prov_map.items():
+                if not isinstance(model_list, (list, tuple)):
+                    continue
+                cleaned_models = [str(m).strip() for m in model_list if str(m).strip()]
+                if cleaned_models:
+                    parsed_prov_map[str(prov_name).strip().lower()] = cleaned_models
+            if parsed_prov_map:
+                task_tier_models[tier_key] = parsed_prov_map
+
     return LLMManagerConfig(
         provider_priority=priority,
         timeout_seconds=timeout_seconds,
         max_timeouts_per_provider=max_timeouts,
         providers=providers,
         task_tiers=task_tiers,
+        task_tier_models=task_tier_models,
     )

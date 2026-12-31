@@ -121,7 +121,11 @@ class LLMManager:
             logger.info("Skipping provider '%s': all %d API key(s) exhausted.", provider.name, total_keys)
             return None, f"{provider.name}: all {total_keys} key(s) exhausted"
 
-        models = provider.resolve_models(request.model_names)
+        requested_models = request.model_names
+        if not requested_models and request.tier:
+            tier_key = request.tier.strip().lower()
+            requested_models = manager_config.task_tier_models.get(tier_key, {}).get(provider.name)
+        models = provider.resolve_models(requested_models)
         if not models:
             logger.warning("Skipping provider '%s': no models configured.", provider.name)
             return None, f"{provider.name}: no models configured"
