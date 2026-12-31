@@ -69,7 +69,7 @@ frontend/
     │   ├── profile.ts                  # Public profile, tracks, & health hooks (/api/profile/*)
     │   ├── profileManagement.ts        # File CRUD, templates, validation, summary export, & created PDFs
     │   └── profileChat.ts              # Profile Chat sessions, messaging, & confirm/cancel hooks
-    ├── components/                     # Sidebar, Header, Footer, PageLayout, SubTabBar, SessionPanel,
+    ├── components/                     # Sidebar, Footer, PageLayout, SubTabBar, SessionPanel,
     │                                   # JobDetailModal, JobFiltersBar, JobValidationPanel,
     │                                   # JobStatusBadge/Dropdown, ProfileHealthBanner, DownloadResumeButton,
     │                                   # ConfirmDialog, DeleteAllButton, FeedbackStates, LoadingState, ui/

@@ -164,6 +164,18 @@ SQL migrations live in [`src/cloud/db/migrations/`](./src/cloud/db/migrations/) 
 
 > Note: Both `008_email_generator_sessions.sql` and `008_qa_processed_jd.sql` share the `008_` numeric prefix; they touch different tables and are safe to apply in either order.
 
+### Unified Job Status Enum
+
+Defined by `001_unified_job_status.sql` and enforced via `JOB_STATUSES` / `isValidJobStatus()` in [`src/utils/constants.ts`](./src/utils/constants.ts). Every row in `jobs` stores a single non-null `status` (default `review_pending`):
+
+| Status | Condition / Owner | Description |
+| :--- | :--- | :--- |
+| **`review_pending`** | Scraper insert / Pending AI (`Redis Stream`) | Newly scraped jobs waiting in the queue for AI evaluation. |
+| **`open_to_apply`** | AI worker (`is_eligible = true`) | Evaluated as eligible and open for application. |
+| **`applied`** | Auto-apply bot or user (`applied_date` recorded) | Application submitted (auto or manually marked via UI / pending queue / external workflow). |
+| **`expired`** | User or validator marked expired | Job listing is no longer active or available on the portal. |
+| **`not_eligible`** | AI worker (`is_eligible = false`) or user | Evaluated as not a fit or removed/cleared from the pending queue. |
+
 ## Architecture Notes
 
 - **Subprocess Lifecycle Managers:**

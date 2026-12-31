@@ -45,7 +45,7 @@ Jobora is an end-to-end job search and application workspace powered by a centra
 - **Centralized Profile Management & Profile Chat (`/profile`):** Structured editors for `profile/core/*.json` (personal info, private/salary fields, experience, projects, skills, education, achievements, preferences) plus an LLM-orchestrated **Profile Chat** (`/profile?tab=chat`) with persistent sessions, deterministic cross-file sync (`impact.py`), confirmation gates for sensitive/destructive edits, atomic writes with rollback, readback verification, and automatic `profile_summary.md` regeneration.
 - **Application Q&A Workspace (`/application-qa`):** Isolated per-job Q&A sessions backed by deterministically cleaned/processed JDs (`processed_jd` JSONB) and the candidate profile to draft concise, factual application answers with grounding reports.
 - **Outreach Email Generator (`/outreach-emails`):** Asynchronous session-based generator with idempotent `clientRequestId` handling, retry support, automatic company/role/recruiter extraction, best resume track suggestion, and persistent history.
-- **Unified Status, Job Tracker & Analytics (`/jobs`, `/analytics`, `/settings`):** Single `jobs.status` PostgreSQL enum (`review_pending`, `open_to_apply`, `applied`, `expired`, `not_eligible` — see [JOB_STATUS_RULES.md](./JOB_STATUS_RULES.md)), filterable summary cards, charts, paginated tracker table, and centralized rule/system-file settings.
+- **Unified Status, Job Tracker & Analytics (`/jobs`, `/analytics`, `/settings`):** Single `jobs.status` PostgreSQL enum (`review_pending`, `open_to_apply`, `applied`, `expired`, `not_eligible` — documented in [backend/README.md](./backend/README.md#unified-job-status-enum)), filterable summary cards, charts, paginated tracker table, and centralized rule/system-file settings.
 
 ## Project Structure
 
@@ -57,7 +57,6 @@ The repository is split into three services, a centralized profile store, and ro
 - **[`ai/`](./ai/README.md):** Python multi-agent job queue worker pool (`src/main.py`), dedicated resume embedding worker pool (`src/embedding_main.py`), FastAPI microservice (`src/external_resume/service.py`, port `2405`), multi-provider LLM router, Profile Chat engine, and LuaLaTeX resume generator.
 - **[`scripts/dev.mjs`](./scripts/dev.mjs):** Starts `backend/` and `frontend/` together, waits for `/health` and Vite readiness, and opens the dashboard URL in your default browser.
 - **[`scripts/profile-cli.mjs`](./scripts/profile-cli.mjs):** Cross-platform CLI wrapper for `npm run profile:validate` (`--strict` supported) and `npm run profile:export`.
-- **[`JOB_STATUS_RULES.md`](./JOB_STATUS_RULES.md):** Business rules for the unified `jobs.status` PostgreSQL enum.
 - **[`Dhiraj_Karangale_Profile.md`](./Dhiraj_Karangale_Profile.md):** Historical candidate reference document cited in `meta.source` fields inside `profile/core/*.json` and `profile/rules/tracks.json`. It is **not** read at runtime — `profile/` is the runtime single source of truth.
 
 ## Repository
