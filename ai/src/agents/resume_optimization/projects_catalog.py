@@ -18,6 +18,11 @@ class CatalogProject:
     summary: str
     highlights: List[str]
     inline_links: Dict[str, str] = field(default_factory=dict)
+    tech_labels: List[str] = field(default_factory=list)
+    skill_ids: List[str] = field(default_factory=list)
+    metric_refs: List[str] = field(default_factory=list)
+    priority: int = 99
+    track_tags: List[str] = field(default_factory=list)
 
     @property
     def header_prefix(self) -> str:
@@ -55,6 +60,11 @@ def get_project_catalog() -> Dict[str, CatalogProject]:
             summary=proj.summary,
             highlights=[h.text for h in proj.highlights],
             inline_links=inline_links,
+            tech_labels=list(proj.tech_labels),
+            skill_ids=list(proj.skill_ids),
+            metric_refs=list(proj.metric_refs),
+            priority=proj.priority,
+            track_tags=list(proj.track_tags),
         )
     return catalog
 
@@ -87,9 +97,13 @@ def build_project_catalog_prompt_payload() -> List[Dict[str, object]]:
             "title": proj.title,
             "year": proj.year,
             "default_tech_stack": proj.default_tech_stack,
+            "tech_labels": list(proj.tech_labels),
             "summary": proj.summary,
             "highlights": list(proj.highlights),
             "inline_links": list(proj.inline_links.keys()),
+            "metric_refs": list(proj.metric_refs),
+            "priority": proj.priority,
+            "track_tags": list(proj.track_tags),
         }
         for proj in catalog.values()
     ]

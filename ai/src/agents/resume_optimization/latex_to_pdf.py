@@ -185,6 +185,60 @@ def get_pdf_page_count(pdf_path: str) -> int:
     return len(reader.pages)
 
 
+def measure_pdf_vertical_fill(pdf_path: str) -> tuple[Optional[float], Optional[float]]:
+    """Return (fill_pct, bottom_gap_inches) for page 1 of a rendered PDF."""
+    try:
+        reader = PdfReader(pdf_path)
+        if not reader.pages:
+            return None, None
+        pg = reader.pages[0]
+        height = float(pg.mediabox.height)
+        if height <= 0:
+            return None, None
+        ys: List[float] = []
+
+        def _visitor(text: str, _cm, tm, _fd, _fs) -> None:
+            if text and text.strip():
+                ys.append(float(tm[5]))
+
+        pg.extract_text(visitor_text=_visitor)
+        if not ys:
+            return None, None
+        top_y = max(ys)
+        bot_y = min(ys)
+        fill_pct = round(max(0.0, min(100.0, ((top_y - bot_y) / height) * 100.0)), 1)
+        bottom_gap_in = round(max(0.0, bot_y / 72.0), 2)
+        return fill_pct, bottom_gap_in
+    except Exception:
+        return None, None
+
+
+def strip_layout_tightening(latex_source: str) -> str:
+    """Restore canonical master_template.tex default margins/spacing by stripping compact overrides."""
+    from agents.resume_optimization.template import load_master_resume_template
+
+    updated = _COMPACT_BLOCK_RE.sub("\n", latex_source)
+    try:
+        master_src = load_master_resume_template()
+        m_begin = master_src.find(r"\begin{document}")
+        u_begin = updated.find(r"\begin{document}")
+        if m_begin != -1 and u_begin != -1:
+            master_pre = master_src[:m_begin]
+            u_pre = updated[:u_begin]
+            # Preserve tailored pdftitle/pdfauthor from updated preamble
+            pt_m = re.search(r"pdftitle=\{[^}]*\}", u_pre)
+            pa_m = re.search(r"pdfauthor=\{[^}]*\}", u_pre)
+            restored_pre = master_pre
+            if pt_m:
+                restored_pre = re.sub(r"pdftitle=\{[^}]*\}", lambda _: pt_m.group(0), restored_pre, count=1)
+            if pa_m:
+                restored_pre = re.sub(r"pdfauthor=\{[^}]*\}", lambda _: pa_m.group(0), restored_pre, count=1)
+            updated = restored_pre + updated[u_begin:]
+    except Exception:
+        pass
+    return updated
+
+
 def _replace_list_spacing(block: str, itemsep: str, topsep: str) -> str:
     block = re.sub(r"itemsep\s*=\s*(?:\\[A-Za-z]+|[-+]?\d*\.?\d+\s*[a-z]+)", f"itemsep={itemsep}", block)
     block = re.sub(r"topsep\s*=\s*(?:\\[A-Za-z]+|[-+]?\d*\.?\d+\s*[a-z]+)", f"topsep={topsep}", block)
@@ -413,6 +467,7 @@ def compile_latex_to_pdf(
                         break
 
             # 2b. Free deterministic bullet/project condensation BEFORE spending LLM tokens
+            condensed_any = False
             if last_pages != 1 and deterministic_condense_fn is not None:
                 for d_rnd in range(1, 7):
                     try:
@@ -432,7 +487,28 @@ def compile_latex_to_pdf(
                     current_latex = det_condensed
                     last_pdf_path = cand_pdf
                     last_pages = cand_pages
+                    condensed_any = True
                     if cand_pages == 1 and cand_pdf:
+                        break
+
+            # 2b-relax. If condensation freed vertical space, relax layout back toward the most
+            # readable spacing (default -> level_1) that STILL fits strictly on 1 page so we never
+            # ship a cramped 9.4pt PDF with 0.85 in of dead bottom whitespace!
+            if condensed_any and last_pages == 1 and last_pdf_path and allow_layout_override:
+                relax_candidates: List[tuple[str, str]] = [("relaxed_to_default", strip_layout_tightening(current_latex))]
+                if len(live_levels) >= 1:
+                    relax_candidates.append((f"relaxed_to_{live_levels[0]['name']}", apply_layout_tightening(current_latex, 1)))
+                for r_label, r_tex in relax_candidates:
+                    if r_tex == current_latex:
+                        continue
+                    ok_r, pdf_r, pages_r, _err_r = _compile_once(
+                        r_tex, tmpdir, engine=engine, auto_install=auto_install
+                    )
+                    if ok_r and pdf_r and pages_r == 1:
+                        adjustments.append(r_label)
+                        current_latex = r_tex
+                        last_pdf_path = pdf_r
+                        last_pages = pages_r
                         break
 
             # 2c. Ultra-compact layout override level 3 (still zero tokens)

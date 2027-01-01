@@ -25,6 +25,7 @@ def load_evidence_library(path: Optional[str] = None) -> Dict[str, Any]:
                 entry = {
                     "id": eb.id,
                     "system": eb.system,
+                    "parent_system": sys_item.name,
                     "lenses": list(eb.lenses),
                     "skills": list(eb.skills),
                     "metrics": metrics_display,
@@ -68,7 +69,8 @@ def _infer_active_lenses(job_info: Dict[str, Any]) -> Tuple[set[str], str, float
         for x in (job_info.get(field_name) or [])
     ).lower()
     resp_str = " ".join(str(x) for x in (job_info.get("responsibilities") or [])).lower()
-    blob = f"{role} {domain} {skills_str} {resp_str}"
+    desc_excerpt = str(job_info.get("description_text") or "")[:1800].lower()
+    blob = f"{role} {domain} {skills_str} {resp_str} {desc_excerpt}"
 
     raw_cat = str(
         job_info.get("role_category")
@@ -78,17 +80,17 @@ def _infer_active_lenses(job_info: Dict[str, Any]) -> Tuple[set[str], str, float
     ).strip()
 
     lenses: set[str] = set()
-    if raw_cat == "AI" or any(k in blob for k in ("llm", "genai", "agent", "rag", "ai engineer", "langgraph", "mcp", "ocr")):
+    if raw_cat == "AI" or any(k in blob for k in ("llm", "genai", "agent", "rag", "ai engineer", "langgraph", "mcp", "ocr", "nlp")):
         lenses.update({"ai_agentic", "rag_evals"})
     if raw_cat == "Java" or any(k in blob for k in ("java", "spring", "grpc", "microservice", "distributed", "backend")):
         lenses.add("backend_distributed")
-    if raw_cat == "MERN" or any(k in blob for k in ("react", "next.js", "frontend", "front-end", "typescript", "ui", "tailwind")):
+    if raw_cat == "MERN" or any(k in blob for k in ("react", "next.js", "frontend", "front-end", "typescript", "ui", "tailwind", "javascript")):
         lenses.add("frontend_ui")
     if any(k in blob for k in ("full-stack", "full stack", "fullstack", "mern", "node.js", "express")):
         lenses.add("fullstack")
-    if any(k in blob for k in ("sql", "postgres", "mysql", "database", "data", "indexing", "query")):
+    if any(k in blob for k in ("sql", "postgres", "mysql", "database", "data", "indexing", "query", "analytics")):
         lenses.add("data_sql")
-    if any(k in blob for k in ("aws", "gcp", "cloud", "docker", "kubernetes", "ci/cd", "jenkins", "platform")):
+    if any(k in blob for k in ("aws", "gcp", "cloud", "docker", "kubernetes", "ci/cd", "jenkins", "platform", "devops")):
         lenses.add("cloud_platform")
     if not lenses:
         lenses.add("backend_distributed")
@@ -104,16 +106,17 @@ def _infer_active_lenses(job_info: Dict[str, Any]) -> Tuple[set[str], str, float
 def select_evidence_blocks(
     job_info: Dict[str, Any],
     *,
-    max_infosys: int = 8,
+    max_infosys: int = 10,
     library: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Deterministically rank verified evidence blocks and proof links for a target JD."""
+    """Deterministically rank verified evidence blocks with system diversity for a target JD."""
     bundle = load_profile_bundle()
     lib = library or load_evidence_library()
     lenses, blob, req_min_f = _infer_active_lenses(job_info)
 
     req_skills = [str(s).strip() for s in (job_info.get("required_core_skills") or []) if str(s).strip()]
     pref_skills = [str(s).strip() for s in (job_info.get("preferred_skills") or []) if str(s).strip()]
+    sec_skills = [str(s).strip() for s in (job_info.get("secondary_skills") or []) if str(s).strip()]
 
     def _score_block(blk: Dict[str, Any]) -> Tuple[float, int, str]:
         score = 0.0
@@ -127,12 +130,15 @@ def select_evidence_blocks(
         for ps in pref_skills:
             if any(_term_present_in(ps.lower(), bs, ps) or _term_present_in(bs, ps.lower(), bs) for bs in blk_skills):
                 score += 2.0
+        for ss in sec_skills:
+            if any(_term_present_in(ss.lower(), bs, ss) or _term_present_in(bs, ss.lower(), bs) for bs in blk_skills):
+                score += 1.0
         for bs in blk_skills:
             if _term_present_in(blob, bs, blob):
                 score += 1.0
 
         metric_count = len(blk.get("metrics") or [])
-        score += metric_count * 1.2
+        score += metric_count * 1.4
         return (round(score, 2), metric_count, str(blk.get("id") or ""))
 
     ranked_infosys = sorted(
@@ -140,18 +146,50 @@ def select_evidence_blocks(
         key=_score_block,
         reverse=True,
     )
-    selected_infosys = ranked_infosys[:max(6, min(10, max_infosys))]
+    target_count = max(8, min(12, max_infosys))
 
-    selected_ids = {b["id"] for b in selected_infosys}
-    cur_metrics = sum(len(b.get("metrics") or []) for b in selected_infosys)
-    if cur_metrics < 3:
-        for cand in ranked_infosys[len(selected_infosys):]:
-            if cand.get("metrics") and cand["id"] not in selected_ids:
-                selected_infosys[-1] = cand
-                selected_ids.add(cand["id"])
-                cur_metrics = sum(len(b.get("metrics") or []) for b in selected_infosys)
-                if cur_metrics >= 3:
-                    break
+    # Diversity-first pass: pick the top-scoring block from each distinct enterprise system first
+    # so one multi-block system (e.g. DB Wiki) never crowds out UDE, Transcript-to-PDD,
+    # Java Microservices, React MFEs, or pdf-ppt-export-react.
+    selected_infosys: List[Dict[str, Any]] = []
+    selected_ids: set[str] = set()
+    seen_systems: set[str] = set()
+    for blk in ranked_infosys:
+        sys_key = str(blk.get("system") or "").strip().lower()
+        if sys_key and sys_key not in seen_systems:
+            selected_infosys.append(blk)
+            selected_ids.add(blk["id"])
+            seen_systems.add(sys_key)
+        if len(selected_infosys) >= target_count:
+            break
+
+    # Fill remaining capacity strictly by highest relevance score
+    for blk in ranked_infosys:
+        if len(selected_infosys) >= target_count:
+            break
+        if blk["id"] not in selected_ids:
+            selected_infosys.append(blk)
+            selected_ids.add(blk["id"])
+
+    # Guarantee strong quantified proof density (>= 4 metric-bearing blocks when available)
+    cur_metrics = sum(1 for b in selected_infosys if b.get("metrics"))
+    if cur_metrics < 4:
+        for cand in ranked_infosys:
+            if cand["id"] in selected_ids or not cand.get("metrics"):
+                continue
+            # Swap out the lowest-scoring non-metric block at the tail
+            replace_idx = next(
+                (i for i in range(len(selected_infosys) - 1, -1, -1) if not selected_infosys[i].get("metrics")),
+                None,
+            )
+            if replace_idx is None:
+                break
+            selected_ids.discard(selected_infosys[replace_idx]["id"])
+            selected_infosys[replace_idx] = cand
+            selected_ids.add(cand["id"])
+            cur_metrics += 1
+            if cur_metrics >= 4:
+                break
 
     intern_pol = bundle.resume_layout_rules.internship_inclusion_policy
     include_saral = (
@@ -190,7 +228,6 @@ def build_outreach_pitch(
     company = str(job_info.get("company") or "your team").strip()
     sel = evidence_selection or select_evidence_blocks(job_info)
     top_blocks = sel.get("selected_infosys_blocks") or []
-    # Include top 2 distinct systems (up to 2 selected blocks) so core impact proof is always represented.
     seen_sys = set()
     chosen_hooks: List[str] = []
     for blk in top_blocks:

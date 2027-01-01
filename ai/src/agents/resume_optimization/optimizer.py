@@ -6,6 +6,14 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from shared.job_parsing import ELIGIBILITY_MODELS
 from shared.resume_models import ResumeMatchEvaluation
 from agents.resume_optimization.evidence_library import select_evidence_blocks
+from agents.resume_optimization.jd_tailoring import (
+    analyze_jd_requirements,
+    build_project_evidence_payload,
+    build_resume_tailoring_profile_digest,
+    find_cross_entity_misattributions,
+    map_jd_to_verified_profile,
+    rank_project_highlights_for_jd,
+)
 from agents.resume_optimization.projects_catalog import (
     build_project_catalog_prompt_payload,
     get_project_catalog,
@@ -13,6 +21,7 @@ from agents.resume_optimization.projects_catalog import (
 )
 from agents.resume_optimization.prompts import (
     get_one_page_content_condense_prompt,
+    get_resume_grounding_repair_prompt,
     get_resume_rules_repair_prompt,
     get_resume_slot_optimization_prompt,
 )
@@ -25,9 +34,10 @@ from agents.resume_optimization.template import (
     template_to_prompt_payload,
 )
 from llm import AllTokensExhaustedException, get_llm_response
+from resume.grounding_verifier import verify_tailored_resume_grounding
 from utils.parser import extract_json
 from utils.profile_parser import build_full_evidence_profile, parse_candidate_profile
-from shared.resume_analysis import _term_present_in, build_jd_evidence_map
+from shared.resume_analysis import _term_present_in, build_jd_evidence_map, extract_resume_text_for_matching
 
 logger = logging.getLogger(__name__)
 
@@ -182,7 +192,7 @@ def _get_allowed_catalog_urls() -> Set[str]:
 
 def _shorten_summary_to_limit(text: str, max_len: Optional[int] = None) -> str:
     if max_len is None:
-        max_len = load_profile_bundle().resume_layout_rules.bounds.achievement_max_chars
+        max_len = load_profile_bundle().resume_layout_rules.bounds.summary_max_chars
     clean = re.sub(r"\*\*", "", str(text or "")).strip()
     clean = re.sub(r"\s+", " ", clean)
     if not clean:
@@ -200,6 +210,9 @@ def _shorten_summary_to_limit(text: str, max_len: Optional[int] = None) -> str:
 _DANGLING_CONNECTORS: Set[str] = {
     "and", "or", "with", "for", "via", "using", "through", "to", "of", "in",
     "on", "from", "across", "into", "by", "as", "at", "that", "which", "while",
+    "over", "under", "approx.", "approx", "without", "between", "within",
+    "toward", "towards", "around", "about", "both", "either", "neither",
+    "where", "when", "each", "every", "their", "its", "our", "the", "a", "an",
     "&", ",", ";", ":", "-", "+", "/",
 }
 
@@ -265,7 +278,7 @@ def _smart_trim_bullet_to_limit(bullet_text: str, max_plain_len: int = 120) -> s
         kept.append(tok)
         cur_plain += add_len
 
-    while len(kept) > 3:
+    while len(kept) > 1 and len(" ".join(kept).split()) > 3:
         last_plain = re.sub(r"\*\*", "", kept[-1]).strip(".,;: ").lower()
         if last_plain in _DANGLING_CONNECTORS or not last_plain:
             kept.pop()
@@ -275,9 +288,9 @@ def _smart_trim_bullet_to_limit(bullet_text: str, max_plain_len: int = 120) -> s
     joined = " ".join(kept).strip()
     joined = re.sub(r"[,;:\-+&/]+$", "", joined).strip()
     trimmed = _ensure_trailing_period(joined.rstrip("."))
-    if len(re.sub(r"\*\*", "", trimmed)) > max_plain_len and len(kept) > 3:
+    if len(re.sub(r"\*\*", "", trimmed)) > max_plain_len and len(kept) > 1 and len(" ".join(kept).split()) > 3:
         kept.pop()
-        while len(kept) > 3 and re.sub(r"\*\*", "", kept[-1]).strip(".,;: ").lower() in _DANGLING_CONNECTORS:
+        while len(kept) > 1 and len(" ".join(kept).split()) > 3 and re.sub(r"\*\*", "", kept[-1]).strip(".,;: ").lower() in _DANGLING_CONNECTORS:
             kept.pop()
         trimmed = _ensure_trailing_period(re.sub(r"[,;:\-+&/]+$", "", " ".join(kept).strip()).rstrip("."))
     return trimmed
@@ -321,19 +334,26 @@ def _coerce_prefixed_summary(
     return cand_clean[:max_len].rstrip(" ,;:-.") + "." if len(cand_clean) > max_len else cand_clean
 
 
-def _fit_catalog_highlights(highlights: List[str], count: int) -> List[str]:
-    """Select `count` highlights preserving relative order; prefer concise <= 120-char bullets."""
+def _fit_catalog_highlights(
+    highlights: List[str],
+    count: int,
+    jd_analysis: Optional[Dict[str, Any]] = None,
+) -> List[str]:
+    """Select `count` highlights prioritizing JD relevance + quantified metrics (instead of shortest only)."""
     if count <= 0 or not highlights:
         return []
     if len(highlights) == count:
         return list(highlights)
     if len(highlights) > count:
+        if jd_analysis:
+            ranked = rank_project_highlights_for_jd(highlights, jd_analysis)
+            return ranked[:count]
         ranked_indices = sorted(
             range(len(highlights)),
-            key=lambda i: (0 if len(re.sub(r"\*\*", "", highlights[i])) <= 120 else 1, abs(len(re.sub(r"\*\*", "", highlights[i])) - 112)),
+            key=lambda i: (0 if len(re.sub(r"\*\*", "", highlights[i])) <= 210 else 1, abs(len(re.sub(r"\*\*", "", highlights[i])) - 115)),
         )[:count]
         return [highlights[i] for i in sorted(ranked_indices)]
-    return list(highlights) + [highlights[-1]] * (count - len(highlights))
+    return list(highlights)
 
 
 def _ensure_trailing_period(text: str) -> str:
@@ -344,6 +364,12 @@ def _ensure_trailing_period(text: str) -> str:
 
 
 def _build_factual_profile_truth() -> str:
+    try:
+        digest = build_resume_tailoring_profile_digest()
+        if digest:
+            return digest
+    except Exception:
+        pass
     parsed = parse_candidate_profile()
     full_evidence = build_full_evidence_profile(str(parsed.get("profile_text") or ""))
     if full_evidence:
@@ -358,35 +384,22 @@ def _select_relevant_catalog_projects(
     catalog_payload: List[Dict[str, Any]],
     job_info: Dict[str, Any],
     template_titles: Set[str],
-    max_projects: int = 4,
+    max_projects: int = 6,
 ) -> List[Dict[str, Any]]:
-    """Select the top-K most relevant catalog projects (always keeping current template projects) to save tokens."""
+    """Select the top-K most JD-relevant catalog projects using FULL highlights + tech_labels."""
     if len(catalog_payload) <= max_projects:
         return catalog_payload
 
-    jd_terms = {
-        tok
-        for field in ("required_core_skills", "preferred_skills", "secondary_skills", "domain", "role")
-        for tok in re.findall(
-            r"[a-z0-9+#.-]{2,}",
-            (
-                " ".join(str(x) for x in (job_info.get(field) or []))
-                if isinstance(job_info.get(field), list)
-                else str(job_info.get(field) or "")
-            ).lower(),
-        )
-    }
-
-    def _score_proj(proj: Dict[str, Any]) -> Tuple[float, int]:
-        title = str(proj.get("title") or "").strip().lower()
-        is_current = 1 if title in template_titles else 0
-        blob = f"{title} {proj.get('default_tech_stack', '')} {proj.get('summary', '')} {' '.join(str(h) for h in (proj.get('highlights') or []))}".lower()
-        proj_tokens = set(re.findall(r"[a-z0-9+#.-]{2,}", blob))
-        overlap = float(len(jd_terms & proj_tokens)) if jd_terms else 0.0
-        return (overlap + (2.0 if is_current else 0.0), is_current)
-
-    ranked = sorted(catalog_payload, key=_score_proj, reverse=True)
-    return ranked[:max_projects]
+    jda = analyze_jd_requirements(job_info)
+    mapped = map_jd_to_verified_profile(jda, job_info)
+    detailed, _ = build_project_evidence_payload(
+        catalog_payload,
+        mapped.get("ranked_projects") or [],
+        jda,
+        always_include_titles=template_titles,
+        max_detailed=max_projects,
+    )
+    return detailed
 
 
 def _normalize_infy_role(raw_role: Any, orig_role: str) -> str:
@@ -414,13 +427,17 @@ def _coerce_slots_strictly(
     raw_slots: Dict[str, Any],
     shrink_mode: bool = False,
     allow_length_overflow: bool = False,
+    include_saral: bool = False,
+    jd_analysis: Optional[Dict[str, Any]] = None,
 ) -> ResumeContentSlots:
     """
-    Map LLM JSON flexibly into template slots while preserving factual companies/dates/URLs
-    and avoiding unnecessary content reversions.
+    Map LLM JSON flexibly into template slots while preserving factual companies/dates/URLs,
+    verified internship inclusion, dynamic layout bounds, and JD-ranked project highlights.
     """
+    bundle = load_profile_bundle()
+    bd = bundle.resume_layout_rules.bounds
     catalog = get_project_catalog()
-    valid_sections = ["SKILLS", "WORK EXPERIENCE", "EDUCATION", "ACHIEVEMENTS", "PROJECTS"]
+    valid_sections = list(bundle.resume_layout_rules.required_section_order)
 
     # 0. Optional Section Reordering
     raw_order = raw_slots.get("section_order")
@@ -432,21 +449,21 @@ def _coerce_slots_strictly(
     if section_order is None:
         section_order = list(template.section_order)
 
-    # 1. ROLE / Headline (up to 80 chars, never silently reverted if clean)
+    # 1. ROLE / Headline (up to headline_max_chars, never silently reverted if clean)
     raw_headline = _extract_clean_slot_text(raw_slots.get("headline"))
     clean_hl = re.sub(r"\*\*", "", raw_headline).strip()
     if not clean_hl:
         headline = template.headline
-    elif len(clean_hl) > 80:
-        headline = _trim_headline_to_limit(clean_hl, 80) or template.headline
+    elif len(clean_hl) > bd.headline_max_chars:
+        headline = _trim_headline_to_limit(clean_hl, bd.headline_max_chars) or template.headline
     else:
         headline = clean_hl
 
-    # 2. SKILLS (3-6 flexible rows; both labels and skills freely rewritten, no min_len reversion)
+    # 2. SKILLS (dynamic row bounds from resume_layout_rules.json; both labels and skills rewritten freely)
     llm_skills = raw_slots.get("skills") if isinstance(raw_slots.get("skills"), list) else []
     valid_llm_skills = [c for c in llm_skills if isinstance(c, dict) and _extract_clean_slot_text(c.get("value"))]
     skills_out: List[Tuple[str, str]] = []
-    if 3 <= len(valid_llm_skills) <= 6 and not shrink_mode:
+    if bd.skill_rows_min <= len(valid_llm_skills) <= bd.skill_rows_max and not shrink_mode:
         for idx, cand in enumerate(valid_llm_skills):
             orig = template.skills[idx] if idx < len(template.skills) else template.skills[-1]
             cand_label = re.sub(r"\*\*", "", _extract_clean_slot_text(cand.get("label"))).strip().rstrip(":.")
@@ -473,14 +490,14 @@ def _coerce_slots_strictly(
                 chosen_label = orig.label
             skills_out.append((chosen_label, val_clean))
 
-    # 3. WORK EXPERIENCE (Infosys + optional factual Saral Group internship; no arbitrary bullet reversion)
+    # 3. WORK EXPERIENCE (primary role + optional verified internship; preserve internship if requested by policy)
     llm_exps = raw_slots.get("experience") if isinstance(raw_slots.get("experience"), list) else []
     exps_out: List[List[str]] = []
     exp_summaries_out: List[str] = []
     exp_roles_out: List[str] = []
     exp_headers_out: List[Dict[str, str]] = []
 
-    _bundle_roles = load_profile_bundle().experience.roles
+    _bundle_roles = bundle.experience.roles
     _primary_role = next((r for r in _bundle_roles if not r.is_internship and r.is_current), None) or next((r for r in _bundle_roles if not r.is_internship), None)
     _primary_company = _primary_role.company if _primary_role else ""
     infy_tpl = template.experiences[0]
@@ -508,7 +525,7 @@ def _coerce_slots_strictly(
     if cand_infy_bullets:
         bullets_out: List[str] = []
         max_allowed = 215 if not shrink_mode else 185
-        for b_idx, cand_b in enumerate(cand_infy_bullets[:12]):
+        for cand_b in cand_infy_bullets[: bd.primary_role_bullets_max]:
             cand_b = _ensure_trailing_period(cand_b)
             plain_len = len(re.sub(r"\*\*", "", cand_b))
             if plain_len > max_allowed:
@@ -522,20 +539,26 @@ def _coerce_slots_strictly(
         exps_out.append([_ensure_trailing_period(b) for b in infy_tpl.bullets])
 
     # Optional 2nd verified role loaded dynamically from profile/core/experience.json
-    _bundle_roles = load_profile_bundle().experience.roles
     _intern_role = next((r for r in _bundle_roles if r.is_internship), None)
     saral_tpl = template.experiences[1] if len(template.experiences) > 1 else None
     saral_cand = next(
         (e for e in llm_exps if isinstance(e, dict) and _intern_role and _intern_role.company.split()[0].lower() in str(e.get("company") or "").lower()),
         None,
     )
-    if _intern_role is not None and (saral_tpl is not None or (saral_cand is not None and not shrink_mode)):
+    should_include_saral = _intern_role is not None and (
+        saral_tpl is not None
+        or (saral_cand is not None and not shrink_mode)
+        or (include_saral and not shrink_mode)
+    )
+    if should_include_saral and _intern_role is not None:
         import datetime as _dt
+
         def _fmt_ym(val: str) -> str:
             if len(val) == 4:
                 return val
             iso = val if len(val) >= 10 else f"{val}-01"
             return _dt.date.fromisoformat(iso).strftime("%b %Y")
+
         _s_start = _fmt_ym(_intern_role.start_date)
         _s_end = "Present" if _intern_role.is_current else _fmt_ym(_intern_role.end_date or _intern_role.start_date)
         _date_lbl = f"{_s_start} - {_s_end}"
@@ -545,7 +568,24 @@ def _coerce_slots_strictly(
             for b in (s_cand.get("bullets") if isinstance(s_cand.get("bullets"), list) else [])
             if _extract_clean_slot_text(b)
         ]
-        if s_bullets_raw or saral_tpl is not None:
+        # Fall back to verified profile evidence blocks if LLM omitted internship bullets
+        default_intern_bullets = (
+            list(saral_tpl.bullets)
+            if (saral_tpl and saral_tpl.bullets)
+            else [
+                eb.text
+                for sys_item in _intern_role.systems
+                for eb in sys_item.evidence_blocks
+            ][: max(1, bd.internship_bullets_count)]
+        )
+        if not default_intern_bullets:
+            default_intern_bullets = [
+                bl.text
+                for sys_item in _intern_role.systems
+                for bl in sys_item.bullets
+            ][: max(1, bd.internship_bullets_count)]
+
+        if s_bullets_raw or default_intern_bullets:
             s_role = (
                 saral_tpl.role_title
                 if (saral_tpl and shrink_mode)
@@ -570,7 +610,7 @@ def _coerce_slots_strictly(
             )
             s_bullets_out: List[str] = []
             max_s = 215 if not shrink_mode else 185
-            src_s_bullets = s_bullets_raw[:5] if s_bullets_raw else (saral_tpl.bullets if saral_tpl else [])
+            src_s_bullets = s_bullets_raw[:5] if s_bullets_raw else default_intern_bullets
             for sb in src_s_bullets:
                 sb = _ensure_trailing_period(sb)
                 if len(re.sub(r"\*\*", "", sb)) > max_s:
@@ -584,24 +624,34 @@ def _coerce_slots_strictly(
                 exp_headers_out.pop()
                 exp_summaries_out.pop()
 
-    # 3b. ACHIEVEMENTS (3-6 flexible bullets preserving verified links)
+    # 3b. ACHIEVEMENTS (dynamic bounds from resume_layout_rules.json, preserving verified links)
     achievements_out: Optional[List[str]] = None
     achievements_order: Optional[List[int]] = None
     raw_ach_list = raw_slots.get("achievements")
     if isinstance(raw_ach_list, list):
         cand_ach_texts: List[str] = []
-        for raw_a in raw_ach_list[:6]:
+        for raw_a in raw_ach_list[: bd.achievements_max]:
             txt = _extract_clean_slot_text(raw_a)
             if not txt:
                 continue
             txt = _ensure_trailing_period(txt)
-            _ach_max = load_profile_bundle().resume_layout_rules.bounds.achievement_max_chars
-            if len(re.sub(r"\*\*", "", txt)) > _ach_max:
-                txt = _smart_trim_bullet_to_limit(txt, _ach_max)
+            if len(re.sub(r"\*\*", "", txt)) > bd.achievement_max_chars:
+                txt = _smart_trim_bullet_to_limit(txt, bd.achievement_max_chars)
             if len(re.sub(r"\*\*", "", txt)) >= 20:
                 cand_ach_texts.append(txt)
-        if 3 <= len(cand_ach_texts) <= 6:
+        if bd.achievements_min <= len(cand_ach_texts) <= bd.achievements_max:
             achievements_out = cand_ach_texts
+        elif cand_ach_texts and len(cand_ach_texts) < bd.achievements_min and template.achievement_plain_items:
+            # Pad shortfall from verified template achievements instead of losing all tailoring
+            seen_low = {a.lower()[:32] for a in cand_ach_texts}
+            for fallback_a in template.achievement_plain_items:
+                if len(cand_ach_texts) >= bd.achievements_min:
+                    break
+                if fallback_a.lower()[:32] not in seen_low:
+                    cand_ach_texts.append(_ensure_trailing_period(fallback_a))
+                    seen_low.add(fallback_a.lower()[:32])
+            if bd.achievements_min <= len(cand_ach_texts) <= bd.achievements_max:
+                achievements_out = cand_ach_texts
 
     if achievements_out is None:
         raw_order = raw_slots.get("achievements_order")
@@ -618,7 +668,7 @@ def _coerce_slots_strictly(
             except (ValueError, TypeError):
                 achievements_order = None
 
-    # 4. PROJECTS (2-4 distinct projects, 2-6 bullets each; flexible rewriting without dropping tailored bullets)
+    # 4. PROJECTS (2-4 distinct projects, 2-6 bullets each; JD-ranked fallback highlights)
     llm_projs = raw_slots.get("projects") if isinstance(raw_slots.get("projects"), list) else []
     projs_out: List[Dict[str, object]] = []
     used_titles: Set[str] = set()
@@ -633,8 +683,8 @@ def _coerce_slots_strictly(
                 merged["title"] = template.projects[p_idx].title
                 target_slots[p_idx] = merged
     else:
-        filtered = [c for c in llm_projs if isinstance(c, dict)][:4]
-        if len(filtered) >= 2:
+        filtered = [c for c in llm_projs if isinstance(c, dict)][: bd.projects_max]
+        if len(filtered) >= bd.projects_min:
             target_slots = filtered
         else:
             target_slots = list(filtered)
@@ -732,7 +782,7 @@ def _coerce_slots_strictly(
 
             used_titles.add(selected_title.lower())
 
-        tech_max_len = load_profile_bundle().resume_layout_rules.bounds.tech_stack_max_chars
+        tech_max_len = bd.tech_stack_max_chars
         if use_cand_content:
             tech_clean = _extract_clean_slot_text(cand_proj.get("tech_stack")).rstrip(".")
             if not tech_clean:
@@ -761,14 +811,20 @@ def _coerce_slots_strictly(
         bullets_out = []
         if cand_bullets_raw:
             max_p = 215 if not shrink_mode else 185
-            for cand_b in cand_bullets_raw[:6]:
+            for cand_b in cand_bullets_raw[: bd.project_bullets_max]:
                 cand_b = _ensure_trailing_period(cand_b)
                 if len(re.sub(r"\*\*", "", cand_b)) > max_p:
                     cand_b = _smart_trim_bullet_to_limit(cand_b, max_p)
                 if len(re.sub(r"\*\*", "", cand_b)) >= 20:
                     bullets_out.append(cand_b)
-        if len(bullets_out) < 2:
-            bullets_out = [_ensure_trailing_period(fb) for fb in _fit_catalog_highlights(fallback_bullets, max(2, min(4, len(fallback_bullets))))]
+        desired_fallback_count = 4 if len(target_slots) <= 2 else 3
+        if len(bullets_out) < bd.project_bullets_min:
+            picked_fb = _fit_catalog_highlights(
+                fallback_bullets,
+                max(bd.project_bullets_min, min(desired_fallback_count, len(fallback_bullets))),
+                jd_analysis=jd_analysis,
+            )
+            bullets_out = [_ensure_trailing_period(fb) for fb in picked_fb]
 
         projs_out.append(
             {
@@ -998,6 +1054,80 @@ def _validate_and_repair_rendered(
     return repaired
 
 
+def _repair_grounding_before_pdf(
+    rendered_latex: str,
+    *,
+    baseline_latex: str,
+    profile_name: str,
+    truth: str,
+    forbidden_gaps: List[str],
+    include_saral: bool,
+    jd_analysis: Optional[Dict[str, Any]],
+    llm_text_fn: Optional[Callable[[str, float], str]] = None,
+) -> str:
+    """Surgically repair unverified tools/metrics or cross-entity misattributions BEFORE PDF compile,
+    preventing a single echoed JD word (e.g. 'Webhooks', 'EC2', 'Bitbucket') from discarding a whole tailored resume."""
+    current = rendered_latex
+    for rnd in (1, 2):
+        plain = extract_resume_text_for_matching(current)
+        grounding = verify_tailored_resume_grounding(
+            latex_source=current,
+            baseline_latex=baseline_latex,
+            plain_text=plain,
+            forbidden_terms=forbidden_gaps,
+        )
+        cross_issues = find_cross_entity_misattributions(plain)
+        if not grounding.hard_issues and not cross_issues:
+            return current
+
+        logger.info(
+            "[Optimizer] Pre-PDF grounding repair round %d: hard=%s cross=%s",
+            rnd,
+            grounding.hard_issues[:3],
+            cross_issues[:3],
+        )
+        try:
+            cur_tpl = parse_resume_template(profile_name, current)
+            repair_prompt = get_resume_grounding_repair_prompt(
+                template_to_prompt_payload(cur_tpl),
+                grounding.hard_issues,
+                truth,
+                cross_entity_issues=cross_issues,
+            )
+            repaired_slots = _invoke_slots_json(repair_prompt, temperature=0.0, llm_text_fn=llm_text_fn)
+            coerced = _coerce_slots_strictly(
+                cur_tpl,
+                repaired_slots,
+                include_saral=include_saral,
+                jd_analysis=jd_analysis,
+            )
+            candidate_tex = render_template_latex(cur_tpl, coerced)
+            cand_valid = _validate_and_repair_rendered(
+                candidate_tex,
+                baseline_latex,
+                f"Grounding repair round {rnd}",
+                llm_text_fn=llm_text_fn,
+            )
+            cand_plain = extract_resume_text_for_matching(cand_valid)
+            cand_grounding = verify_tailored_resume_grounding(
+                latex_source=cand_valid,
+                baseline_latex=baseline_latex,
+                plain_text=cand_plain,
+                forbidden_terms=forbidden_gaps,
+            )
+            cand_cross = find_cross_entity_misattributions(cand_plain)
+            if len(cand_grounding.hard_issues) + len(cand_cross) < len(grounding.hard_issues) + len(cross_issues):
+                current = cand_valid
+                if not cand_grounding.hard_issues and not cand_cross:
+                    return current
+        except AllTokensExhaustedException:
+            raise
+        except Exception as err:
+            logger.warning("[Optimizer] Pre-PDF grounding repair round %d failed (non-fatal): %s", rnd, err)
+            break
+    return current
+
+
 def optimize_resume_latex(
     profile_name: str,
     latex_source: str,
@@ -1014,15 +1144,19 @@ def optimize_resume_latex(
     template_payload = template_to_prompt_payload(template)
     truth = candidate_profile_truth or _build_factual_profile_truth()
     template_titles = {p.title.strip().lower() for p in template.projects}
-    evidence_map = build_jd_evidence_map(job_info)
-    evidence_selection = select_evidence_blocks(job_info)
-    evidence_top_titles = {t.strip().lower() for t in (evidence_map.get("top_matching_projects") or [])}
-    relevant_catalog = _select_relevant_catalog_projects(
+    jd_analysis = analyze_jd_requirements(job_info) if job_info else {}
+    mapped = map_jd_to_verified_profile(jd_analysis, job_info) if job_info else {}
+    evidence_map = build_jd_evidence_map(job_info) if job_info else {}
+    evidence_selection = select_evidence_blocks(job_info) if job_info else {}
+    evidence_top_titles = {t.strip().lower() for t in (mapped.get("top_matching_projects") or [])}
+    relevant_catalog, other_projects_index = build_project_evidence_payload(
         build_project_catalog_prompt_payload(),
-        job_info,
-        template_titles | evidence_top_titles,
-        max_projects=6,
+        mapped.get("ranked_projects") or [],
+        jd_analysis,
+        always_include_titles=template_titles | evidence_top_titles,
+        max_detailed=4,
     )
+    include_saral = bool(evidence_selection.get("include_saral"))
 
     prompt = get_resume_slot_optimization_prompt(
         profile_name=profile_name,
@@ -1035,6 +1169,8 @@ def optimize_resume_latex(
         attempt_notes=attempt_notes,
         evidence_map=evidence_map,
         evidence_selection=evidence_selection,
+        jd_analysis=jd_analysis,
+        other_projects_index=other_projects_index,
     )
 
     try:
@@ -1052,9 +1188,26 @@ def optimize_resume_latex(
             list(strategy.get("genuine_gaps_left_unfabricated") or [])[:8],
         )
 
-    coerced = _coerce_slots_strictly(template, raw_slots, allow_length_overflow=False)
+    coerced = _coerce_slots_strictly(
+        template,
+        raw_slots,
+        allow_length_overflow=False,
+        include_saral=include_saral,
+        jd_analysis=jd_analysis,
+    )
     rendered = render_template_latex(template, coerced)
-    return _validate_and_repair_rendered(rendered, latex_source, f"Optimization attempt {attempt}", llm_text_fn=llm_text_fn)
+    validated = _validate_and_repair_rendered(rendered, latex_source, f"Optimization attempt {attempt}", llm_text_fn=llm_text_fn)
+    forbidden_gaps = list((evidence_map or {}).get("genuine_gaps_do_not_fabricate") or [])
+    return _repair_grounding_before_pdf(
+        validated,
+        baseline_latex=latex_source,
+        profile_name=profile_name,
+        truth=truth,
+        forbidden_gaps=forbidden_gaps,
+        include_saral=include_saral,
+        jd_analysis=jd_analysis,
+        llm_text_fn=llm_text_fn,
+    )
 
 
 def condense_latex_for_one_page(
@@ -1065,14 +1218,15 @@ def condense_latex_for_one_page(
     template = parse_resume_template("Resume", latex_source)
     kw_low = {str(k).strip().lower() for k in (job_keywords or set()) if str(k).strip()}
 
-    def _bullet_keep_score(bullet_text: str) -> Tuple[int, int, int]:
+    def _bullet_keep_score(bullet_text: str) -> Tuple[int, int, int, int]:
         plain = re.sub(r"\*\*", "", bullet_text).strip()
         low = plain.lower()
         # Synonym-aware match so bullets proving Postgres/RESTful/etc. are not mistakenly dropped.
         kw_hits = sum(1 for kw in kw_low if _term_present_in(low, kw, plain)) if kw_low else 0
+        has_metric = 1 if re.search(r"\b\d+(?:\.\d+)?\s*(?:%|x\b|ms\b|min\b|k\+|m\+|\+)|\b2,500\+|\b1,100\+|\bsub-\d+ms\b|\bunder\s+\d+\s*min\b", plain, re.IGNORECASE) else 0
         bold_cnt = bullet_text.count("**") // 2
-        # Prefer dropping longer, lower-keyword bullets first to maximize vertical space savings
-        return (kw_hits, bold_cnt, -len(plain))
+        # Prefer dropping longer, lower-keyword, non-metric bullets first to preserve quantified proof
+        return (kw_hits, has_metric, bold_cnt, -len(plain))
 
     exps = [list(e.bullets) for e in template.experiences]
     exp_summaries = [_format_summary_with_prefix(e.summary) if e.summary else "" for e in template.experiences]
@@ -1099,9 +1253,10 @@ def condense_latex_for_one_page(
         for p in template.projects
     ]
 
+    bd = load_profile_bundle().resume_layout_rules.bounds
     reduced = False
-    # 1. Trim extra bullets (> 3, or > 2 when >= 3 projects) from project with most bullets
-    min_proj_b = 2 if len(projects) >= 3 else 3
+    # 1. Trim extra bullets (> 3 when >= 3 projects, > 4 when 2 projects) from project with most bullets
+    min_proj_b = 3 if len(projects) <= 2 else max(bd.project_bullets_min, 2)
     over_proj_indices = [i for i, p in enumerate(projects) if len(p["bullets"]) > min_proj_b]
     if over_proj_indices:
         p_idx = max(over_proj_indices, key=lambda i: (len(projects[i]["bullets"]), i))
@@ -1109,44 +1264,53 @@ def condense_latex_for_one_page(
         drop_idx = min(range(len(p_bullets)), key=lambda j: _bullet_keep_score(p_bullets[j]))
         p_bullets.pop(drop_idx)
         reduced = True
-    # 2. Else if > 2 projects remain, drop lowest-relevance non-first project
+    # 2. Else trim excess WORK EXPERIENCE bullets (> primary_role_bullets_min, keeping top anchor bullets)
+    elif exps and len(exps[0]) > max(bd.primary_role_bullets_min, 8):
+        cand_range = range(2, len(exps[0])) if len(exps[0]) > 9 else range(len(exps[0]))
+        drop_idx = min(cand_range, key=lambda j: _bullet_keep_score(exps[0][j]))
+        exps[0].pop(drop_idx)
+        reduced = True
+    # 3. Else if > 2 projects remain, drop lowest-relevance non-first project (ONLY after trimming excess bullets)
     elif len(projects) > 2:
         drop_p_idx = min(
             range(1, len(projects)),
             key=lambda i: (
                 sum(_bullet_keep_score(b)[0] for b in projects[i]["bullets"]),
+                sum(_bullet_keep_score(b)[1] for b in projects[i]["bullets"]),
                 -i,
             ),
         )
         projects.pop(drop_p_idx)
         reduced = True
-    # 3. Else trim excess WORK EXPERIENCE bullets (> 7), keeping top anchor bullets
-    elif exps and len(exps[0]) > 7:
-        cand_range = range(2, len(exps[0])) if len(exps[0]) > 8 else range(len(exps[0]))
-        drop_idx = min(cand_range, key=lambda j: _bullet_keep_score(exps[0][j]))
-        exps[0].pop(drop_idx)
-        reduced = True
-    # 4. Else trim excess ACHIEVEMENTS (> 4)
-    elif ach_list and len(ach_list) > 4:
+    # 4. Else trim excess ACHIEVEMENTS (> achievements_min)
+    elif ach_list and len(ach_list) > max(bd.achievements_min, 4):
         ach_list.pop()
         reduced = True
-    # 5. Else tighten the longest wrapping bullet (> 110 plain chars) to snap back onto 1 line
+    # 5. Else tighten the longest slightly-wrapping orphan bullet (124-148 plain chars) to snap onto 1 clean line,
+    #    ONLY if doing so does NOT chop off a quantified metric token!
     else:
         longest_loc: Optional[Tuple[str, int, int, int]] = None
+        metric_re = re.compile(r"\b\d+(?:\.\d+)?\s*(?:%|x\b|ms\b|min\b|k\+|m\+|\+)", re.IGNORECASE)
         if exps:
             for j, b in enumerate(exps[0]):
-                plen = len(re.sub(r"\*\*", "", b).strip())
-                if plen > 110 and (longest_loc is None or plen > longest_loc[3]):
-                    longest_loc = ("exp", 0, j, plen)
+                plain_b = re.sub(r"\*\*", "", b).strip()
+                plen = len(plain_b)
+                if 122 < plen <= 152 and (longest_loc is None or plen > longest_loc[3]):
+                    snapped_try = _smart_trim_bullet_to_limit(b, 120)
+                    if len(metric_re.findall(snapped_try)) >= len(metric_re.findall(plain_b)):
+                        longest_loc = ("exp", 0, j, plen)
         for pi, p in enumerate(projects):
             for j, b in enumerate(p["bullets"]):
-                plen = len(re.sub(r"\*\*", "", b).strip())
-                if plen > 110 and (longest_loc is None or plen > longest_loc[3]):
-                    longest_loc = ("proj", pi, j, plen)
+                plain_b = re.sub(r"\*\*", "", b).strip()
+                plen = len(plain_b)
+                if 122 < plen <= 152 and (longest_loc is None or plen > longest_loc[3]):
+                    snapped_try = _smart_trim_bullet_to_limit(b, 120)
+                    if len(metric_re.findall(snapped_try)) >= len(metric_re.findall(plain_b)):
+                        longest_loc = ("proj", pi, j, plen)
         if longest_loc is not None:
             kind, pi, j, _ = longest_loc
             target_b = exps[0][j] if kind == "exp" else projects[pi]["bullets"][j]
-            snapped = _smart_trim_bullet_to_limit(target_b, 102)
+            snapped = _smart_trim_bullet_to_limit(target_b, 120)
             if len(re.sub(r"\*\*", "", snapped)) < len(re.sub(r"\*\*", "", target_b)):
                 if kind == "exp":
                     exps[0][j] = snapped

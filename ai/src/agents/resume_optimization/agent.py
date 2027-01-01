@@ -13,7 +13,12 @@ from agents.core.messages import (
 )
 from agents.core.protocols import DefaultLLMInvokerAdapter, LLMProviderProtocol
 from agents.resume_optimization.evidence_library import build_outreach_pitch, select_evidence_blocks
-from agents.resume_optimization.latex_to_pdf import compile_latex_to_pdf
+from agents.resume_optimization.jd_tailoring import (
+    analyze_jd_requirements,
+    audit_generated_resume_quality,
+    map_jd_to_verified_profile,
+)
+from agents.resume_optimization.latex_to_pdf import compile_latex_to_pdf, measure_pdf_vertical_fill
 from agents.resume_optimization.optimizer import (
     _get_allowed_catalog_urls,
     condense_latex_for_one_page,
@@ -108,12 +113,15 @@ class ResumeOptimizationAgent(BaseAgent[ResumeOptimizationRequest, ResumeOptimiz
         job_info: Dict[str, Any],
     ):
         allowed_urls = _get_allowed_catalog_urls()
-        job_kw_set: Set[str] = {
-            str(k).strip().lower()
-            for field_name in ("required_core_skills", "preferred_skills", "secondary_skills")
-            for k in (job_info.get(field_name) or [])
-            if str(k).strip()
-        }
+        jd_analysis = analyze_jd_requirements(job_info) if job_info else {}
+        job_kw_set: Set[str] = set(jd_analysis.get("all_keywords_lower") or [])
+        if not job_kw_set:
+            job_kw_set = {
+                str(k).strip().lower()
+                for field_name in ("required_core_skills", "preferred_skills", "secondary_skills")
+                for k in (job_info.get(field_name) or [])
+                if str(k).strip()
+            }
 
         def _repair_fn(tex: str, violations: list) -> str:
             return repair_resume_latex_with_llm(
@@ -311,7 +319,42 @@ class ResumeOptimizationAgent(BaseAgent[ResumeOptimizationRequest, ResumeOptimiz
         )
         if context is not None:
             if req.job_info:
+                import tempfile as _tf
                 ev_sel = select_evidence_blocks(req.job_info)
+                jda = analyze_jd_requirements(req.job_info)
+                mapped = map_jd_to_verified_profile(jda, req.job_info)
+                fill_pct, bot_gap_in = None, None
+                if pdf_res and pdf_res.pdf_bytes:
+                    try:
+                        with _tf.NamedTemporaryFile(suffix=".pdf", delete=False) as tf:
+                            tf.write(pdf_res.pdf_bytes)
+                            tmp_pdf_path = tf.name
+                        import os as _os
+                        try:
+                            fill_pct, bot_gap_in = measure_pdf_vertical_fill(tmp_pdf_path)
+                        finally:
+                            _os.unlink(tmp_pdf_path)
+                    except Exception:
+                        pass
+                baseline_plain = extract_resume_text_for_matching(reference_latex) if reference_latex else ""
+                tailoring_audit = audit_generated_resume_quality(
+                    latex_source=final_latex,
+                    plain_text=plain_text,
+                    jd_analysis=jda,
+                    mapped=mapped,
+                    baseline_plain_text=baseline_plain,
+                    page_fill_pct=fill_pct,
+                    bottom_gap_in=bot_gap_in,
+                )
+                if tailoring_audit.get("warnings"):
+                    logger.info(
+                        "[ResumeOptimizationAgent] Tailoring quality notes (attempt %d): %s",
+                        req.attempt,
+                        "; ".join(tailoring_audit["warnings"][:4]),
+                    )
+                context.set_artifact("jd_tailoring_audit", tailoring_audit)
+                context.set_artifact("pdf_fill_pct", fill_pct)
+                context.set_artifact("bottom_gap_in", bot_gap_in)
                 context.set_artifact("template_style", ev_sel.get("template_style", "focused_curated_v2"))
                 context.set_artifact("proof_links", list(ev_sel.get("top_proof_links") or []))
                 context.set_artifact(

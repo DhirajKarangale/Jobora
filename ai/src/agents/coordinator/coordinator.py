@@ -977,7 +977,8 @@ class AgentCoordinator:
                     if not opt_res.success and not opt_res.plain_text:
                         attempt_notes.append(
                             f"Attempt {attempt} validation/generation failed ({str(opt_res.error or 'error')[:180]}). "
-                            "Keep bullets 88-120 chars, strictly ASCII safe characters, and 2 projects or 3 projects with 3 bullets each."
+                            "Keep bullets 95-122 or 160-208 plain chars, strictly ASCII safe characters, "
+                            "balanced braces, and 2 detailed projects (4-5 bullets each) or 3 focused projects (3-4 bullets each)."
                         )
                         attempt_history.append({
                             "attempt": attempt,
@@ -1008,9 +1009,8 @@ class AgentCoordinator:
                     if not is_grounded:
                         attempt_notes.append(
                             f"Attempt {attempt} GROUNDING REJECTED ({str(opt_res.error or '')[:260]}). "
-                            "Do NOT reuse any unverified tool or metric. Instead, REPLACE it with the closest verified, "
-                            "relevant skill/system/metric from the verified candidate profile (e.g., Redis Streams+DLQ, "
-                            "RBAC+prompt-injection defense+SQLCipher+Docker, real quantified metrics) to maximize truthful JD match."
+                            "Do NOT reuse any flagged unverified tool, cloud service, or metric. REMOVE or replace it ONLY with "
+                            "verified skills/systems/metrics present in the candidate profile while preserving full 1-page density."
                         )
                         attempt_history.append({
                             "attempt": attempt,
@@ -1029,7 +1029,7 @@ class AgentCoordinator:
                     if not opt_res.is_valid_one_page_pdf:
                         attempt_notes.append(
                             f"Attempt {attempt} PDF failed ({opt_res.page_count} page(s): {str(opt_res.error or 'overflow')[:220]}). "
-                            "Keep bullets concise 88-115 chars while retaining all verified JD-matching keywords."
+                            "Tighten orphan-wrapped bullets (128-145 chars) down to crisp 1-line statements (95-120 chars) while retaining all verified JD keywords and quantified metrics."
                         )
 
                     ctx.emit_event({
@@ -1166,10 +1166,22 @@ class AgentCoordinator:
                         break
 
                     fb = reassessed_res.feedback
+                    tailor_audit = ctx.get_artifact("jd_tailoring_audit") or {}
+                    audit_hint = ""
+                    if tailor_audit:
+                        t_bits: List[str] = []
+                        if tailor_audit.get("missing_supported_required"):
+                            t_bits.append(f"omitted_verified_required={tailor_audit['missing_supported_required'][:6]}")
+                        if tailor_audit.get("cross_entity_issues"):
+                            t_bits.append(f"cross_entity_fix={tailor_audit['cross_entity_issues'][:3]}")
+                        if tailor_audit.get("bottom_gap_in") is not None and tailor_audit["bottom_gap_in"] > 0.65:
+                            t_bits.append(f"bottom_whitespace={tailor_audit['bottom_gap_in']:.2f}in_add_more_verified_detail")
+                        if t_bits:
+                            audit_hint = " " + "; ".join(t_bits) + "."
                     attempt_notes.append(
                         f"Attempt {attempt} scored {reassessed_res.matching_score:.1f}% ({reassessed_res.shortlisting_chances}, pages={opt_res.page_count}). "
                         f"Focus next attempt on: surface_from_profile={fb.skills_to_surface_from_profile[:6]}, "
-                        f"weak_dims={fb.weak_dimensions[:4]}, unproven_in_bullets={fb.skills_without_bullet_proof[:5]}, missing_mandatory={fb.missing_mandatory[:5]}."
+                        f"weak_dims={fb.weak_dimensions[:4]}, unproven_in_bullets={fb.skills_without_bullet_proof[:5]}, missing_mandatory={fb.missing_mandatory[:5]}.{audit_hint}"
                     )
 
             # Step 5: Save the best-performing resume and return its scores

@@ -220,15 +220,43 @@ def markdown_inline_to_latex(
             if esc and esc in latex and (r"\mbox{" + esc + "}") not in latex:
                 latex = latex.replace(esc, r"\mbox{" + esc + "}", 1)
 
-    # Restore exact original inline hyperlinks (e.g. satyamark-react npm link)
+    # Restore exact original inline hyperlinks safely in a single pass:
+    # longest labels first, never matching inside an already-inserted \href{...}{...}.
     if restore_links:
-        for plain_label, raw_href in restore_links.items():
-            escaped_label = _escape_latex_plain(plain_label)
-            bold_label = r"\textbf{" + escaped_label + "}"
-            if bold_label in latex:
-                latex = latex.replace(bold_label, raw_href, 1)
-            elif escaped_label in latex:
-                latex = latex.replace(escaped_label, raw_href, 1)
+        link_entries = [
+            (_escape_latex_plain(plain_label), raw_href)
+            for plain_label, raw_href in sorted(
+                restore_links.items(),
+                key=lambda kv: -len(kv[0]),
+            )
+            if plain_label and raw_href
+        ]
+        if link_entries:
+            # Map both \textbf{label} and bare label -> raw_href in one alternation regex
+            token_map: Dict[str, str] = {}
+            alts: List[str] = []
+            for esc_lbl, raw_href in link_entries:
+                bold_lbl = r"\textbf{" + esc_lbl + "}"
+                token_map[bold_lbl] = raw_href
+                token_map[esc_lbl] = raw_href
+                alts.append(re.escape(bold_lbl))
+                alts.append(re.escape(esc_lbl))
+            # Skip over any pre-existing \href{...}{...} atom verbatim before checking labels
+            href_pat = r"\\href\{[^}]*\}\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}"
+            combined_pat = re.compile(f"({href_pat})|(" + "|".join(alts) + ")")
+            used_hrefs: set[str] = set()
+
+            def _replace_once(m: re.Match) -> str:
+                if m.group(1) is not None:
+                    return m.group(1)
+                matched = m.group(2)
+                rep = token_map.get(matched)
+                if not rep or rep in used_hrefs:
+                    return matched
+                used_hrefs.add(rep)
+                return rep
+
+            latex = combined_pat.sub(_replace_once, latex)
 
     return latex
 
@@ -554,6 +582,11 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
             lengths.append(_plain_length(plain_b))
             inline_links.update(b_links)
 
+        # Ensure project header prefix never leaves unbalanced braces after parsing
+        open_diff = header_prefix.count("{") - header_prefix.count("}")
+        if open_diff < 1:
+            header_prefix = header_prefix.rstrip() + " " if header_prefix.endswith("-") else header_prefix
+
         projects.append(
             ProjectSlot(
                 header_prefix=header_prefix,
@@ -763,9 +796,11 @@ def _render_template_latex_with_shell(
         exp_lines.append(r"\end{itemize}")
     exp_part = "\n".join(exp_lines)
 
-    # ACHIEVEMENTS (editable wording, count 3-6, & order, preserving verified inline \href links)
+    # ACHIEVEMENTS (editable wording, count 4-6, & order, preserving verified inline \href links)
+    ach_min = bd.achievements_min
+    ach_max = bd.achievements_max
     achievements_header = master_shell["achievements_header"] if master_shell else template.achievements_header
-    if content.achievements and (3 <= len(content.achievements) <= 6):
+    if content.achievements and (ach_min <= len(content.achievements) <= ach_max):
         ach_lines = [achievements_header, r"\begin{itemize}"]
         for ach_text in content.achievements:
             ach_lines.append(

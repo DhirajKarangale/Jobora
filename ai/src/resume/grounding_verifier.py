@@ -116,6 +116,57 @@ _EXTRA_AUDIT_TECH_TOKENS: Set[str] = {
     "terraform",
     "dynamodb",
     "iam",
+    # Real unowned cloud/tool/language tokens observed slipping through in live PDFs
+    "ec2",
+    "rds",
+    "aws lambda",
+    "aws ecs",
+    "aws eks",
+    "cloudfront",
+    "sqs",
+    "sns",
+    "bitbucket",
+    "gitlab",
+    "azure",
+    "azure ai foundry",
+    "azure openai",
+    "azure ai search",
+    "azure functions",
+    "azure ml",
+    "oracle",
+    "pl/sql",
+    "oracle pl/sql",
+    "pandas",
+    "numpy",
+    "scipy",
+    "matplotlib",
+    "plotly",
+    "streamlit",
+    "prisma",
+    "typeorm",
+    "fastify",
+    "medusa",
+    "medusa.js",
+    "kotlin",
+    "swift",
+    "flutter",
+    "ruby",
+    "rails",
+    "php",
+    "laravel",
+    "elixir",
+    "c++",
+    "c#",
+    ".net",
+    "asp.net",
+    "opentelemetry",
+    "winml",
+    "onnx",
+    "onnxrt",
+    "autosys",
+    "sap concur",
+    "webhook",
+    "webhooks",
 }
 
 from profile_store import load_profile_bundle, verify_text_grounding
@@ -162,7 +213,7 @@ _AMBIGUOUS_LOWER_TOKENS: Set[str] = {
     "asynchronous", "validation", "accessibility", "responsive",
     "optimization", "automation", "analytics", "compliance",
     "authentication", "authorization", "fault tolerance", "acid",
-    "solid", "rest", "restful", "webhook", "webhooks", "json", "xml",
+    "solid", "rest", "restful", "json", "xml",
     "html", "css", "unix", "linux", "ubuntu", "bash", "torch",
     "version control", "basic", "modern", "scalable", "enterprise",
     "networking", "connectors", "plugins", "plugin",
@@ -233,6 +284,8 @@ def _token_present_strict(text_low: str, text_raw: str, tok: str) -> bool:
         return bool(re.search(r"(?<![A-Za-z0-9])IAM(?![A-Za-z0-9])", text_raw))
     if tok == "vdi":
         return bool(re.search(r"(?<![A-Za-z0-9])VDI(?![A-Za-z0-9])", text_raw))
+    if tok == "rds":
+        return bool(re.search(r"(?<![A-Za-z0-9])RDS(?![A-Za-z0-9])", text_raw))
     return _contains_token(text_low, tok)
 
 
