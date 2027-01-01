@@ -2,6 +2,12 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from shared.resume_analysis import DIMENSION_WEIGHTS
 from shared.resume_models import SHORTLISTING_RANK, downgrade_tier
+from shared.scoring_config import (
+    EVIDENCE_CREDIT,
+    NO_EXPERIENCE_OR_PROJECTS_MATCH_CAP,
+    STUB_RESUME_MATCH_CAP,
+    THIN_RESUME_MATCH_CAP,
+)
 
 
 def _parse_requirement_assessment(raw_list: Any) -> Dict[str, Any]:
@@ -28,7 +34,7 @@ def _parse_requirement_assessment(raw_list: Any) -> Dict[str, Any]:
             missing.append(req)
 
     total = len(exact) + len(partial) + len(missing)
-    ratio = (len(exact) * 1.0 + len(partial) * 0.45) / total if total > 0 else None
+    ratio = (len(exact) * EVIDENCE_CREDIT["EXACT_EXP"] + len(partial) * EVIDENCE_CREDIT["PARTIAL"]) / total if total > 0 else None
     return {"exact": exact, "partial": partial, "missing": missing, "total": total, "ratio": ratio}
 
 
@@ -66,7 +72,7 @@ def _apply_experience_caps(
 
     if exp_ratio is None or not req_min:
         if low_rel_trigger:
-            rel_cap = round(max(45.0, float(rel_ratio) * 115.0), 1)
+            rel_cap = round(max(15.0, float(rel_ratio) * 115.0), 1)
             if dim_scores.get("experience_years", 75.0) > rel_cap:
                 dim_scores["experience_years"] = rel_cap
                 applied_caps.append(f"low_relevant_exp({exp_fit.get('relevant_years_estimate')}y)")
@@ -74,14 +80,15 @@ def _apply_experience_caps(
 
     if exp_ratio >= 0.92:
         if low_rel_trigger:
-            rel_cap = round(max(48.0, float(rel_ratio) * 115.0), 1)
+            rel_cap = round(max(15.0, float(rel_ratio) * 115.0), 1)
             if dim_scores.get("experience_years", 85.0) > rel_cap:
                 dim_scores["experience_years"] = rel_cap
                 applied_caps.append(f"low_relevant_exp({exp_fit.get('relevant_years_estimate')}y/{req_min}y)")
         return None, "VERY_HIGH"
 
-    target_exp = round(min(96.0, max(10.0, exp_ratio * 96.0)), 1)
-    _clamp_exp_dim(max(10.0, round(target_exp - 6.0, 1)), min(98.0, round(target_exp + 6.0, 1)))
+    # Never artificially floor 0.0 years to 10.0.
+    target_exp = round(min(96.0, max(0.0, exp_ratio * 96.0)), 1)
+    _clamp_exp_dim(max(0.0, round(target_exp - 6.0, 1)), min(98.0, round(target_exp + 6.0, 1)))
 
     # Let the weighted 15% experience_years dimension carry most of the signal instead of
     # hard-flattening wildly different roles to the same 60.9%. Apply only gentle ceilings.
@@ -95,15 +102,66 @@ def _apply_experience_caps(
     return 95.0, "HIGH"
 
 
+def apply_resume_completeness_caps(
+    score: float,
+    max_tier: str,
+    dim_scores: Dict[str, float],
+    resume_completeness: Dict[str, Any],
+    applied_caps: List[str],
+) -> Tuple[float, str]:
+    """Prevent short, empty, or keyword-only resumes from receiving artificially high scores."""
+    if not resume_completeness:
+        return score, max_tier
+
+    comp_score = float(resume_completeness.get("completeness_score") or 0.0)
+    is_stub = bool(resume_completeness.get("is_stub_resume"))
+    no_exp_proj = bool(resume_completeness.get("has_no_exp_or_proj"))
+    is_thin = bool(resume_completeness.get("is_short_or_incomplete"))
+    bullet_count = int(resume_completeness.get("bullet_count") or 0)
+
+    if is_stub:
+        dim_scores["projects_practical_depth"] = 0.0
+        dim_scores["responsibilities_alignment"] = min(dim_scores.get("responsibilities_alignment", 0.0), 10.0)
+        score = min(score, round(STUB_RESUME_MATCH_CAP * max(0.25, comp_score * 2.0), 1))
+        max_tier = _downgrade_tier(max_tier, "LOW")
+        applied_caps.append("stub_resume_cap")
+        return score, max_tier
+
+    if no_exp_proj:
+        dim_scores["projects_practical_depth"] = 0.0
+        dim_scores["responsibilities_alignment"] = min(dim_scores.get("responsibilities_alignment", 0.0), 20.0)
+        score = min(score, NO_EXPERIENCE_OR_PROJECTS_MATCH_CAP)
+        max_tier = _downgrade_tier(max_tier, "LOW")
+        applied_caps.append("no_experience_or_projects_cap")
+        return score, max_tier
+
+    if is_thin:
+        if bullet_count < 2:
+            dim_scores["projects_practical_depth"] = min(dim_scores.get("projects_practical_depth", 0.0), 35.0)
+        thin_cap = round(min(THIN_RESUME_MATCH_CAP, max(32.0, 28.0 + 38.0 * comp_score)), 1)
+        if score > thin_cap:
+            score = thin_cap
+            applied_caps.append(f"thin_resume_cap({comp_score:.2f})")
+        max_tier = _downgrade_tier(max_tier, "MEDIUM")
+
+    return score, max_tier
+
+
 def _compute_weighted_score(
     dim_scores: Dict[str, float],
     *,
     preferred_applicable: bool,
+    experience_applicable: bool = True,
+    domain_applicable: bool = True,
+    qualifications_applicable: bool = True,
 ) -> float:
     active_weights = {
         k: v
         for k, v in DIMENSION_WEIGHTS.items()
-        if k != "preferred_qualifications" or preferred_applicable
+        if (k != "preferred_qualifications" or preferred_applicable)
+        and (k != "experience_years" or experience_applicable)
+        and (k != "domain_knowledge" or domain_applicable)
+        and (k != "required_qualifications" or qualifications_applicable)
     }
     total_w = sum(active_weights.values())
     if total_w <= 0:

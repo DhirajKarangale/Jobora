@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-SCORING_VERSION = "v2.1"
-PROBABILITY_MODEL_VERSION = "heuristic_v2.1"
+SCORING_VERSION = "v2.2"
+PROBABILITY_MODEL_VERSION = "heuristic_v2.2"
 PROBABILITY_CALIBRATION_STATUS = "heuristic_uncalibrated"
-PROBABILITY_ESTIMATE_LABEL = "Estimated Shortlist Fit (Uncalibrated)"
+PROBABILITY_ESTIMATE_LABEL = "Estimated Shortlist Fit (Uncalibrated Heuristic — Not a Calibrated Probability)"
 PROBABILITY_LIMITATIONS: Tuple[str, ...] = (
-    "Heuristic confidence indicator, not a statistically calibrated hiring probability.",
+    "Uncalibrated heuristic shortlist-fit indicator, NOT a statistically validated probability of selection.",
+    "No historical hiring outcome data is currently available (application_outcomes n = 0).",
     "Does not observe applicant volume, referrals, recruiter preferences, hiring urgency, compensation fit, or interview performance.",
     "Requires real application outcome data (30+ outcomes for beta Platt scaling, 100+ with 20+ per class for full calibration).",
 )
@@ -37,8 +38,16 @@ MAX_PROBABILITY = 88.0
 INELIGIBLE_PROBABILITY_CAP = 30.0
 INELIGIBLE_MATCH_CAP = 65.0
 MISSING_DEGREE_MATCH_CAP = 78.0
+MISSING_PHD_MATCH_CAP = 62.0
 INCOMPLETE_JD_MATCH_CAP = 50.0
 INCOMPLETE_JD_PROBABILITY_CAP = 28.0
+STUB_RESUME_MATCH_CAP = 15.0
+NO_EXPERIENCE_OR_PROJECTS_MATCH_CAP = 40.0
+THIN_RESUME_MATCH_CAP = 58.0
+ZERO_OVERLAP_MATCH_CAP = 12.0
+STUB_RESUME_PROBABILITY_CAP = 5.0
+NO_EXPERIENCE_OR_PROJECTS_PROBABILITY_CAP = 25.0
+ZERO_OVERLAP_PROBABILITY_CAP = 12.0
 FIXABLE_HEADROOM_STOP_THRESHOLD = 2.0
 
 # Authoritative 7-dimension weights for JD Match % (sum = 1.00)
@@ -61,11 +70,11 @@ CONTENT_FIT_WEIGHTS: Dict[str, float] = {
     "preferred_qualifications": 0.14,
 }
 
-# Unified evidence credit scale shared across all matchers and reuse ranking
+# Unified evidence credit scale shared across ALL matchers, prompts, and reuse ranking
 EVIDENCE_CREDIT: Dict[str, float] = {
     "MISSING": 0.00,
     "ADJACENT": 0.35,
-    "PARTIAL": 0.55,
+    "PARTIAL": 0.50,
     "EXACT_SKILLS": 0.80,
     "EXACT_EXP": 1.00,
 }

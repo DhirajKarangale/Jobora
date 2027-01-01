@@ -8,11 +8,14 @@ from shared.scoring_config import (
     INELIGIBLE_PROBABILITY_CAP,
     MAX_PROBABILITY,
     MIN_PROBABILITY,
+    NO_EXPERIENCE_OR_PROJECTS_PROBABILITY_CAP,
     PROBABILITY_CALIBRATION_STATUS,
     PROBABILITY_ESTIMATE_LABEL,
     PROBABILITY_LIMITATIONS,
     PROBABILITY_MODEL_VERSION,
     SCORING_VERSION,
+    STUB_RESUME_PROBABILITY_CAP,
+    ZERO_OVERLAP_PROBABILITY_CAP,
     compute_content_fit_score,
 )
 
@@ -39,6 +42,7 @@ def compute_selection_probability_breakdown(
     *,
     dimension_scores: Optional[Dict[str, float]] = None,
     preferred_applicable: bool = True,
+    resume_completeness: Optional[Dict[str, Any]] = None,
     min_probability: float = MIN_PROBABILITY,
     max_probability: float = MAX_PROBABILITY,
     ineligible_cap: float = INELIGIBLE_PROBABILITY_CAP,
@@ -80,6 +84,10 @@ def compute_selection_probability_breakdown(
         "scoring_version": SCORING_VERSION,
         "probability_model_version": PROBABILITY_MODEL_VERSION,
         "probability_calibration_status": PROBABILITY_CALIBRATION_STATUS,
+        "is_calibrated": False,
+        "calibrated_probability_available": False,
+        "observed_outcome_count": 0,
+        "display_probability": None,
         "estimate_type": "heuristic_indicator",
         "estimate_label": PROBABILITY_ESTIMATE_LABEL,
         "limitations": list(PROBABILITY_LIMITATIONS),
@@ -136,22 +144,22 @@ def compute_selection_probability_breakdown(
         _record_mult("overqualified", 0.92, before_oq, "immutable", "Candidate exceeds stated max experience range")
     factors["experience_multiplier"] = round(exp_mult, 3)
 
-    # 2. Seniority title factor
+    # 2. Seniority title factor (smoothly scaled by how far below title floor candidate is)
     role_title = str((job_info or {}).get("role") or "").lower()
     sen_mult = 1.0
     sen_reason = ""
     if role_title:
         if re.search(r"\b(?:principal|director|vp|vice\s+president|head\s+of|manager)\b", role_title) and cand_eff < 5.0:
-            sen_mult = 0.60
+            sen_mult = 0.38 if cand_eff < 1.5 else (0.50 if cand_eff < 3.0 else 0.60)
             sen_reason = f"Principal/leadership title vs {cand_eff:g}y effective experience"
         elif re.search(r"\b(?:staff|architect|tech(?:nical)?\s+lead|team\s+lead|engineering\s+lead)\b", role_title) and cand_eff < 4.5:
-            sen_mult = 0.76
+            sen_mult = 0.50 if cand_eff < 1.5 else (0.64 if cand_eff < 2.5 else 0.76)
             sen_reason = f"Staff/Lead/Architect title vs {cand_eff:g}y effective experience"
         elif re.search(r"\b(?:senior|sr\.?|sde[\s-]*3|sde[\s-]*iii)\b", role_title):
             # Only apply Senior-title friction when candidate is below stated min YOE (or min YOE is unspecified and cand < 3.5y).
             below_req_min = (req_min is not None and cand_eff < float(req_min)) or (req_min is None and cand_eff < 3.5)
             if below_req_min:
-                sen_mult = 0.88
+                sen_mult = 0.65 if cand_eff < 1.5 else 0.88
                 sen_reason = f"Senior title vs {cand_eff:g}y effective experience"
     if sen_mult < 1.0:
         before = sel
@@ -193,11 +201,14 @@ def compute_selection_probability_breakdown(
         proven_ratio = exp_fit.get("work_exp_skill_ratio")
     concrete_req_count = exp_fit.get("concrete_req_count", 0)
     work_mult = 1.0
-    if proven_ratio is not None and concrete_req_count >= 3:
-        if proven_ratio < 0.35:
-            work_mult = 0.90
-        elif proven_ratio < 0.65:
-            work_mult = 0.93 + 0.23 * (proven_ratio - 0.35)
+    if proven_ratio is not None and concrete_req_count >= 2:
+        pr = max(0.0, min(1.0, float(proven_ratio)))
+        if pr < 0.15:
+            work_mult = 0.55
+        elif pr < 0.35:
+            work_mult = 0.55 + 1.40 * (pr - 0.15)
+        elif pr < 0.65:
+            work_mult = 0.83 + 0.57 * (pr - 0.35)
     if work_mult < 1.0:
         before = sel
         sel *= work_mult
@@ -206,10 +217,32 @@ def compute_selection_probability_breakdown(
             work_mult,
             before,
             "fixable",
-            f"Only {proven_ratio:.0%} of concrete skills backed by Work Exp/Projects bullets",
+            f"Only {float(proven_ratio):.0%} of concrete skills backed by Work Exp/Projects bullets",
         )
     factors["work_exp_proof_multiplier"] = round(work_mult, 3)
     factors["proven_skill_ratio"] = round(float(proven_ratio), 3) if proven_ratio is not None else None
+
+    # 4b. Resume completeness friction (prevents short/stub/keyword-only resumes from high estimates)
+    comp_mult = 1.0
+    if resume_completeness:
+        comp_score = float(resume_completeness.get("completeness_score") or 0.0)
+        if resume_completeness.get("is_stub_resume"):
+            comp_mult = 0.25
+            before = sel
+            sel = min(sel * comp_mult, STUB_RESUME_PROBABILITY_CAP)
+            _record_mult("incomplete_resume", comp_mult, before, "fixable", "Stub/empty resume lacks verifiable evidence")
+        elif resume_completeness.get("has_no_exp_or_proj"):
+            comp_mult = 0.45
+            before = sel
+            sel = min(sel * comp_mult, NO_EXPERIENCE_OR_PROJECTS_PROBABILITY_CAP)
+            _record_mult("missing_exp_and_projects", comp_mult, before, "fixable", "Resume has no Work Experience or Projects sections")
+        elif resume_completeness.get("is_short_or_incomplete"):
+            comp_mult = max(0.45, round(0.40 + 0.60 * comp_score, 3))
+            before = sel
+            sel *= comp_mult
+            _record_mult("thin_resume", comp_mult, before, "fixable", f"Short/incomplete resume (completeness {comp_score:.2f})")
+    factors["completeness_multiplier"] = round(comp_mult, 3)
+    factors["resume_completeness"] = dict(resume_completeness) if resume_completeness else None
 
     # 5. Education requirement (applied ONCE)
     edu_mult = 1.0
@@ -339,7 +372,14 @@ def compute_selection_probability_breakdown(
     else:
         factors["ineligible_capped"] = False
 
-    # Keep selection probability realistically below JD Match score when match >= 40%.
+    # Zero mandatory skill overlap hard cap
+    if effective_mand_ratio is not None and effective_mand_ratio == 0.0:
+        before = sel
+        sel = min(sel, ZERO_OVERLAP_PROBABILITY_CAP)
+        if sel < before:
+            _record_mult("zero_mandatory_overlap", round(sel / max(0.1, before), 3), before, "immutable", "Zero mandatory technical overlap")
+
+    # Keep shortlist fit indicator realistically below JD Match score when match >= 40%.
     if matching_score >= 40.0:
         sel = min(sel, round(matching_score - 3.5, 1))
     else:
@@ -374,8 +414,9 @@ def _compute_selection_probability(
     *,
     dimension_scores: Optional[Dict[str, float]] = None,
     preferred_applicable: bool = True,
+    resume_completeness: Optional[Dict[str, Any]] = None,
 ) -> float:
-    """Compute realistic deterministic shortlisting probability (0-88%), cleanly distinct from JD Match %."""
+    """Compute deterministic uncalibrated shortlist-fit indicator (2-88%), cleanly distinct from JD Match %."""
     return float(
         compute_selection_probability_breakdown(
             matching_score=matching_score,
@@ -390,6 +431,7 @@ def _compute_selection_probability(
             job_info=job_info,
             dimension_scores=dimension_scores,
             preferred_applicable=preferred_applicable,
+            resume_completeness=resume_completeness,
         )["selection_probability"]
     )
 

@@ -15,6 +15,11 @@ from agents.core.messages import ResumeCreationRequest
 from llm import AllTokensExhaustedException
 from profile_store import load_profile_bundle
 from shared.job_parsing import VALID_RESUMES
+from shared.scoring_config import (
+    PROBABILITY_CALIBRATION_STATUS,
+    PROBABILITY_MODEL_VERSION,
+    SCORING_VERSION,
+)
 from shared.resume_models import MAX_OPTIMIZATION_ATTEMPTS, ResumeCreationResult
 
 logger = logging.getLogger(__name__)
@@ -394,10 +399,10 @@ class ExternalResumeWorkflowRunner:
                 "gap_analysis": dict(res.gap_analysis or {}),
                 "dimension_scores": dict(res.dimension_scores or {}),
                 "score_explanation": dict(res.score_explanation or {}),
-                "jd_match_version": (res.score_explanation or {}).get("scoring_version", "v2.0"),
-                "probability_model_version": (res.score_explanation or {}).get("probability_model_version", "heuristic_v2"),
+                "jd_match_version": (res.score_explanation or {}).get("scoring_version", SCORING_VERSION),
+                "probability_model_version": (res.score_explanation or {}).get("probability_model_version", PROBABILITY_MODEL_VERSION),
                 "probability_calibration_status": (res.score_explanation or {}).get(
-                    "probability_calibration_status", "heuristic_uncalibrated"
+                    "probability_calibration_status", PROBABILITY_CALIBRATION_STATUS
                 ),
                 "completed_at": completed_at,
                 "active_processing_ms": final_active_ms,

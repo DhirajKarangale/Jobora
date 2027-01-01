@@ -63,10 +63,11 @@ EVIDENCE & CALIBRATION RULES:
 4. Years of experience MUST use `experience_check.canonical_summary` (which accounts for verified work experience dates across the candidate's factual profile as of {keyword_telemetry.get("reference_date", "today")}, including internships at 0.5x when omitted from a 1-page draft). Do NOT count college years as work experience.
 5. Score EACH dimension INDEPENDENTLY and FAIRLY based on its own evidence — do NOT cascade a YOE, location, title, or domain gap into unrelated dimensions.
 6. Set "preferred_applicable" to false if the job description has zero concrete technical preferred/nice-to-have/bonus requirements (or only soft-skill/non-technical preferences).
-7. Note: Python computes the final authoritative `jd_match_score` AND deterministic `selection_probability` directly from your verified requirement table, dimension scores, and hiring-friction signals. Your `selection_probability` field is recorded solely as a subjective diagnostic reference.
+7. Note: Python computes the final authoritative `jd_match_score` AND deterministic uncalibrated shortlist-fit indicator (`selection_probability`) directly from your verified requirement table, dimension scores, resume completeness, and hiring-friction signals. Your `selection_probability` field is recorded solely as a subjective diagnostic reference and is NOT used in the final score.
+8. Short / Incomplete Resume Honesty: Never inflate scores for resumes that lack work experience bullets, project evidence, or education details. Score missing evidence as 0 (not 50-75). Always cite exact resume text in `evidence` (or `NONE` if absent).
 
 SCORING DIMENSIONS (each an integer 0-100; Python computes the final weighted score):
-- mandatory_skills (35%): Proportional strictly to mandatory technical requirements coverage (EXACT with work/project proof = 100%, EXACT skills-list-only = 80%, PARTIAL/adjacent = 50%, MISSING = 0%). If all mandatory technical skills are evidenced in experience/projects, score 98-100.
+- mandatory_skills (35%): Proportional strictly to mandatory technical requirements coverage (EXACT with work/project proof = 100%, EXACT skills-list-only = 80%, PARTIAL = 50%, ADJACENT = 35%, MISSING = 0%). If all mandatory technical skills are evidenced in experience/projects, score 98-100. Missing evidence must NEVER be treated as a match.
 - experience_years (15%): Relevant professional work experience vs job requirement (using resume dates). Anchors: ratio >= 1.0 = 92-100; ratio 0.75-0.99 = 74-90; ratio 0.55-0.74 = 52-74; ratio < 0.55 = 15-50.
 - responsibilities_alignment (15%): Overlap between duties/ownership in WORK EXPERIENCE + PROJECTS and the job's core responsibilities + target role headline alignment. Score 95-100 when core engineering duties are clearly demonstrated.
 - projects_practical_depth (10%): Hands-on production/project depth, architecture, scale, testing, and measurable outcomes aligned to the JD (92-100 when strong & directly aligned).
@@ -97,6 +98,7 @@ STRICT JSON RULES:
 - Return ONLY a valid JSON object (no markdown fences, no commentary).
 - Evaluate requirements FIRST before assigning dimension scores.
 - Do NOT put double quotes inside string values (use single quotes if needed).
+- Do NOT treat missing JD requirements as matches; only set `preferred_applicable` to true when concrete technical preferred/nice-to-have skills exist.
 - Evaluate up to 20 items in mandatory_requirements and up to 10 in preferred_requirements so key requirements are not dropped; max 10 items in other arrays. Keep evidence notes short (<= 12 words, citing exact section/project/tool).
 
 JSON SCHEMA:

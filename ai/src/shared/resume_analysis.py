@@ -43,11 +43,23 @@ _TAX_CACHE: Dict[str, Any] = {"hash": None}
 
 
 def _is_candidate_resume_text(full_lower: str) -> bool:
+    """Require strong candidate identity markers so external resumes mentioning a shared
+    employer (e.g. 'Infosys') are never cross-contaminated against the local profile corpus."""
     b = _load_profile_bundle()
-    markers = [b.identity.display_name.lower()]
-    markers.extend(r.company.lower() for r in b.experience.roles if r.company)
-    markers.extend(e.institution.lower().split()[0] for e in b.education.entries if e.institution)
-    return any(m and m in full_lower for m in markers)
+    display_name = b.identity.display_name.lower().strip()
+    email = b.identity.email.lower().strip()
+    if display_name and display_name in full_lower:
+        return True
+    if email and email in full_lower:
+        return True
+    secondary_hits = 0
+    companies = {r.company.lower().strip() for r in b.experience.roles if r.company}
+    if any(c and c in full_lower for c in companies):
+        secondary_hits += 1
+    institutions = {e.institution.lower().strip() for e in b.education.entries if e.institution}
+    if any(inst and inst in full_lower for inst in institutions):
+        secondary_hits += 1
+    return secondary_hits >= 2
 
 
 _SKILLS_BUNDLE = _load_profile_bundle().skills
@@ -181,11 +193,24 @@ def _compute_semantic_similarity(
     resume_text: str,
     resume_exp_proj_text: str,
 ) -> Dict[str, Any]:
-    """Deterministic concept-cluster + bigram/unigram TF cosine similarity (stdlib only)."""
+    """Deterministic concept-cluster + bigram/unigram TF cosine similarity (stdlib only).
+
+    Missing evidence is never treated as a match:
+    - If Experience/Projects evidence is empty, returns 0.0 (never falls back to Skills stuffing).
+    - If no concept clusters are triggered by the JD, relies strictly on cosine similarity.
+    """
     _sync_skills_taxonomies()
-    jd_clean = (jd_text or "").lower()
-    ev_clean = (resume_exp_proj_text or resume_text or "").lower()
-    full_clean = (resume_text or "").lower()
+    jd_clean = (jd_text or "").lower().strip()
+    ev_clean = (resume_exp_proj_text or "").lower().strip()
+    if not jd_clean or not ev_clean:
+        return {
+            "similarity": 0.0,
+            "concept_coverage": 0.0,
+            "cosine_similarity": 0.0,
+            "required_clusters": 0,
+            "matched_concepts": [],
+            "missing_concepts": [],
+        }
 
     matched_concepts: List[str] = []
     missing_concepts: List[str] = []
@@ -198,17 +223,14 @@ def _compute_semantic_similarity(
             continue
         required_clusters += 1
         res_hits = sum(1 for t in terms if _contains_token(ev_clean, t))
-        full_hits = sum(1 for t in terms if _contains_token(full_clean, t)) if res_hits == 0 else res_hits
         if res_hits >= 2 or (jd_hits == 1 and res_hits >= 1):
             matched_concepts.append(name)
             matched_score += 1.0
-        elif res_hits >= 1 or full_hits >= 1:
+        elif res_hits >= 1:
             matched_concepts.append(f"{name} (partial)")
-            matched_score += 0.6
+            matched_score += 0.5
         else:
             missing_concepts.append(name)
-
-    concept_cov = (matched_score / required_clusters) if required_clusters > 0 else 0.70
 
     def _tokens_for_cos(text: str) -> Counter:
         words = [
@@ -221,16 +243,23 @@ def _compute_semantic_similarity(
         return counts
 
     v1 = _tokens_for_cos(jd_clean[:6000])
-    v2 = _tokens_for_cos((ev_clean or full_clean)[:6000])
+    v2 = _tokens_for_cos(ev_clean[:6000])
     if not v1 or not v2:
-        cos_sim = 0.5 if required_clusters == 0 else 0.0
+        cos_sim = 0.0
     else:
         dot = sum(cnt * v2[tok] for tok, cnt in v1.items() if tok in v2)
         n1 = math.sqrt(sum(c * c for c in v1.values()))
         n2 = math.sqrt(sum(c * c for c in v2.values()))
         cos_sim = (dot / (n1 * n2)) if (n1 > 0 and n2 > 0) else 0.0
 
-    blended = round(min(1.0, 0.75 * concept_cov + 0.25 * min(1.0, cos_sim * 2.2)), 3)
+    scaled_cos = min(1.0, cos_sim * 2.2)
+    if required_clusters > 0:
+        concept_cov = matched_score / required_clusters
+        blended = round(min(1.0, 0.75 * concept_cov + 0.25 * scaled_cos), 3)
+    else:
+        concept_cov = scaled_cos
+        blended = round(scaled_cos, 3)
+
     return {
         "similarity": blended,
         "concept_coverage": round(concept_cov, 3),
@@ -273,7 +302,7 @@ def _evaluate_domain_fit(
                 missing_domains.append(dom_name)
 
     if not required_domains:
-        ratio = 0.50
+        ratio: Optional[float] = None
     else:
         ratio = round(len(matched_domains) / len(required_domains), 3)
 
@@ -281,7 +310,8 @@ def _evaluate_domain_fit(
         "required_domains": required_domains,
         "matched_domains": matched_domains,
         "missing_domains": missing_domains,
-        "domain_fit_ratio": ratio,
+        "domain_fit_ratio": ratio if ratio is not None else 0.0,
+        "domain_specified": bool(required_domains),
     }
 
 
@@ -347,16 +377,52 @@ def _evaluate_education_fit(resume_text: str, job_info: Dict[str, Any]) -> Dict[
         missing_req = "PhD / Doctorate required"
     elif requires_masters and not (has_masters or has_phd):
         meets = False
-        missing_req = "Master's degree required (candidate holds Bachelor's)"
+        missing_req = (
+            "Master's degree required (candidate holds Bachelor's)"
+            if has_bachelors
+            else "Master's degree required (no degree evidenced on resume)"
+        )
     elif requires_bachelors and not (has_bachelors or has_masters or has_phd):
         meets = False
         missing_req = "Bachelor's degree not clearly evidenced"
+
+    # Conservative mandatory certification check (only when explicitly required/mandatory)
+    _MAND_CERT_PATTERNS: Tuple[Tuple[str, str], ...] = (
+        (r"\b(?:aws\s+certified(?:\s+[a-z\s]+)?)\b", r"\baws\s+certified\b"),
+        (r"\b(?:gcp\s+certified|google\s+cloud\s+certified)\b", r"\b(?:gcp|google\s+cloud)\s+certified\b"),
+        (r"\b(?:azure\s+certified|az-\d{3})\b", r"\b(?:azure\s+certified|az-\d{3})\b"),
+        (r"\b(?:pmp\s+certifi(?:ed|cation))\b", r"\bpmp\b"),
+        (r"\b(?:cissp\s+certifi(?:ed|cation)?)\b", r"\bcissp\b"),
+        (r"\b(?:cka\s+certifi(?:ed|cation)?|certified\s+kubernetes\s+administrator)\b", r"\b(?:cka|certified\s+kubernetes\s+administrator)\b"),
+        (r"\b(?:cpa\s+(?:license|certified|required))\b", r"\bcpa\b"),
+    )
+    missing_certs: List[str] = []
+    for sent in re.split(r"[\n.;]+", jd_combined):
+        sc = sent.strip()
+        if not sc or not re.search(r"\b(?:required|mandatory|must\s+have|must\s+hold)\b", sc):
+            continue
+        if re.search(r"\b(?:preferred|plus|bonus|nice[\s-]*to[\s-]*have)\b", sc):
+            continue
+        for jd_pat, res_pat in _MAND_CERT_PATTERNS:
+            m = re.search(jd_pat, sc)
+            if m and not re.search(res_pat, res_low):
+                missing_certs.append(m.group(0).strip())
+                break
+    if missing_certs and meets:
+        meets = False
+        missing_req = f"Mandatory certification not evidenced: {missing_certs[0]}"
+
+    qualification_specified = bool(requires_phd or requires_masters or requires_bachelors or missing_certs)
+    has_education_evidence = bool(has_bachelors or has_masters or has_phd)
 
     return {
         "meets_education": meets,
         "requires_phd": requires_phd,
         "requires_masters": requires_masters,
         "requires_bachelors": requires_bachelors,
+        "missing_certifications": missing_certs,
+        "qualification_specified": qualification_specified,
+        "has_education_evidence": has_education_evidence,
         "missing_requirement": missing_req,
     }
 
@@ -1344,7 +1410,11 @@ _NON_TECH_SOFT_ADMIN_RE = re.compile(
     r"work\s+ethic|continuous\s+improvement|process\s+improvement|domain\s+expertise|"
     r"analytical\s+thinking|critical\s+thinking|decision\s+making|verbal\s+and\s+written|"
     r"internal\s+communications?|interpersonal|leadership\s+capabilities|legal\s+documentation|"
-    r"working\s+under\s+pressure|microsoft\s+office|interest\s+in\s+[a-z\s]+(?:language|domain)"
+    r"working\s+under\s+pressure|microsoft\s+office|interest\s+in\s+[a-z\s]+(?:language|domain)|"
+    r"team\s+player|good\s+attitude|positive\s+attitude|willing\s+to\s+travel|flexible\s+hours|"
+    r"quick\s+learner|fast\s+paced|can[\s-]*do\s+attitude|proactive\s+attitude|strong\s+passion|"
+    r"passion\s+for\s+(?:learning|technology|excellence)|cultural\s+fit|eagerness\s+to\s+learn|"
+    r"able\s+to\s+work\s+independently|detail[\s-]*oriented|results[\s-]*driven|go[\s-]*getter"
     r")\b",
     re.IGNORECASE,
 )
@@ -1501,19 +1571,84 @@ def get_canonical_profile_experience_summary(
     return {**canon, "reference_date": ref.isoformat(), "summary_text": summary_text}
 
 
+def compute_resume_completeness(resume_text: str, experience_fit: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Deterministically assess whether a resume contains substantive verifiable evidence
+    (Experience, Projects, bullets, Education, parsed dates) so short or keyword-stuffed
+    resumes cannot receive artificially inflated scores."""
+    raw = (resume_text or "").strip()
+    non_ws_chars = len(re.sub(r"\s+", "", raw))
+    sections = _parse_resume_sections(raw)
+    exp_text = sections.get("experience", "")
+    proj_text = sections.get("projects", "")
+    edu_text = sections.get("education", "")
+    skills_text = sections.get("skills", "")
+
+    bullet_count = 0
+    for sec_body in (exp_text, proj_text):
+        for ln in sec_body.splitlines():
+            s = ln.strip()
+            if (s.startswith("- ") or s.startswith("* ") or s.startswith("•")) and len(s) >= 20:
+                bullet_count += 1
+
+    has_experience_section = len(re.sub(r"\s+", "", exp_text)) >= 50
+    has_projects_section = len(re.sub(r"\s+", "", proj_text)) >= 50
+    has_education_section = len(re.sub(r"\s+", "", edu_text)) >= 20
+    has_skills_section = len(re.sub(r"\s+", "", skills_text)) >= 10
+    roles_parsed = (experience_fit or {}).get("roles_parsed") or []
+    has_parsed_dates = len(roles_parsed) > 0
+
+    word_count = len(re.findall(r"[A-Za-z0-9+#.-]{2,}", raw))
+
+    # Weighted completeness score in [0.0, 1.0]
+    len_score = min(1.0, non_ws_chars / 900.0)
+    bullet_score = min(1.0, bullet_count / 6.0)
+    section_score = (
+        (0.35 if has_experience_section else 0.0)
+        + (0.25 if has_projects_section else 0.0)
+        + (0.15 if has_education_section else 0.0)
+        + (0.15 if has_parsed_dates else 0.0)
+        + (0.10 if has_skills_section else 0.0)
+    )
+    completeness_score = round(min(1.0, 0.30 * len_score + 0.35 * bullet_score + 0.35 * section_score), 3)
+
+    is_stub_resume = non_ws_chars < 120 or word_count < 20
+    has_no_exp_or_proj = (not has_experience_section) and (not has_projects_section)
+    is_short_or_incomplete = (
+        is_stub_resume
+        or has_no_exp_or_proj
+        or non_ws_chars < 450
+        or (bullet_count < 2 and not has_parsed_dates)
+    )
+
+    return {
+        "char_count": non_ws_chars,
+        "word_count": word_count,
+        "bullet_count": bullet_count,
+        "has_experience_section": has_experience_section,
+        "has_projects_section": has_projects_section,
+        "has_education_section": has_education_section,
+        "has_skills_section": has_skills_section,
+        "has_parsed_dates": has_parsed_dates,
+        "completeness_score": completeness_score,
+        "is_stub_resume": is_stub_resume,
+        "has_no_exp_or_proj": has_no_exp_or_proj,
+        "is_short_or_incomplete": is_short_or_incomplete,
+    }
+
+
 def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], reference_date: datetime.date) -> Dict[str, Any]:
     cand = estimate_resume_experience_years(resume_text, reference_date=reference_date)
-    # Keep candidate YOE consistent across tracks when a 1-page resume omits an internship entry.
+    # Keep candidate YOE consistent across tracks ONLY when a real 1-page resume has parsed
+    # work experience dates matching the candidate's identity (never inflate an empty/stub resume).
     bundle = load_profile_bundle()
     res_low_chk = (resume_text or "").lower()
     primary_emp = next((r.company.lower() for r in bundle.experience.roles if not r.is_internship), "")
-    edu0 = bundle.education.entries[0]
-    id_markers = [
-        bundle.identity.display_name.lower(),
-        bundle.identity.email.lower(),
-        *[a.lower() for a in edu0.university_aliases],
-    ]
-    if primary_emp and primary_emp in res_low_chk and any(tok in res_low_chk for tok in id_markers if tok):
+    has_strong_identity = (
+        _is_candidate_resume_text(res_low_chk)
+        and bool(cand.get("roles_parsed"))
+        and bool(primary_emp and primary_emp in res_low_chk)
+    )
+    if has_strong_identity:
         canon = _get_canonical_profile_experience_years(reference_date)
         if canon["effective_years"] > cand["effective_years"]:
             cand = {
@@ -1598,7 +1733,8 @@ def _evaluate_experience_fit(resume_text: str, job_info: Dict[str, Any], referen
         comb_ratio = sum(combined_credits) / len(concrete_req)
         proven_skill_ratio = round(sum(proven_direct) / len(concrete_req), 3)
         eff_stack_ratio = max(exp_stack_ratio or 0.0, 0.92 * comb_ratio)
-        relevant_years = round(effective_years * min(1.0, max(0.40, eff_stack_ratio * 1.25)), 2)
+        # No artificial 40% floor: 0% stack overlap must yield 0.0y relevant experience.
+        relevant_years = round(effective_years * min(1.0, max(0.0, eff_stack_ratio * 1.15)), 2)
     else:
         exp_stack_ratio = None
         proven_skill_ratio = None
@@ -1755,19 +1891,45 @@ def compute_deterministic_keyword_overlap(
     pref = _partition(job_info.get("preferred_skills", []))
     sec = _partition(job_info.get("secondary_skills", []))
 
-    # Evaluate responsibility/role terms (falling back to description_text if responsibilities list is empty).
+    # Evaluate responsibility/role terms STRICTLY against Experience + Projects + Headline
+    # (never inflate responsibility alignment from a bare Skills keyword list).
     resp_list = [str(r) for r in job_info.get("responsibilities", []) if str(r).strip()]
     if resp_list:
         resp_text = " ".join([str(job_info.get("role") or "")] + resp_list)
     else:
         resp_text = " ".join([str(job_info.get("role") or ""), str(job_info.get("description_text") or "")[:3000]])
 
+    evidence_with_headline_raw = f"{sections.get('headline', '')}\n{exp_proj_raw}".strip()
+    evidence_with_headline_low = evidence_with_headline_raw.lower()
     resp_terms = [t for t in _extract_meaningful_terms(resp_text) if t not in _RESP_PROSE_FLUFF]
-    resp_ratio = (
-        sum(1 for t in resp_terms if _term_present_in(full_lower, t, full_raw)) / len(resp_terms)
-        if resp_terms
-        else 0.5
-    )
+    if resp_terms and evidence_with_headline_low:
+        resp_ratio = sum(
+            1.0 if _term_present_in(evidence_with_headline_low, t, evidence_with_headline_raw) else 0.0
+            for t in resp_terms
+        ) / len(resp_terms)
+    else:
+        resp_ratio = 0.0
+
+    # Measure concrete technical requirement coverage strictly inside Experience + Projects
+    conc_req_for_proj = [
+        str(s).strip() for s in (job_info.get("required_core_skills") or [])
+        if str(s).strip() and _is_concrete_tech_requirement(str(s))
+    ]
+    exp_proj_only_raw = f"{sections.get('experience', '')}\n{sections.get('projects', '')}".strip()
+    exp_proj_only_low = exp_proj_only_raw.lower()
+    if conc_req_for_proj and exp_proj_only_low:
+        ep_credits = [
+            _score_skill_expression(
+                req, exp_proj_only_low, exp_proj_only_low, "",
+                full_raw=exp_proj_only_raw, exp_proj_raw=exp_proj_only_raw, skills_raw="",
+            )[2]
+            for req in conc_req_for_proj
+        ]
+        proj_exp_skill_ratio: Optional[float] = round(sum(ep_credits) / len(conc_req_for_proj), 3)
+    elif not exp_proj_only_low:
+        proj_exp_skill_ratio = 0.0
+    else:
+        proj_exp_skill_ratio = None
 
     semantic = _compute_semantic_similarity(resp_text, full_raw, exp_proj_raw)
     domain_fit = _evaluate_domain_fit(
@@ -1777,6 +1939,7 @@ def compute_deterministic_keyword_overlap(
     )
     education_fit = _evaluate_education_fit(full_raw, job_info)
     exp_fit = _evaluate_experience_fit(resume_text, job_info, reference_date=ref)
+    resume_completeness = compute_resume_completeness(resume_text, experience_fit=exp_fit)
 
     weights: List[float] = []
     scores: List[float] = []
@@ -1794,32 +1957,46 @@ def compute_deterministic_keyword_overlap(
     if exp_fit["exp_ratio"] is not None:
         weights.append(0.15)
         scores.append(min(1.0, exp_fit["exp_ratio"]))
+    elif resume_completeness["has_no_exp_or_proj"]:
+        weights.append(0.15)
+        scores.append(0.0)
     blended_resp = 0.60 * resp_ratio + 0.40 * semantic["similarity"]
     weights.append(0.12)
     scores.append(blended_resp)
-    weights.append(0.08)
-    scores.append(domain_fit["domain_fit_ratio"])
+    if domain_fit.get("domain_specified"):
+        weights.append(0.08)
+        scores.append(domain_fit["domain_fit_ratio"])
 
-    weighted_ratio = sum(w * s for w, s in zip(weights, scores)) / sum(weights)
+    weighted_ratio = (sum(w * s for w, s in zip(weights, scores)) / sum(weights)) if weights else 0.0
 
     desc_str = str(job_info.get("description_text") or "").strip()
+    has_concrete_jd_tech = bool(
+        core["concrete_total"] > 0
+        or pref["concrete_total"] > 0
+        or semantic.get("required_clusters", 0) > 0
+        or domain_fit.get("domain_specified")
+    )
     has_any_skills = bool(
         job_info.get("required_core_skills")
         or job_info.get("preferred_skills")
         or job_info.get("secondary_skills")
         or resp_list
     )
-    is_incomplete_jd = (not has_any_skills and len(desc_str) < 80) or (
-        core["ratio"] is None and pref["ratio"] is None and len(resp_terms) < 2 and len(desc_str) < 120
+    is_incomplete_jd = (
+        (not has_any_skills and len(desc_str) < 80)
+        or (core["ratio"] is None and pref["ratio"] is None and len(resp_terms) < 2 and len(desc_str) < 120)
+        or (not has_any_skills and not has_concrete_jd_tech and exp_fit.get("required_min_years") is None)
     )
 
     return {
         "reference_date": ref.isoformat(),
         "weighted_keyword_ratio": round(weighted_ratio, 3),
         "responsibility_term_ratio": round(resp_ratio, 3),
+        "exp_proj_skill_ratio": proj_exp_skill_ratio,
         "semantic_similarity": semantic["similarity"],
         "semantic_clusters_checked": semantic.get("required_clusters", 0),
         "is_incomplete_jd": is_incomplete_jd,
+        "resume_completeness": resume_completeness,
         "matched_concepts": semantic["matched_concepts"],
         "missing_concepts": semantic["missing_concepts"],
         "domain_fit": domain_fit,

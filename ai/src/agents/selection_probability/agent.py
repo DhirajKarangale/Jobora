@@ -136,6 +136,10 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
             INELIGIBLE_PROBABILITY_CAP,
             MAX_PROBABILITY,
             MIN_PROBABILITY,
+            PROBABILITY_CALIBRATION_STATUS,
+            PROBABILITY_ESTIMATE_LABEL,
+            PROBABILITY_MODEL_VERSION,
+            SCORING_VERSION,
         )
 
         min_p = float(self.config.get("min_probability", MIN_PROBABILITY))
@@ -147,6 +151,11 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
             bool((mr.telemetry or {}).get("preferred_applicable", True))
             if mr is not None
             else True
+        )
+        res_completeness = (
+            (mr.telemetry or {}).get("resume_completeness")
+            if mr is not None
+            else None
         )
         breakdown = compute_selection_probability_breakdown(
             matching_score=req.matching_score,
@@ -161,6 +170,7 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
             job_info=req.job_info,
             dimension_scores=dim_scores,
             preferred_applicable=pref_applicable,
+            resume_completeness=res_completeness,
             min_probability=min_p,
             max_probability=max_p,
             ineligible_cap=inelig_cap,
@@ -225,13 +235,18 @@ class SelectionProbabilityAgent(BaseAgent[SelectionProbabilityRequest, Selection
                 "base_from_content_fit": factors.get("base_from_match"),
                 "selection_probability": sel_prob,
                 "shortlisting_chances": chances,
-                "scoring_version": factors.get("scoring_version", "v2.1"),
-                "probability_model_version": factors.get("probability_model_version", "heuristic_v2.1"),
-                "probability_calibration_status": factors.get("probability_calibration_status", "heuristic_uncalibrated"),
+                "scoring_version": factors.get("scoring_version", SCORING_VERSION),
+                "probability_model_version": factors.get("probability_model_version", PROBABILITY_MODEL_VERSION),
+                "probability_calibration_status": factors.get("probability_calibration_status", PROBABILITY_CALIBRATION_STATUS),
+                "is_calibrated": False,
+                "calibrated_probability_available": False,
+                "observed_outcome_count": 0,
+                "display_probability": None,
                 "estimate_type": factors.get("estimate_type", "heuristic_indicator"),
-                "estimate_label": factors.get("estimate_label", "Estimated Shortlist Fit (Uncalibrated)"),
+                "estimate_label": factors.get("estimate_label", PROBABILITY_ESTIMATE_LABEL),
                 "limitations": list(factors.get("limitations") or []),
                 "unknown_jd_fields": list(factors.get("unknown_jd_fields") or []),
+                "resume_completeness": factors.get("resume_completeness"),
                 "applied_factors": list(factors.get("applied_factors") or []),
                 "immutable_multiplier": factors.get("immutable_multiplier", 1.0),
                 "llm_subjective_prob": factors.get("llm_subjective_prob"),

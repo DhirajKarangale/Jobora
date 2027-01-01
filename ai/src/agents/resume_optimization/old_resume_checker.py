@@ -35,7 +35,9 @@ from shared.resume_models import ResumeMatchEvaluation
 from shared.scoring_config import (
     DIMENSION_WEIGHTS,
     EVIDENCE_CREDIT,
+    INCOMPLETE_JD_MATCH_CAP,
     MISSING_DEGREE_MATCH_CAP,
+    MISSING_PHD_MATCH_CAP,
     PROBABILITY_CALIBRATION_STATUS,
     PROBABILITY_ESTIMATE_LABEL,
     PROBABILITY_LIMITATIONS,
@@ -43,6 +45,7 @@ from shared.scoring_config import (
     SCORING_VERSION,
     interpolate_mandatory_cap,
 )
+from agents.resume_matching.matcher import apply_resume_completeness_caps
 from agents.resume_optimization.rules_validator import extract_pdf_text
 from llm import AllTokensExhaustedException
 from utils.profile_parser import get_canonical_resume_tracks, get_resume_track_specs
@@ -861,7 +864,7 @@ def _score_responsibilities_alignment(
         if _term_present_in(exp_proj_lower, term, exp_proj_raw):
             term_scores.append(1.0)
         elif _term_present_in(skills_lower, term, skills_raw):
-            term_scores.append(0.40)
+            term_scores.append(0.25)
         else:
             term_scores.append(0.0)
 
@@ -875,7 +878,7 @@ def _score_responsibilities_alignment(
             if _term_present_in(exp_proj_lower, t, exp_proj_raw):
                 hits += 1.0
             elif _term_present_in(skills_lower, t, skills_raw):
-                hits += 0.40
+                hits += 0.25
         phrase_scores.append(hits / len(p_terms))
 
     if phrase_scores and term_scores:
@@ -884,7 +887,7 @@ def _score_responsibilities_alignment(
         return sum(phrase_scores) / len(phrase_scores)
     if term_scores:
         return sum(term_scores) / len(term_scores)
-    return 0.75
+    return 0.0
 
 
 def _score_resume_track_alignment(
@@ -1069,22 +1072,29 @@ def score_resume_against_jd(
     raw_resp_score = _score_responsibilities_alignment(
         jd_kw, exp_proj_lower, exp_proj_raw, skills_lower, skills_raw
     )
-    sem_sim = float(telemetry.get("semantic_similarity", raw_resp_score))
+    sem_sim = float(telemetry.get("semantic_similarity", 0.0))
     resp_score = (
         0.55 * raw_resp_score + 0.45 * sem_sim
         if (jd_kw.responsibility_terms or jd_kw.responsibility_phrases)
-        else max(raw_resp_score, sem_sim)
+        else sem_sim
     )
     domain_score = _score_domain_and_role_alignment(
         jd_kw, sections, full_raw, domain_fit=telemetry.get("domain_fit")
     )
 
     exp_fit = telemetry["experience_fit"]
+    res_comp = telemetry.get("resume_completeness") or {}
+    cand_eff = float(exp_fit.get("candidate_effective_years") or 0.0)
     exp_ratio = exp_fit.get("exp_ratio")
     if exp_ratio is not None:
         exp_score = min(1.0, float(exp_ratio))
+        exp_applicable = True
+    elif cand_eff <= 0.0:
+        exp_score = 0.0
+        exp_applicable = True
     else:
-        exp_score = 1.0 if (exp_fit.get("candidate_total_years") or 0.0) >= 0.5 else 0.5
+        exp_score = 0.0
+        exp_applicable = False
 
     mand_score = mand_stats["ratio"] if mand_stats["ratio"] is not None else resp_score
 
@@ -1104,28 +1114,49 @@ def score_resume_against_jd(
 
     # Align reuse scoring with authoritative 7-dimension weights & smooth mandatory-cap curve
     edu_fit_tmp = telemetry.get("education_fit") or {}
-    qual_score = 0.90 if edu_fit_tmp.get("meets_education", True) else 0.25
-    proj_score = max(mand_score * 0.85, resp_score * 0.90)
+    qual_applicable = bool(edu_fit_tmp.get("qualification_specified")) or not edu_fit_tmp.get("meets_education", True)
+    qual_score = (
+        0.20 if not edu_fit_tmp.get("meets_education", True)
+        else (1.0 if edu_fit_tmp.get("qualification_specified") else 0.0)
+    )
+    bullet_count = int(res_comp.get("bullet_count") or 0)
+    ep_skill_ratio = telemetry.get("exp_proj_skill_ratio")
+    if res_comp.get("has_no_exp_or_proj") or (bullet_count == 0 and not res_comp.get("has_projects_section")):
+        proj_score = 0.0
+    else:
+        depth_factor = min(1.0, max(0.25, bullet_count / 4.0)) if bullet_count > 0 else 0.35
+        proj_base = (
+            (0.65 * float(ep_skill_ratio) + 0.35 * sem_sim)
+            if ep_skill_ratio is not None
+            else sem_sim
+        )
+        proj_score = min(1.0, proj_base * depth_factor)
+
     preferred_applicable = (
         (pref_stats.get("concrete_count", 0) > 0)
         or (sec_stats.get("concrete_count", 0) > 0)
         or (edu_score is not None)
     )
+    domain_fit_tmp = telemetry.get("domain_fit") or {}
+    domain_applicable = bool(domain_fit_tmp.get("domain_specified")) or bool(jd_kw.domain_keywords)
     dim_ratios = {
         "mandatory_skills": mand_score,
         "experience_years": exp_score,
         "responsibilities_alignment": resp_score,
         "projects_practical_depth": proj_score,
         "domain_knowledge": domain_score,
-        "preferred_qualifications": pref_score if pref_score is not None else 0.5,
+        "preferred_qualifications": pref_score if pref_score is not None else 0.0,
         "required_qualifications": qual_score,
     }
     active_w = {
         k: v
         for k, v in DIMENSION_WEIGHTS.items()
-        if k != "preferred_qualifications" or preferred_applicable
+        if (k != "preferred_qualifications" or preferred_applicable)
+        and (k != "experience_years" or exp_applicable)
+        and (k != "domain_knowledge" or domain_applicable)
+        and (k != "required_qualifications" or qual_applicable)
     }
-    raw_pct = (sum(dim_ratios[k] * w for k, w in active_w.items()) / sum(active_w.values())) * 100.0
+    raw_pct = (sum(dim_ratios[k] * w for k, w in active_w.items()) / sum(active_w.values())) * 100.0 if active_w else 0.0
     score = raw_pct
     applied_caps: List[str] = []
 
@@ -1172,7 +1203,8 @@ def score_resume_against_jd(
 
     edu_fit = telemetry.get("education_fit") or {}
     if not edu_fit.get("meets_education", True):
-        score = min(score, MISSING_DEGREE_MATCH_CAP)
+        edu_cap_val = MISSING_PHD_MATCH_CAP if edu_fit.get("requires_phd") else MISSING_DEGREE_MATCH_CAP
+        score = min(score, edu_cap_val)
         applied_caps.append(f"missing_degree({edu_fit.get('missing_requirement', 'required')})")
 
     if domain_score < 0.55:
@@ -1186,17 +1218,22 @@ def score_resume_against_jd(
         score = min(score, 88.0)
         applied_caps.append(f"low_responsibility_evidence({resp_score:.0%})")
 
+    dim_pct_map = {k: round(v * 100.0, 1) for k, v in dim_ratios.items()}
+    score, _ = apply_resume_completeness_caps(score, "VERY_HIGH", dim_pct_map, res_comp, applied_caps)
+    proj_score = dim_pct_map["projects_practical_depth"] / 100.0
+
     if (
         not jd_kw.mandatory_keywords
         and not jd_kw.preferred_keywords
         and not jd_kw.responsibility_phrases
         and len(jd_kw.responsibility_terms) < 2
     ):
-        score = min(score, 65.0)
+        score = min(score, INCOMPLETE_JD_MATCH_CAP)
         applied_caps.append("incomplete_jd")
 
     final_score = max(0.0, min(100.0, round(score, 2)))
     headline = _extract_headline_from_normalized(resume_text)
+    telemetry["projects_practical_depth_score"] = round(proj_score * 100.0, 1)
 
     return OldResumeScore(
         resume_path=resume_path,
@@ -1207,7 +1244,7 @@ def score_resume_against_jd(
         experience_score=round(exp_score * 100.0, 1),
         responsibilities_score=round(resp_score * 100.0, 1),
         domain_score=round(domain_score * 100.0, 1),
-        preferred_score=round((pref_score if pref_score is not None else 1.0) * 100.0, 1),
+        preferred_score=round((pref_score if pref_score is not None else 0.0) * 100.0, 1),
         matched_keywords=_clean_str_list(mand_stats["matched"] + pref_stats["matched"] + sec_stats["matched"]),
         partial_keywords=_clean_str_list(mand_stats["partial"] + pref_stats["partial"]),
         missing_keywords=_clean_str_list(mand_stats["missing"] + pref_stats["missing"]),
@@ -1255,10 +1292,10 @@ def _build_direct_reuse_evaluation(
         "mandatory_skills": best.mandatory_score,
         "experience_years": best.experience_score,
         "responsibilities_alignment": best.responsibilities_score,
-        "projects_practical_depth": best.mandatory_score,
+        "projects_practical_depth": float(telemetry.get("projects_practical_depth_score", best.responsibilities_score)),
         "domain_knowledge": best.domain_score,
         "preferred_qualifications": best.preferred_score,
-        "required_qualifications": 90.0 if edu_fit.get("meets_education", True) else 25.0,
+        "required_qualifications": 100.0 if (edu_fit.get("qualification_specified") and edu_fit.get("meets_education", True)) else (20.0 if not edu_fit.get("meets_education", True) else 0.0),
     }
     pref_applicable = bool(job_info.get("preferred_skills") or job_info.get("secondary_skills"))
 
@@ -1340,10 +1377,15 @@ def _build_direct_reuse_evaluation(
         "scoring_version": factors.get("scoring_version", SCORING_VERSION),
         "probability_model_version": factors.get("probability_model_version", PROBABILITY_MODEL_VERSION),
         "probability_calibration_status": factors.get("probability_calibration_status", PROBABILITY_CALIBRATION_STATUS),
+        "is_calibrated": False,
+        "calibrated_probability_available": False,
+        "observed_outcome_count": 0,
+        "display_probability": None,
         "estimate_type": "heuristic_indicator",
         "estimate_label": PROBABILITY_ESTIMATE_LABEL,
         "limitations": list(PROBABILITY_LIMITATIONS),
         "unknown_jd_fields": list(factors.get("unknown_jd_fields") or []),
+        "resume_completeness": factors.get("resume_completeness"),
         "applied_factors": list(factors.get("applied_factors") or []),
         "immutable_multiplier": factors.get("immutable_multiplier", 1.0),
     }
@@ -1366,7 +1408,7 @@ def _build_direct_reuse_evaluation(
         matched_keywords=best.matched_keywords,
         missing_keywords=best.missing_keywords,
         strengths=[
-            f"Reused existing resume '{best.filename}' with {best.keyword_match_score:.1f}% JD match (Est. Selection Probability {sel_prob}%)."
+            f"Reused existing resume '{best.filename}' with {best.keyword_match_score:.1f}% JD match (Est. Shortlist Fit ~{sel_prob}%, uncalibrated heuristic)."
         ],
         gaps=gap_bullets,
         improvement_suggestions=resume_improvements,
@@ -1375,7 +1417,7 @@ def _build_direct_reuse_evaluation(
         resume_improvements=resume_improvements,
         summary=(
             f"Reused existing resume '{best.filename}' directly "
-            f"(JD match {best.keyword_match_score:.1f}%, Est. Selection Probability {sel_prob}% [{chances}])."
+            f"(JD match {best.keyword_match_score:.1f}%, Est. Shortlist Fit ~{sel_prob}% [uncalibrated heuristic, {chances}])."
         ),
         partial_matches=partial_list,
         missing_mandatory=missing_mand,
