@@ -431,7 +431,8 @@ export async function getResumeWorkflowById(id: string): Promise<ResumeCreationW
 export async function submitWorkflowApprovalDecision(
   id: string,
   decision: "proceed" | "cancel",
-  profileName?: string
+  profileName?: string,
+  identifiers?: { jobUrl?: string; externalJobId?: string }
 ): Promise<ResumeCreationWorkflowDTO | null> {
   if (!id || !isUuid(id)) return null;
   await ensureResumeCreationTable();
@@ -439,13 +440,15 @@ export async function submitWorkflowApprovalDecision(
   const validTrackIds = getTracksOrdered().map((t) => t.id);
   const validProfile =
     profileName && validTrackIds.includes(profileName) ? profileName : null;
+  const cleanJobUrl = identifiers?.jobUrl?.trim() || null;
+  const cleanExternalJobId = identifiers?.externalJobId?.trim() || null;
 
   if (decision === "cancel") {
     const cancelEvent: WorkflowProgressEvent = {
       timestamp: new Date().toISOString(),
       stage: "cancelled",
       agent: "coordinator",
-      message: "Cancelled by user after eligibility / resume suitability check.",
+      message: "Cancelled by user after review.",
       kind: "stage",
     };
 
@@ -457,6 +460,8 @@ export async function submitWorkflowApprovalDecision(
           current_agent = 'coordinator',
           current_activity = 'Cancelled by user.',
           user_approved = false,
+          job_url = COALESCE($3, job_url),
+          external_job_id = COALESCE($4, external_job_id),
           completed_at = NOW(),
           approval_wait_ms = approval_wait_ms + COALESCE(
             GREATEST(0, ROUND(EXTRACT(EPOCH FROM (NOW() - paused_at)) * 1000))::integer,
@@ -471,7 +476,7 @@ export async function submitWorkflowApprovalDecision(
       WHERE id = $1::uuid AND status = 'awaiting_approval'
       RETURNING *;
       `,
-      [id, JSON.stringify([cancelEvent])]
+      [id, JSON.stringify([cancelEvent]), cleanJobUrl, cleanExternalJobId]
     );
     return rows[0] ? mapWorkflowRow(rows[0]) : null;
   }
@@ -482,7 +487,7 @@ export async function submitWorkflowApprovalDecision(
     agent: "coordinator",
     message: validProfile
       ? `User approved proceeding with '${validProfile}' profile. Queued for evaluation & optimization...`
-      : "User approved proceeding anyway. Queued for evaluation & optimization...",
+      : "User approved proceeding anyway. Queued for processing...",
     kind: "stage",
   };
 
@@ -492,24 +497,33 @@ export async function submitWorkflowApprovalDecision(
     SET status = 'queued',
         current_stage = 'approved_queued',
         current_agent = 'coordinator',
-        current_activity = $2,
+        current_activity = CASE
+          WHEN is_eligible IS NULL THEN 'Approved by user. Queued for AI eligibility & resume analysis...'
+          ELSE 'Approved by user. Queued for resume evaluation & optimization...'
+        END,
         user_approved = true,
-        selected_profile = COALESCE($3, selected_profile),
+        selected_profile = COALESCE($2, selected_profile),
+        job_url = COALESCE($3, job_url),
+        external_job_id = COALESCE($4, external_job_id),
         resumed_at = NOW(),
         approval_wait_ms = approval_wait_ms + COALESCE(
           GREATEST(0, ROUND(EXTRACT(EPOCH FROM (NOW() - paused_at)) * 1000))::integer,
           0
         ),
-        progress_percent = GREATEST(progress_percent, 38),
-        progress_events = COALESCE(progress_events, '[]'::jsonb) || $4::jsonb,
+        progress_percent = CASE
+          WHEN is_eligible IS NULL THEN GREATEST(progress_percent, 8)
+          ELSE GREATEST(progress_percent, 38)
+        END,
+        progress_events = COALESCE(progress_events, '[]'::jsonb) || $5::jsonb,
         updated_at = NOW()
     WHERE id = $1::uuid AND status = 'awaiting_approval'
     RETURNING *;
     `,
     [
       id,
-      "Approved by user. Queued for resume evaluation & optimization...",
       validProfile,
+      cleanJobUrl,
+      cleanExternalJobId,
       JSON.stringify([approveEvent]),
     ]
   );

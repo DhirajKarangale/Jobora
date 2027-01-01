@@ -258,13 +258,19 @@ export async function submitWorkflowDecisionHandler(req: Request, res: Response)
     const workflowId = String(req.params.workflowId || "").trim();
     const decision = req.body?.decision;
     const profileName = typeof req.body?.profileName === "string" ? req.body.profileName.trim() : undefined;
+    const jobUrl = typeof req.body?.jobUrl === "string" ? req.body.jobUrl.trim() : undefined;
+    const externalJobId =
+      typeof req.body?.externalJobId === "string" ? req.body.externalJobId.trim() : undefined;
 
     if (decision !== "proceed" && decision !== "cancel") {
       res.status(400).json({ error: "Invalid decision. Expected 'proceed' or 'cancel'." });
       return;
     }
 
-    const updated = await submitWorkflowApprovalDecision(workflowId, decision, profileName);
+    const updated = await submitWorkflowApprovalDecision(workflowId, decision, profileName, {
+      jobUrl,
+      externalJobId,
+    });
     if (!updated) {
       res.status(409).json({ error: "Workflow not found or no longer awaiting approval." });
       return;

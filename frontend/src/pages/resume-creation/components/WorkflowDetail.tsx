@@ -10,7 +10,10 @@ import {
   Eye,
   FileText,
   Gauge,
+  Hash,
+  Link2,
   Play,
+  ShieldCheck,
   Sparkles,
   Target,
   Trash2,
@@ -18,6 +21,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
@@ -39,8 +43,10 @@ import { useProfileTracks, usePublicProfile } from "@/api/profile";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DownloadResumeButton } from "@/components/DownloadResumeButton";
 import { JobDetailModal } from "@/components/JobDetailModal";
+import { JobValidationPanel } from "@/components/JobValidationPanel";
 import { JOB_STATUS_CONFIG } from "@/components/jobStatusMeta";
-import type { JobStatus, ResumeCreationWorkflow } from "@/types";
+import { useValidateJob } from "@/api/jobValidation";
+import type { JobStatus, JobValidationResult, ResumeCreationWorkflow } from "@/types";
 import { WorkflowJobStatusControl } from "./WorkflowJobStatusControl";
 import {
   computeLiveTotalMs,
@@ -58,6 +64,8 @@ interface WorkflowDetailProps {
     workflowId: string;
     decision: "proceed" | "cancel";
     profileName?: string;
+    jobUrl?: string;
+    externalJobId?: string;
   }) => Promise<unknown>;
   isDeciding: boolean;
   decidingDecision?: "proceed" | "cancel";
@@ -84,6 +92,10 @@ export function WorkflowDetail({
   isSavingJobStatus,
 }: WorkflowDetailProps) {
   const [selectedOverrideProfile, setSelectedOverrideProfile] = useState<string>("");
+  const [reviewJobUrl, setReviewJobUrl] = useState<string>(workflow?.jobUrl || "");
+  const [reviewJobId, setReviewJobId] = useState<string>(workflow?.externalJobId || "");
+  const [reviewValidation, setReviewValidation] = useState<JobValidationResult | null>(null);
+  const [reviewValidationError, setReviewValidationError] = useState<string | null>(null);
   const [showPreview, setShowPreview] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState(false);
@@ -92,6 +104,7 @@ export function WorkflowDetail({
   const [jobModalOpen, setJobModalOpen] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const decidingRef = useRef(false);
+  const validateJobMutation = useValidateJob();
   const { data: profileTracksData } = useProfileTracks();
   const { data: publicProfile } = usePublicProfile();
   const maxAttempts = publicProfile?.max_optimization_attempts ?? 3;
@@ -113,6 +126,30 @@ export function WorkflowDetail({
     );
   }
 
+  const handleReviewValidate = async () => {
+    const trimmedUrl = reviewJobUrl.trim();
+    const trimmedId = reviewJobId.trim();
+    setReviewValidationError(null);
+    if (!trimmedUrl && !trimmedId && !workflow.jdText.trim()) {
+      setReviewValidationError("Enter a Job URL or Job ID to validate.");
+      return;
+    }
+    try {
+      const result = await validateJobMutation.mutateAsync({
+        jdText: workflow.jdText.trim() || undefined,
+        company: workflow.company || undefined,
+        role: workflow.role || undefined,
+        jobUrl: trimmedUrl || undefined,
+        externalJobId: trimmedId || undefined,
+        requireLiveCheck: Boolean(trimmedUrl),
+        runAiEvaluation: false,
+      });
+      setReviewValidation(result);
+    } catch (err: unknown) {
+      setReviewValidationError(getApiErrorMessage(err, "Failed to validate job details."));
+    }
+  };
+
   const handleDecision = async (decision: "proceed" | "cancel", profileName?: string) => {
     if (decidingRef.current || isDeciding) return;
     decidingRef.current = true;
@@ -122,6 +159,8 @@ export function WorkflowDetail({
         workflowId: workflow.id,
         decision,
         profileName,
+        jobUrl: reviewJobUrl.trim() || undefined,
+        externalJobId: reviewJobId.trim() || undefined,
       });
     } catch (err: unknown) {
       setDecisionError(
@@ -351,6 +390,85 @@ export function WorkflowDetail({
                     {workflow.approvalReason || workflow.eligibilityReasoning}
                   </p>
                 </div>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-amber-500/20">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-foreground/90">
+                    Job URL / Job ID{" "}
+                    <span className="font-normal text-muted-foreground">
+                      {!reviewJobUrl.trim() && !reviewJobId.trim()
+                        ? "(none provided yet — add one to check duplicates & track this job)"
+                        : "(saved with your decision)"}
+                    </span>
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={
+                      isDeciding ||
+                      validateJobMutation.isPending ||
+                      (!reviewJobUrl.trim() && !reviewJobId.trim())
+                    }
+                    onClick={() => void handleReviewValidate()}
+                    className="h-7 px-2.5 text-[11px] font-semibold bg-background cursor-pointer"
+                  >
+                    {validateJobMutation.isPending ? (
+                      <>
+                        <Spinner size="xs" className="mr-1.5" label="Validating" />
+                        Checking...
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck className="w-3.5 h-3.5 mr-1 text-indigo-500" />
+                        Check URL / ID
+                      </>
+                    )}
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="relative">
+                    <Link2 className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Input
+                      value={reviewJobUrl}
+                      onChange={(e) => {
+                        setReviewJobUrl(e.target.value);
+                        if (reviewValidationError) setReviewValidationError(null);
+                      }}
+                      placeholder="External portal URL (LinkedIn, Naukri, company site...)"
+                      className="pl-8 h-8 text-xs bg-background"
+                      disabled={isDeciding || validateJobMutation.isPending}
+                    />
+                  </div>
+                  <div className="relative">
+                    <Hash className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Input
+                      value={reviewJobId}
+                      onChange={(e) => {
+                        setReviewJobId(e.target.value);
+                        if (reviewValidationError) setReviewValidationError(null);
+                      }}
+                      placeholder="Portal Job ID (optional — for dedup & applied check)"
+                      className="pl-8 h-8 text-xs bg-background"
+                      disabled={isDeciding || validateJobMutation.isPending}
+                    />
+                  </div>
+                </div>
+
+                {reviewValidationError && (
+                  <ErrorBanner variant="inline" message={reviewValidationError} />
+                )}
+
+                {reviewValidation && (
+                  <JobValidationPanel
+                    result={reviewValidation}
+                    onRevalidate={() => void handleReviewValidate()}
+                    isRevalidating={validateJobMutation.isPending}
+                    compact
+                  />
+                )}
               </div>
 
               {decisionError && <ErrorBanner variant="inline" message={decisionError} />}

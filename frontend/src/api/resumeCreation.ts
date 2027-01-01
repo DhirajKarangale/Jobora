@@ -37,12 +37,16 @@ export async function submitResumeDecisionRequest(payload: {
   workflowId: string;
   decision: "proceed" | "cancel";
   profileName?: string;
+  jobUrl?: string;
+  externalJobId?: string;
 }): Promise<ResumeCreationWorkflow> {
   const response = await api.post<{ workflow: ResumeCreationWorkflow }>(
     ENDPOINTS.RESUME_CREATION_DECISION(payload.workflowId),
     {
       decision: payload.decision,
       profileName: payload.profileName,
+      jobUrl: payload.jobUrl,
+      externalJobId: payload.externalJobId,
     }
   );
   return response.data.workflow;
