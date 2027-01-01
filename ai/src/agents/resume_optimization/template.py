@@ -369,15 +369,23 @@ def parse_resume_template(profile_name: str, raw_latex: str) -> ResumeTemplate:
 
     # Header block (before earliest section) — preserves 3-line {\centering ... \par} verbatim
     header_raw = body[:first_sec_start]
+    # Skip injected layout-tightening block (% JOBORA_COMPACT_START...END) which also uses \fontsize...\selectfont
+    compact_match = re.search(
+        r"\n?% JOBORA_COMPACT_START.*?% JOBORA_COMPACT_END\n?",
+        header_raw,
+        flags=re.DOTALL,
+    )
+    search_offset = compact_match.end() if compact_match else 0
+    header_after_compact = header_raw[search_offset:]
     hl_match = re.search(
         r"^(.*?\\fontsize\{[^}]+\}\{[^}]+\}\\selectfont\s*)([^}]+)(\}.*)$",
-        header_raw,
+        header_after_compact,
         flags=re.MULTILINE,
     )
     if not hl_match:
         raise ValueError(f"Template '{profile_name}' missing headline \\fontsize...\\selectfont line.")
-    hl_line_start = hl_match.start()
-    hl_line_end = hl_match.end()
+    hl_line_start = search_offset + hl_match.start()
+    hl_line_end = search_offset + hl_match.end()
     headline_prefix = header_raw[:hl_line_start] + hl_match.group(1)
     headline = hl_match.group(2).replace(r"\&", "&").replace(r"\%", "%").strip()
     headline_suffix = hl_match.group(3)

@@ -443,6 +443,13 @@ def _extract_headline_from_latex(latex_source: str) -> str:
     sec_match = re.search(r"\\section\*?\{", header_slice)
     if sec_match:
         header_slice = header_slice[: sec_match.start()]
+    # Ignore injected layout-tightening block (\fontsize...\selectfont\linespread...)
+    header_slice = re.sub(
+        r"\n?% JOBORA_COMPACT_START.*?% JOBORA_COMPACT_END\n?",
+        "\n",
+        header_slice,
+        flags=re.DOTALL,
+    )
     hl_match = re.search(r"\\selectfont\s*([^}]+)\}", header_slice)
     if not hl_match:
         return ""

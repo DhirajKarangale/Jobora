@@ -471,6 +471,21 @@ class TestScoringAuditValidation(unittest.TestCase):
         self.assertFalse(dom["domain_specified"])
         self.assertEqual(dom["domain_fit_ratio"], 0.0)
 
+    def test_layout_tightened_latex_preserves_headline_and_extracted_text(self):
+        from agents.resume_optimization.latex_to_pdf import apply_layout_tightening
+        from agents.resume_optimization.template import parse_resume_template
+        from shared.resume_analysis import _extract_headline_from_latex
+
+        for track in ("AI", "MERN", "Java"):
+            raw = load_resume_latex(track)
+            h0 = _extract_headline_from_latex(raw)
+            t0 = extract_resume_text_for_matching(raw)
+            for lvl in (1, 2, 3):
+                tight = apply_layout_tightening(raw, lvl)
+                self.assertEqual(_extract_headline_from_latex(tight), h0, f"{track} L{lvl} headline corrupted")
+                self.assertEqual(extract_resume_text_for_matching(tight), t0, f"{track} L{lvl} text changed")
+                self.assertEqual(parse_resume_template(track, tight).headline, h0, f"{track} L{lvl} template headline corrupted")
+
 
 if __name__ == "__main__":
     unittest.main()
