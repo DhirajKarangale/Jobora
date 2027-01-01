@@ -429,6 +429,7 @@ def _coerce_slots_strictly(
     allow_length_overflow: bool = False,
     include_saral: bool = False,
     jd_analysis: Optional[Dict[str, Any]] = None,
+    fallback_primary_blocks: Optional[List[str]] = None,
 ) -> ResumeContentSlots:
     """
     Map LLM JSON flexibly into template slots while preserving factual companies/dates/URLs,
@@ -534,6 +535,21 @@ def _coerce_slots_strictly(
                 bullets_out.append(cand_b)
         if not bullets_out:
             bullets_out = [_ensure_trailing_period(b) for b in infy_tpl.bullets]
+        elif not shrink_mode and len(bullets_out) < bd.primary_role_bullets_min:
+            # Top up sparse primary-role bullets from verified evidence blocks / template bullets
+            # so key enterprise systems and quantified metrics are never silently omitted.
+            seen_prefixes = {re.sub(r"\W+", "", b.lower())[:28] for b in bullets_out}
+            for fb_b in list(fallback_primary_blocks or []) + list(infy_tpl.bullets):
+                if len(bullets_out) >= bd.primary_role_bullets_min:
+                    break
+                fb_clean = _ensure_trailing_period(_extract_clean_slot_text(fb_b))
+                key = re.sub(r"\W+", "", fb_clean.lower())[:28]
+                if len(re.sub(r"\*\*", "", fb_clean)) < 20 or key in seen_prefixes:
+                    continue
+                if len(re.sub(r"\*\*", "", fb_clean)) > max_allowed:
+                    fb_clean = _smart_trim_bullet_to_limit(fb_clean, max_allowed)
+                bullets_out.append(fb_clean)
+                seen_prefixes.add(key)
         exps_out.append(bullets_out)
     else:
         exps_out.append([_ensure_trailing_period(b) for b in infy_tpl.bullets])
@@ -1063,6 +1079,7 @@ def _repair_grounding_before_pdf(
     forbidden_gaps: List[str],
     include_saral: bool,
     jd_analysis: Optional[Dict[str, Any]],
+    fallback_primary_blocks: Optional[List[str]] = None,
     llm_text_fn: Optional[Callable[[str, float], str]] = None,
 ) -> str:
     """Surgically repair unverified tools/metrics or cross-entity misattributions BEFORE PDF compile,
@@ -1100,6 +1117,7 @@ def _repair_grounding_before_pdf(
                 repaired_slots,
                 include_saral=include_saral,
                 jd_analysis=jd_analysis,
+                fallback_primary_blocks=fallback_primary_blocks,
             )
             candidate_tex = render_template_latex(cur_tpl, coerced)
             cand_valid = _validate_and_repair_rendered(
@@ -1157,6 +1175,11 @@ def optimize_resume_latex(
         max_detailed=4,
     )
     include_saral = bool(evidence_selection.get("include_saral"))
+    fallback_primary_blocks = [
+        str(b.get("text") or "")
+        for b in (evidence_selection.get("selected_infosys_blocks") or [])
+        if str(b.get("text") or "").strip()
+    ]
 
     prompt = get_resume_slot_optimization_prompt(
         profile_name=profile_name,
@@ -1194,6 +1217,7 @@ def optimize_resume_latex(
         allow_length_overflow=False,
         include_saral=include_saral,
         jd_analysis=jd_analysis,
+        fallback_primary_blocks=fallback_primary_blocks,
     )
     rendered = render_template_latex(template, coerced)
     validated = _validate_and_repair_rendered(rendered, latex_source, f"Optimization attempt {attempt}", llm_text_fn=llm_text_fn)
@@ -1206,6 +1230,7 @@ def optimize_resume_latex(
         forbidden_gaps=forbidden_gaps,
         include_saral=include_saral,
         jd_analysis=jd_analysis,
+        fallback_primary_blocks=fallback_primary_blocks,
         llm_text_fn=llm_text_fn,
     )
 

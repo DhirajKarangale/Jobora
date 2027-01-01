@@ -299,6 +299,9 @@ _SAFE_PHRASE_EQUIV: dict[str, tuple[str, ...]] = {
     "data structures and algorithms": ("data structures & algorithms", "dsa"),
     "automated testing": ("junit", "mockito", "jest", "react testing library"),
     "database optimization": ("query optimization", "indexing", "sql optimization", "connection pooling"),
+    "relational database": ("postgresql", "mysql", "mssql", "sqlite", "sql"),
+    "relational databases": ("postgresql", "mysql", "mssql", "sqlite", "sql"),
+    "rdbms": ("postgresql", "mysql", "mssql", "sqlite", "sql"),
     "multi-turn chat": ("multi-turn", "conversational ai", "conversation"),
 }
 
@@ -462,7 +465,11 @@ def verify_tailored_resume_grounding(
             if len(clean_t) < 2:
                 continue
             t_low = clean_t.lower()
-            if not _contains_token(src_low, t_low) and _contains_token(cand_low, t_low):
+            if (
+                not _contains_token(src_low, t_low)
+                and not _is_safe_phrase_owned(t_low, src_low)
+                and _contains_token(cand_low, t_low)
+            ):
                 leaked_gaps.append(clean_t)
         if leaked_gaps:
             hard_issues.append(

@@ -57,23 +57,39 @@
   },
   "layout_tightening_levels": [
     {
-      "name": "level_1_tight_margins",
+      "name": "level_1_gentle_margins",
       "margins": {
-        "left": "0.29in",
-        "right": "0.29in",
-        "top": "0.17in",
-        "bottom": "0.15in"
+        "left": "0.31in",
+        "right": "0.31in",
+        "top": "0.18in",
+        "bottom": "0.16in"
       },
-      "itemize_itemsep": "0.9pt",
-      "itemize_topsep": "0.8pt",
-      "skills_itemsep": "0.9pt",
-      "skills_topsep": "0.8pt",
-      "section_spacing": "\\titlespacing*{\\section}{0pt}{3.2pt}{1.5pt}",
-      "subsection_spacing": "\\titlespacing*{\\subsection}{0pt}{2.0pt}{0.6pt}",
-      "body_override": "\\linespread{0.97}\\selectfont"
+      "itemize_itemsep": "1.2pt",
+      "itemize_topsep": "1.0pt",
+      "skills_itemsep": "1.2pt",
+      "skills_topsep": "1.0pt",
+      "section_spacing": "\\titlespacing*{\\section}{0pt}{4.2pt}{1.8pt}",
+      "subsection_spacing": "\\titlespacing*{\\subsection}{0pt}{2.6pt}{0.8pt}",
+      "body_override": "\\linespread{0.98}\\selectfont"
     },
     {
-      "name": "level_2_compact_spacing",
+      "name": "level_2_tight_margins",
+      "margins": {
+        "left": "0.28in",
+        "right": "0.28in",
+        "top": "0.16in",
+        "bottom": "0.15in"
+      },
+      "itemize_itemsep": "0.8pt",
+      "itemize_topsep": "0.7pt",
+      "skills_itemsep": "0.8pt",
+      "skills_topsep": "0.7pt",
+      "section_spacing": "\\titlespacing*{\\section}{0pt}{3.1pt}{1.4pt}",
+      "subsection_spacing": "\\titlespacing*{\\subsection}{0pt}{1.9pt}{0.55pt}",
+      "body_override": "\\fontsize{9.6}{11.0}\\selectfont\\linespread{0.965}\\selectfont"
+    },
+    {
+      "name": "level_3_compact_spacing",
       "margins": {
         "left": "0.26in",
         "right": "0.26in",
@@ -86,17 +102,17 @@
       "skills_topsep": "0.4pt",
       "section_spacing": "\\titlespacing*{\\section}{0pt}{2.2pt}{1.0pt}",
       "subsection_spacing": "\\titlespacing*{\\subsection}{0pt}{1.4pt}{0.35pt}",
-      "body_override": "\\fontsize{9.4}{10.7}\\selectfont\\linespread{0.95}\\selectfont"
+      "body_override": "\\fontsize{9.2}{10.5}\\selectfont\\linespread{0.95}\\selectfont"
     },
     {
-      "name": "level_3_ultra_compact_one_page",
+      "name": "level_4_ultra_compact_one_page",
       "margins": {
         "left": "0.23in",
         "right": "0.23in",
         "top": "0.14in",
         "bottom": "0.13in"
       },
-      "itemize_itemsep": "0.1pt",
+      "itemize_itemsep": "0.15pt",
       "itemize_topsep": "0.2pt",
       "skills_itemsep": "0.15pt",
       "skills_topsep": "0.2pt",
@@ -106,11 +122,12 @@
     }
   ],
   "condensation_order": [
-    "level_1_tight_margins",
-    "level_2_compact_spacing",
+    "level_1_gentle_margins",
+    "level_2_tight_margins",
+    "level_3_compact_spacing",
     "drop_lowest_relevance_project_bullet",
     "drop_lowest_relevance_primary_role_bullet",
-    "level_3_ultra_compact_one_page",
+    "level_4_ultra_compact_one_page",
     "llm_content_condense"
   ],
   "internship_inclusion_policy": {

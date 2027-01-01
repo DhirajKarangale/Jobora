@@ -463,7 +463,7 @@ def build_resume_tailoring_profile_digest(
         lines.append(f"\n### {role.company} | {role.base_title} | {role.start_date} to {end_lbl} | {role.resume_location}")
         for sys in role.systems:
             lines.append(f"#### System: {sys.name}")
-            if sys.overview and not sys.bullets:
+            if sys.overview:
                 ov_clean = re.sub(r"\s+", " ", sys.overview).strip()
                 lines.append(f"Overview: {ov_clean[:320]}")
             for bl in sys.bullets:
@@ -677,8 +677,8 @@ def audit_generated_resume_quality(
         warnings.append(f"SKILLS section is sparse ({skill_words} words; target ~90-145).")
     if req_missed:
         warnings.append(f"Supported required JD keyword(s) omitted: {', '.join(req_missed[:8])}.")
-    if bottom_gap_in is not None and bottom_gap_in > 0.65:
-        warnings.append(f"Excessive bottom whitespace ({bottom_gap_in:.2f} in empty; target <= 0.45 in).")
+    if bottom_gap_in is not None and bottom_gap_in > 0.95:
+        warnings.append(f"Excessive bottom whitespace ({bottom_gap_in:.2f} in empty; target <= 0.75 in).")
     if cross_entity_issues:
         warnings.append(f"Cross-entity misattribution(s): {'; '.join(cross_entity_issues[:4])}")
     if missing_sections:

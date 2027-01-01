@@ -446,10 +446,11 @@ def compile_latex_to_pdf(
 
         # Step 2: Ensure 1-page fit (FREE deterministic layout/condense FIRST, LLM LAST) AND PDF/LaTeX rule compliance
         while True:
-            # 2a. Try gentle layout tightening levels 1-2 first (zero tokens, keeps all keywords)
+            # 2a. Try gentle layout tightening levels 1..N-1 first (zero tokens, preserves ALL verified content)
             live_levels = _build_layout_levels()
+            ultra_idx = len(live_levels)  # 1-indexed last resort ultra-compact level
             if last_pages != 1 and allow_layout_override:
-                for level in (1, 2):
+                for level in range(1, max(2, ultra_idx)):
                     if level > len(live_levels):
                         continue
                     tightened = apply_layout_tightening(current_latex, level)
@@ -491,13 +492,26 @@ def compile_latex_to_pdf(
                     if cand_pages == 1 and cand_pdf:
                         break
 
-            # 2b-relax. If condensation freed vertical space, relax layout back toward the most
-            # readable spacing (default -> level_1) that STILL fits strictly on 1 page so we never
-            # ship a cramped 9.4pt PDF with 0.85 in of dead bottom whitespace!
+            # 2c. Ultra-compact layout override (last zero-token layout level)
+            if last_pages != 1 and allow_layout_override and len(live_levels) >= 3:
+                tightened_last = apply_layout_tightening(current_latex, ultra_idx)
+                ok_last, cand_pdf_last, cand_pages_last, cand_err_last = _compile_once(
+                    tightened_last, tmpdir, engine=engine, auto_install=auto_install
+                )
+                if ok_last and cand_pdf_last:
+                    adjustments.append(live_levels[ultra_idx - 1]["name"])
+                    current_latex = tightened_last
+                    last_pdf_path = cand_pdf_last
+                    last_pages = cand_pages_last
+                elif not ok_last:
+                    logger.warning("Layout tightening level %d failed to compile: %s", ultra_idx, cand_err_last)
+
+            # 2c-relax. Always relax back up to the MOST SPACIOUS readable layout (default -> L1 -> L2 -> L3)
+            # that STILL fits strictly on 1 page, eliminating dead bottom whitespace!
             if condensed_any and last_pages == 1 and last_pdf_path and allow_layout_override:
                 relax_candidates: List[tuple[str, str]] = [("relaxed_to_default", strip_layout_tightening(current_latex))]
-                if len(live_levels) >= 1:
-                    relax_candidates.append((f"relaxed_to_{live_levels[0]['name']}", apply_layout_tightening(current_latex, 1)))
+                for r_lvl in range(1, ultra_idx):
+                    relax_candidates.append((f"relaxed_to_{live_levels[r_lvl - 1]['name']}", apply_layout_tightening(current_latex, r_lvl)))
                 for r_label, r_tex in relax_candidates:
                     if r_tex == current_latex:
                         continue
@@ -510,20 +524,6 @@ def compile_latex_to_pdf(
                         last_pdf_path = pdf_r
                         last_pages = pages_r
                         break
-
-            # 2c. Ultra-compact layout override level 3 (still zero tokens)
-            if last_pages != 1 and allow_layout_override and len(live_levels) >= 3:
-                tightened_l3 = apply_layout_tightening(current_latex, 3)
-                ok_l3, cand_pdf_l3, cand_pages_l3, cand_err_l3 = _compile_once(
-                    tightened_l3, tmpdir, engine=engine, auto_install=auto_install
-                )
-                if ok_l3 and cand_pdf_l3:
-                    adjustments.append(live_levels[2]["name"])
-                    current_latex = tightened_l3
-                    last_pdf_path = cand_pdf_l3
-                    last_pages = cand_pages_l3
-                elif not ok_l3:
-                    logger.warning("Layout tightening level 3 failed to compile: %s", cand_err_l3)
 
             # 2d. Last resort: at most 1 LLM wording-condense pass
             if last_pages != 1 and llm_tighten_fn is not None:

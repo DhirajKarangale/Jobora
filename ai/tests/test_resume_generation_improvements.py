@@ -219,6 +219,15 @@ class TestResumeGenerationImprovements(unittest.TestCase):
         ):
             self.assertIn(expected, found_low, f"Expected grounding to block '{expected}', got {found}")
 
+        # Generic database phrasing supported by PostgreSQL/MySQL/MSSQL/SQLite must NOT false-positive
+        rel_rep = verify_tailored_resume_grounding(
+            latex_source=load_resume_latex("Java"),
+            baseline_latex=load_resume_latex("Java"),
+            plain_text=extract_resume_text_for_matching(load_resume_latex("Java")) + "\n- Tuned relational database queries and RDBMS indexing.",
+            forbidden_terms=["relational database", "RDBMS"],
+        )
+        self.assertTrue(rel_rep.grounded, f"False positive on relational database/RDBMS: {rel_rep.hard_issues}")
+
     def test_cross_entity_misattribution_detector(self):
         bad_resume = """## WORK EXPERIENCE
 - Built DB Wiki using PostgreSQL and AWS S3 with MongoDB integration.
@@ -299,8 +308,8 @@ Summary: Copilot running on AWS/Snowflake cloud infrastructure.
         ok, issues = validate_latex_against_rules(rendered, reference_latex=src, allowed_urls=allowed_urls)
         self.assertTrue(ok, f"Rendered LaTeX failed rules_validator: {issues}")
 
-        # Verify multi-attempt re-parse after layout tightening levels 1..3 + relax back to default
-        for lvl in (1, 2, 3):
+        # Verify multi-attempt re-parse after layout tightening levels 1..4 + relax back to default
+        for lvl in (1, 2, 3, 4):
             tight = apply_layout_tightening(rendered, lvl)
             tp2 = parse_resume_template("AI", tight)
             self.assertEqual(tp2.headline, coerced.headline)
@@ -308,6 +317,23 @@ Summary: Copilot running on AWS/Snowflake cloud infrastructure.
             relaxed = strip_layout_tightening(tight)
             ok_rel, rel_issues = validate_latex_against_rules(relaxed, reference_latex=src, allowed_urls=allowed_urls)
             self.assertTrue(ok_rel, f"Relaxed L{lvl} failed rules_validator: {rel_issues}")
+
+        # Verify sparse primary-role bullets (5) automatically top up to primary_role_bullets_min (8)
+        raw_sparse_exp = dict(raw_omitting_saral)
+        raw_sparse_exp["experience"] = [{
+            "company": "Infosys",
+            "role": "Specialist Programmer (Full-Stack SDE)",
+            "summary": "Summary: Built React MFEs and backend services.",
+            "bullets": tpl.experiences[0].bullets[:5],
+        }]
+        coerced_sparse = _coerce_slots_strictly(
+            tpl,
+            raw_sparse_exp,
+            include_saral=True,
+            jd_analysis=jda,
+            fallback_primary_blocks=tpl.experiences[0].bullets[5:10],
+        )
+        self.assertGreaterEqual(len(coerced_sparse.experiences[0]), load_profile_bundle().resume_layout_rules.bounds.primary_role_bullets_min)
 
     def test_pre_pdf_grounding_repair_removes_unowned_and_cross_entity_leaks(self):
         src = load_resume_latex("AI")

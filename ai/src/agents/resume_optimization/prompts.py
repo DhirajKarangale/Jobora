@@ -183,7 +183,7 @@ CORE TAILORING STRATEGY:
 FULL 1-PAGE DENSITY & LINE-WRAP BUDGET (strictly fit {_bd.target_pages} FULL balanced page — ~5,000-6,000 total chars, ~650-800 words, ZERO large empty bottom gap!):
 {_bounds_summary}
 - `section_order`: permutation of {_sec_order_json}. Prefer {_rec_order_json}.
-- `headline`: `<Role> | <Specialization> | {_city_country}` (<={_bd.headline_max_chars} chars; exact JD alignment without inflating seniority to Senior/Staff unless explicitly supported).
+- `headline`: EXACTLY 2 pipe separators: `<Role> | <Specialization> | {_city_country}` (<={_bd.headline_max_chars} chars; exact JD alignment, no extra `|`, without inflating seniority to Senior/Staff unless explicitly supported).
 - `skills`: **{_bd.skill_rows_min}-{_bd.skill_rows_max} rich, JD-ordered rows** (5 preferred) `{{"label":"","value":""}}` (**~{_bd.skill_words_min}-{_bd.skill_words_max} words total**, no trailing `.`). Include every relevant verified skill from the profile — do NOT shrink to 40-70 words!
 - `experience`: `{_primary_role.company}` (`{_primary_role.base_title} (<Role>)`, `Summary: ...` <={_bd.summary_max_chars} chars ending `.`, **{_bd.primary_role_bullets_min}-{_bd.primary_role_bullets_max} substantive bullets** ending `.`, `**bold**` key terms/metrics){f". Include `{_intern_role.company}` (`{_intern_role.base_title}`, {_bd.internship_bullets_count} bullets) whenever `include_internship` is true." if _intern_role else "."}
   - **Line-wrap precision:** Write bullets either as crisp FULL 1-line statements (**95-122 plain chars**) OR balanced FULL 2-line statements (**160-208 plain chars**). Avoid 128-145 char orphan-wrap bullets (1-3 words dangling on line 2).
