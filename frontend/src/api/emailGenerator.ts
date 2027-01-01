@@ -45,16 +45,57 @@ export async function deleteAllEmailGenerationsRequest(): Promise<{ deletedCount
   return res.data;
 }
 
+function deriveOptimisticEmailTitle(rawInput?: string): string {
+  const clean = (rawInput || "").trim().replace(/\s+/g, " ");
+  if (!clean) return "General Outreach Email";
+  return clean.length > 52 ? `${clean.slice(0, 49).trimEnd()}...` : clean;
+}
+
+function buildOptimisticEmail(
+  payload: GenerateEmailInput,
+  tempId: string
+): EmailGeneration {
+  const nowIso = new Date().toISOString();
+  const cleanRaw = (payload.rawInput || "").trim();
+  return {
+    id: tempId,
+    title: deriveOptimisticEmailTitle(cleanRaw),
+    company: null,
+    role: null,
+    recruiterName: null,
+    extraDetails: cleanRaw,
+    jdText: "",
+    hasJd: false,
+    subject: "",
+    body: "",
+    suggestedResume: null,
+    status: "generating",
+    errorMessage: null,
+    provider: null,
+    model: null,
+    clientRequestId: payload.clientRequestId ?? null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
 function upsertEmail(
   list: EmailGeneration[] | undefined,
-  incoming: EmailGeneration
+  incoming: EmailGeneration,
+  tempId?: string
 ): EmailGeneration[] {
-  const existing = list || [];
-  const exists = existing.some((item) => item.id === incoming.id);
-  if (!exists) {
+  const existing = list ? [...list] : [];
+  const idx = existing.findIndex(
+    (item) =>
+      item.id === incoming.id ||
+      (Boolean(tempId) && item.id === tempId) ||
+      (Boolean(incoming.clientRequestId) && item.clientRequestId === incoming.clientRequestId)
+  );
+  if (idx < 0) {
     return [incoming, ...existing];
   }
-  return existing.map((item) => (item.id === incoming.id ? incoming : item));
+  existing[idx] = incoming;
+  return existing;
 }
 
 export function useEmailGenerations() {
@@ -62,7 +103,19 @@ export function useEmailGenerations() {
 
   const query = useQuery<EmailGeneration[], Error>({
     queryKey: EMAIL_GENERATIONS_QUERY_KEY,
-    queryFn: fetchEmailGenerations,
+    queryFn: async () => {
+      const serverEmails = await fetchEmailGenerations();
+      const cached =
+        queryClient.getQueryData<EmailGeneration[]>(EMAIL_GENERATIONS_QUERY_KEY) || [];
+      const pendingOnly = cached.filter(
+        (item) =>
+          item.id.startsWith("pending-") &&
+          !serverEmails.some(
+            (s) => Boolean(item.clientRequestId) && s.clientRequestId === item.clientRequestId
+          )
+      );
+      return pendingOnly.length > 0 ? [...pendingOnly, ...serverEmails] : serverEmails;
+    },
     refetchInterval: (q) =>
       (q.state.data || []).some((item) => item.status === "generating") ? 1500 : false,
     refetchIntervalInBackground: false,
@@ -70,10 +123,31 @@ export function useEmailGenerations() {
 
   const generateMutation = useMutation({
     mutationFn: generateEmailRequest,
-    onSuccess: (created) => {
+    onMutate: (variables) => {
+      void queryClient.cancelQueries({ queryKey: EMAIL_GENERATIONS_QUERY_KEY });
+      const tempId = variables.clientRequestId
+        ? `pending-${variables.clientRequestId}`
+        : `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const optimistic = buildOptimisticEmail(variables, tempId);
       queryClient.setQueryData<EmailGeneration[]>(EMAIL_GENERATIONS_QUERY_KEY, (old) =>
-        upsertEmail(old, created)
+        upsertEmail(old, optimistic)
       );
+      return { tempId };
+    },
+    onSuccess: (created, _variables, context) => {
+      queryClient.setQueryData<EmailGeneration[]>(EMAIL_GENERATIONS_QUERY_KEY, (old) =>
+        upsertEmail(old, created, context?.tempId)
+      );
+    },
+    onError: (_err, variables, context) => {
+      queryClient.setQueryData<EmailGeneration[]>(EMAIL_GENERATIONS_QUERY_KEY, (old) => {
+        if (!old) return [];
+        return old.filter(
+          (item) =>
+            item.id !== context?.tempId &&
+            !(variables.clientRequestId && item.clientRequestId === variables.clientRequestId)
+        );
+      });
     },
   });
 

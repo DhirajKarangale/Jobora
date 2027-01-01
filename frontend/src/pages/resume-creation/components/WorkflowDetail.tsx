@@ -341,9 +341,11 @@ export function WorkflowDetail({
                 <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <div className="space-y-1.5 min-w-0">
                   <h4 className="text-sm font-bold text-amber-800 dark:text-amber-200">
-                    {workflow.isEligible === false
-                      ? "Candidate Marked Ineligible — Proceed Anyway?"
-                      : "No Suitable Primary Resume Matched — Proceed Anyway?"}
+                    {workflow.currentStage === "validation_awaiting_approval"
+                      ? "Job Validation Flagged Issues — Proceed Anyway?"
+                      : workflow.isEligible === false
+                        ? "Candidate Marked Ineligible — Proceed Anyway?"
+                        : "No Suitable Primary Resume Matched — Proceed Anyway?"}
                   </h4>
                   <p className="text-xs leading-relaxed text-foreground/90">
                     {workflow.approvalReason || workflow.eligibilityReasoning}
@@ -354,37 +356,43 @@ export function WorkflowDetail({
               {decisionError && <ErrorBanner variant="inline" message={decisionError} />}
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-amber-500/20">
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-semibold text-muted-foreground">Resume track to use:</span>
-                  <Select
-                    value={activeProfile}
-                    disabled={isDeciding}
-                    onValueChange={(value) => {
-                      if (value !== null) setSelectedOverrideProfile(value);
-                    }}
-                    modal={false}
-                  >
-                    <SelectTrigger
-                      aria-label="Resume track to use"
-                      className="min-w-[200px] h-8 font-semibold bg-background border-border"
+                {workflow.currentStage !== "validation_awaiting_approval" ? (
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-semibold text-muted-foreground">Resume track to use:</span>
+                    <Select
+                      value={activeProfile}
+                      disabled={isDeciding}
+                      onValueChange={(value) => {
+                        if (value !== null) setSelectedOverrideProfile(value);
+                      }}
+                      modal={false}
                     >
-                      <SelectValue>
-                        {() =>
-                          `${trackMap.get(activeProfile) || activeProfile}${
-                            activeProfile === workflow.selectedProfile ? " (Suggested Fallback)" : ""
-                          }`
-                        }
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent align="start" className="min-w-[220px]">
-                      {resumeProfiles.map((p) => (
-                        <SelectItem key={p} value={p}>
-                          {trackMap.get(p) || p} {p === workflow.selectedProfile ? "(Suggested Fallback)" : ""}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                      <SelectTrigger
+                        aria-label="Resume track to use"
+                        className="min-w-[200px] h-8 font-semibold bg-background border-border"
+                      >
+                        <SelectValue>
+                          {() =>
+                            `${trackMap.get(activeProfile) || activeProfile}${
+                              activeProfile === workflow.selectedProfile ? " (Suggested Fallback)" : ""
+                            }`
+                          }
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent align="start" className="min-w-[220px]">
+                        {resumeProfiles.map((p) => (
+                          <SelectItem key={p} value={p}>
+                            {trackMap.get(p) || p} {p === workflow.selectedProfile ? "(Suggested Fallback)" : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    Proceeding will run the AI eligibility &amp; resume creation pipeline.
+                  </span>
+                )}
 
                 <div className="flex items-center gap-2">
                   <Button
@@ -411,7 +419,14 @@ export function WorkflowDetail({
                     type="button"
                     size="sm"
                     disabled={isDeciding}
-                    onClick={() => void handleDecision("proceed", activeProfile)}
+                    onClick={() =>
+                      void handleDecision(
+                        "proceed",
+                        workflow.currentStage === "validation_awaiting_approval"
+                          ? undefined
+                          : activeProfile
+                      )
+                    }
                     className="h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer"
                   >
                     {isDeciding && decidingDecision !== "cancel" ? (

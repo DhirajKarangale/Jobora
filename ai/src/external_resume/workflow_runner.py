@@ -159,6 +159,7 @@ def serialize_workflow_row(row: Dict[str, Any]) -> Dict[str, Any]:
         "jobUrl": row.get("job_url"),
         "externalJobId": row.get("external_job_id"),
         "jobRecordId": str(row["job_record_id"]) if row.get("job_record_id") else None,
+        "clientRequestId": str(row["client_request_id"]) if row.get("client_request_id") else None,
         "errorMessage": row.get("error_message"),
         "createdAt": _iso(row.get("created_at")),
         "startedAt": _iso(row.get("started_at")),

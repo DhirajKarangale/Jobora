@@ -143,6 +143,14 @@ export function getPipelineSteps(workflow: ResumeCreationWorkflow, maxOptimizati
       return 1;
     }
     if (stage === "eligibility_check") return 0;
+    if (
+      stage === "validating_job" ||
+      stage === "validation_awaiting_approval" ||
+      stage === "validation_passed" ||
+      stage === "validation_skipped"
+    ) {
+      return -1;
+    }
     return -1;
   })();
 
@@ -173,7 +181,11 @@ export function getPipelineSteps(workflow: ResumeCreationWorkflow, maxOptimizati
     if (status === "completed") {
       state = d.key === "indexing" && vectorIndexed === false ? "paused" : "done";
     } else if (status === "awaiting_approval") {
-      state = idx < 1 ? "done" : idx === 1 ? "paused" : "pending";
+      if (stage === "validation_awaiting_approval") {
+        state = idx === 0 ? "paused" : "pending";
+      } else {
+        state = idx < 1 ? "done" : idx === 1 ? "paused" : "pending";
+      }
     } else if (status === "failed" || status === "cancelled") {
       if (idx < orderIndex) state = "done";
       else if (idx === Math.max(0, orderIndex)) state = "failed";
@@ -209,6 +221,8 @@ export function formatAgentDisplayName(agent: string): string {
       return "Resume Creation Agent";
     case "vector_index":
       return "Vector Index";
+    case "validator":
+      return "Job Validator";
     case "coordinator":
       return "Coordinator";
     default:

@@ -102,21 +102,24 @@ export function EmailHistoryList({
                   ? email.errorMessage || "Generation failed"
                   : email.subject;
 
+            const isOptimistic = email.id.startsWith("pending-");
             return (
               <SessionRow
                 key={email.id}
                 selected={isSelected}
                 onSelect={() => onSelect(email)}
                 trailing={
-                  <SessionDeleteButton
-                    disabled={isDeletingAll}
-                    isDeleting={isRowDeleting}
-                    title="Delete session"
-                    onClick={() => {
-                      setPendingDelete(email);
-                      setDeleteOpen(true);
-                    }}
-                  />
+                  !isOptimistic ? (
+                    <SessionDeleteButton
+                      disabled={isDeletingAll}
+                      isDeleting={isRowDeleting}
+                      title="Delete session"
+                      onClick={() => {
+                        setPendingDelete(email);
+                        setDeleteOpen(true);
+                      }}
+                    />
+                  ) : undefined
                 }
               >
                 <div className="flex items-start justify-between gap-2">

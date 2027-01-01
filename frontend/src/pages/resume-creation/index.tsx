@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FilePlus2 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ListPanelSkeleton } from "@/components/LoadingState";
 import { PageContainer, PageHeader } from "@/components/PageLayout";
 import { ErrorBanner } from "@/components/FeedbackStates";
 import { getApiErrorMessage } from "@/lib/utils";
-import { useResumeCreationWorkflows } from "@/api/resumeCreation";
+import {
+  useResumeCreationWorkflows,
+  type CreateResumeWorkflowInput,
+} from "@/api/resumeCreation";
 import { WorkflowComposer } from "./components/WorkflowComposer";
 import { WorkflowList } from "./components/WorkflowList";
 import { WorkflowDetail } from "./components/WorkflowDetail";
@@ -88,7 +91,12 @@ export function ResumeBuilderContent({
   }, [sseConnected, onConnectionChange]);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
 
   const hasActive = useMemo(
     () => workflows.some((w) => isOngoingStatus(w.status)),
@@ -123,9 +131,35 @@ export function ResumeBuilderContent({
     };
   }, [workflows]);
 
-  const handleCreate = async (payload: { jdText: string; company?: string; role?: string }) => {
-    const created = await createWorkflow(payload);
-    setSelectedId(created.id);
+  const handleCreate = async (
+    payload: Omit<CreateResumeWorkflowInput, "clientRequestId">
+  ) => {
+    const clientRequestId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : undefined;
+    const tempId = clientRequestId ? `pending-${clientRequestId}` : null;
+    if (tempId) {
+      selectedIdRef.current = tempId;
+      setSelectedId(tempId);
+    }
+
+    try {
+      const created = await createWorkflow({
+        ...payload,
+        clientRequestId,
+      });
+      if (!tempId || selectedIdRef.current === tempId) {
+        selectedIdRef.current = created.id;
+        setSelectedId(created.id);
+      }
+    } catch (err) {
+      if (tempId && selectedIdRef.current === tempId) {
+        selectedIdRef.current = null;
+        setSelectedId(null);
+      }
+      throw err;
+    }
   };
 
   return (

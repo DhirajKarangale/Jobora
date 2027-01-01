@@ -165,7 +165,7 @@ class WorkflowRepository:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute(
                     """
-                    SELECT id, user_approved, selected_profile
+                    SELECT id, user_approved, selected_profile, is_eligible
                     FROM resume_creation_workflows
                     WHERE status = 'queued'
                     ORDER BY created_at ASC;

@@ -12,10 +12,12 @@ import {
   removeResumeEmbeddingByPath,
   saveWorkflowJobStatus,
   submitWorkflowApprovalDecision,
+  updateWorkflowValidationProgress,
   type ResumeCreationWorkflowDTO,
   type WorkflowFilterCategory,
 } from "../cloud/db/resumeCreation.ts";
 import { isValidJobStatus } from "../utils/constants.ts";
+import { validateJobCandidate } from "../utils/jobValidator.ts";
 import {
   dispatchResumeWorkflow,
   dispatchStartWorkflow,
@@ -71,11 +73,144 @@ export async function getWorkflowHandler(req: Request, res: Response): Promise<v
   }
 }
 
+async function validateAndStartWorkflow(
+  workflow: ResumeCreationWorkflowDTO,
+  options: { jobUrl?: string; externalJobId?: string; skipValidation: boolean }
+): Promise<void> {
+  if (!options.skipValidation) {
+    const validatingMsg = "Validating job link, duplicates & rules...";
+    const validating = await updateWorkflowValidationProgress(workflow.id, {
+      status: "running",
+      currentStage: "validating_job",
+      currentAgent: "validator",
+      currentActivity: validatingMsg,
+      progressPercent: 5,
+      event: {
+        timestamp: new Date().toISOString(),
+        stage: "validating_job",
+        agent: "validator",
+        message: validatingMsg,
+        kind: "stage",
+      },
+    }).catch(() => null);
+    if (validating) {
+      broadcastWorkflowEvent("workflow_progress", validating);
+    }
+
+    try {
+      const hasUrl = Boolean(options.jobUrl?.trim());
+      const result = await validateJobCandidate({
+        jobId: options.externalJobId || null,
+        jobUrl: options.jobUrl || null,
+        companyName: workflow.company,
+        role: workflow.role,
+        jdText: workflow.jdText,
+        requireLiveCheck: hasUrl,
+        runAiEvaluation: false,
+        duplicateOptions: {
+          skipActiveApplyCheck: false,
+          skipQueueCheck: false,
+          skipRedisCheck: false,
+        },
+      });
+
+      const isHardBlocker =
+        result.overallStatus === "already_applied" ||
+        result.overallStatus === "duplicate" ||
+        result.overallStatus === "expired" ||
+        result.overallStatus === "closed" ||
+        result.overallStatus === "unavailable" ||
+        result.overallStatus === "blocked_by_rules" ||
+        result.overallStatus === "ineligible" ||
+        (hasUrl && result.overallStatus === "unverified");
+
+      if (isHardBlocker) {
+        const reasonParts = [...result.blockingReasons];
+        if (reasonParts.length === 0 && result.warnings.length > 0) {
+          reasonParts.push(...result.warnings);
+        }
+        const approvalReason =
+          reasonParts.join(" ").trim() ||
+          `Validation flagged this job as '${result.overallStatus.replace(/_/g, " ")}'. Review before proceeding.`;
+
+        const paused = await updateWorkflowValidationProgress(workflow.id, {
+          status: "awaiting_approval",
+          currentStage: "validation_awaiting_approval",
+          currentAgent: "validator",
+          currentActivity: `Validation flagged issues (${result.overallStatus.replace(/_/g, " ")}). Awaiting confirmation.`,
+          progressPercent: 8,
+          requiresApproval: true,
+          approvalReason,
+          paused: true,
+          event: {
+            timestamp: new Date().toISOString(),
+            stage: "validation_awaiting_approval",
+            agent: "validator",
+            message: approvalReason,
+            kind: "stage",
+          },
+        }).catch(() => null);
+        if (paused) {
+          broadcastWorkflowEvent("workflow_updated", paused);
+        }
+        return;
+      }
+
+      const passed = await updateWorkflowValidationProgress(workflow.id, {
+        status: "running",
+        currentStage: "validation_passed",
+        currentAgent: "validator",
+        currentActivity: "Job validation passed. Starting AI eligibility & resume analysis...",
+        progressPercent: 8,
+        event: {
+          timestamp: new Date().toISOString(),
+          stage: "validation_passed",
+          agent: "validator",
+          message: hasUrl
+            ? "Job link, duplicates, and rules validated. Starting AI pipeline."
+            : "Duplicates and rules validated. Starting AI pipeline.",
+          kind: "stage",
+        },
+      }).catch(() => null);
+      if (passed) {
+        broadcastWorkflowEvent("workflow_progress", passed);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`Pre-flight validation warning for workflow ${workflow.id}:`, err);
+      const warned = await updateWorkflowValidationProgress(workflow.id, {
+        currentStage: "validation_skipped",
+        currentAgent: "validator",
+        currentActivity: "Validation check could not finish. Continuing to AI pipeline...",
+        progressPercent: 8,
+        event: {
+          timestamp: new Date().toISOString(),
+          stage: "validation_skipped",
+          agent: "validator",
+          message: `Pre-flight validation skipped after error: ${msg}`,
+          kind: "stage",
+        },
+      }).catch(() => null);
+      if (warned) {
+        broadcastWorkflowEvent("workflow_progress", warned);
+      }
+    }
+  }
+
+  await dispatchStartWorkflow(workflow.id);
+}
+
 export async function createWorkflowHandler(req: Request, res: Response): Promise<void> {
   try {
     const jdText = typeof req.body?.jdText === "string" ? req.body.jdText.trim() : "";
     const company = typeof req.body?.company === "string" ? req.body.company.trim() : undefined;
     const role = typeof req.body?.role === "string" ? req.body.role.trim() : undefined;
+    const jobUrl = typeof req.body?.jobUrl === "string" ? req.body.jobUrl.trim() : undefined;
+    const externalJobId =
+      typeof req.body?.externalJobId === "string" ? req.body.externalJobId.trim() : undefined;
+    const clientRequestId =
+      typeof req.body?.clientRequestId === "string" ? req.body.clientRequestId.trim() : undefined;
+    const skipValidation = Boolean(req.body?.skipValidation);
 
     const minJdChars = Number(loadProfileBundle().workflow_policies.resume_creation.min_jd_chars ?? 30);
     if (!jdText || jdText.length < minJdChars) {
@@ -83,13 +218,26 @@ export async function createWorkflowHandler(req: Request, res: Response): Promis
       return;
     }
 
-    const workflow = await createResumeWorkflow({ jdText, company, role });
-    broadcastWorkflowEvent("workflow_created", workflow);
-    res.status(201).json({ workflow });
+    const { workflow, created } = await createResumeWorkflow({
+      jdText,
+      company,
+      role,
+      jobUrl,
+      externalJobId,
+      clientRequestId,
+    });
+    if (created) {
+      broadcastWorkflowEvent("workflow_created", workflow);
+    }
+    res.status(created ? 201 : 200).json({ workflow });
 
-    // Dispatch asynchronously after sending HTTP 201 so UI receives instant confirmation
-    // and live SSE progress updates (including queue time during cold-start if any).
-    void dispatchStartWorkflow(workflow.id).catch(async (err) => {
+    if (!created) {
+      return;
+    }
+
+    // Run validation (when requested) and dispatch AI workflow asynchronously after HTTP 201
+    // so the session exists immediately and remains available even if the user changes tabs.
+    void validateAndStartWorkflow(workflow, { jobUrl, externalJobId, skipValidation }).catch(async (err) => {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`Failed to start workflow ${workflow.id}:`, err);
       const failed = await markWorkflowFailed(workflow.id, `Failed to start AI workflow service: ${msg}`).catch(
@@ -126,7 +274,13 @@ export async function submitWorkflowDecisionHandler(req: Request, res: Response)
     res.json({ workflow: updated });
 
     if (decision === "proceed") {
-      void dispatchResumeWorkflow(updated.id, updated.selectedProfile ?? undefined).catch(async (err) => {
+      // Workflows paused during pre-flight validation haven't run Phase 1 yet (isEligible === null).
+      const dispatchPromise =
+        updated.isEligible === null
+          ? dispatchStartWorkflow(updated.id)
+          : dispatchResumeWorkflow(updated.id, updated.selectedProfile ?? undefined);
+
+      void dispatchPromise.catch(async (err) => {
         const msg = err instanceof Error ? err.message : String(err);
         console.error(`Failed to resume workflow ${updated.id}:`, err);
         const failed = await markWorkflowFailed(updated.id, `Failed to resume AI workflow service: ${msg}`).catch(

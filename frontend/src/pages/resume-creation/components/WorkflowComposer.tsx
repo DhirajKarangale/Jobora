@@ -14,7 +14,14 @@ import { useValidateJob } from "@/api/jobValidation";
 import type { JobValidationResult } from "@/types";
 
 interface WorkflowComposerProps {
-  onCreate: (payload: { jdText: string; company?: string; role?: string }) => Promise<void>;
+  onCreate: (payload: {
+    jdText: string;
+    company?: string;
+    role?: string;
+    jobUrl?: string;
+    externalJobId?: string;
+    skipValidation?: boolean;
+  }) => Promise<void>;
   isCreating: boolean;
 }
 
@@ -70,21 +77,6 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
     return result;
   };
 
-  const launchWorkflow = async () => {
-    await onCreate({
-      jdText: jdText.trim(),
-      company: company.trim() || undefined,
-      role: role.trim() || undefined,
-    });
-    setJdText("");
-    setCompany("");
-    setRole("");
-    setJobUrl("");
-    setExternalJobId("");
-    setValidationResult(null);
-    setValidatedFingerprint(null);
-  };
-
   const handleValidateClick = async () => {
     if (!canValidate) return;
     try {
@@ -103,19 +95,36 @@ export function WorkflowComposer({ onCreate, isCreating }: WorkflowComposerProps
       return;
     }
 
+    const snapshot = {
+      jdText: jdText.trim(),
+      company: company.trim() || undefined,
+      role: role.trim() || undefined,
+      jobUrl: jobUrl.trim() || undefined,
+      externalJobId: externalJobId.trim() || undefined,
+      skipValidation: isValidationCurrent,
+    };
+    const rawSnapshot = { jdText, company, role, jobUrl, externalJobId };
+
     submittingRef.current = true;
+    // Clear immediately so the user gets instant feedback while the optimistic session appears.
+    setJdText("");
+    setCompany("");
+    setRole("");
+    setJobUrl("");
+    setExternalJobId("");
+    setValidationResult(null);
+    setValidatedFingerprint(null);
+
     try {
-      // Always run centralized validation first and display results before launching
-      if (!isValidationCurrent) {
-        const result = await runValidation();
-        if (!result || !result.canProceed) {
-          return;
-        }
-      }
-      await launchWorkflow();
+      await onCreate(snapshot);
     } catch (err: unknown) {
+      setJdText((cur) => cur || rawSnapshot.jdText);
+      setCompany((cur) => cur || rawSnapshot.company);
+      setRole((cur) => cur || rawSnapshot.role);
+      setJobUrl((cur) => cur || rawSnapshot.jobUrl);
+      setExternalJobId((cur) => cur || rawSnapshot.externalJobId);
       setFormError(
-        getApiErrorMessage(err, "Failed to validate or launch resume creation workflow.")
+        getApiErrorMessage(err, "Failed to launch resume creation workflow.")
       );
     } finally {
       submittingRef.current = false;

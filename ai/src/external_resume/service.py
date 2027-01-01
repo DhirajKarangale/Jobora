@@ -100,7 +100,7 @@ class ExternalResumeServiceState:
 
         for q in self.repo.get_queued_workflows():
             wf_id = str(q["id"])
-            if q.get("user_approved"):
+            if q.get("user_approved") and q.get("is_eligible") is not None:
                 self.submit_resume(wf_id, profile_name=q.get("selected_profile"))
             else:
                 self.submit_start(wf_id)

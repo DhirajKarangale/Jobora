@@ -13,11 +13,19 @@ export async function fetchResumeWorkflows(): Promise<ResumeCreationWorkflow[]> 
   return response.data.workflows || [];
 }
 
-export async function createResumeWorkflowRequest(payload: {
+export interface CreateResumeWorkflowInput {
   jdText: string;
   company?: string;
   role?: string;
-}): Promise<ResumeCreationWorkflow> {
+  jobUrl?: string;
+  externalJobId?: string;
+  clientRequestId?: string;
+  skipValidation?: boolean;
+}
+
+export async function createResumeWorkflowRequest(
+  payload: CreateResumeWorkflowInput
+): Promise<ResumeCreationWorkflow> {
   const response = await api.post<{ workflow: ResumeCreationWorkflow }>(
     ENDPOINTS.RESUME_CREATION_WORKFLOWS,
     payload
@@ -94,12 +102,97 @@ export async function downloadWorkflowResume(workflowId: string): Promise<Downlo
   }
 }
 
+function deriveOptimisticWorkflowTitle(input: CreateResumeWorkflowInput): string {
+  const cleanCompany = input.company?.trim();
+  const cleanRole = input.role?.trim();
+  if (cleanRole && cleanCompany) return `${cleanRole} — ${cleanCompany}`;
+  if (cleanRole) return cleanRole;
+  if (cleanCompany) return `Role at ${cleanCompany}`;
+  return "Analyzing Job Description...";
+}
+
+function buildOptimisticWorkflow(
+  input: CreateResumeWorkflowInput,
+  tempId: string
+): ResumeCreationWorkflow {
+  const nowIso = new Date().toISOString();
+  return {
+    id: tempId,
+    title: deriveOptimisticWorkflowTitle(input),
+    company: input.company?.trim() || null,
+    role: input.role?.trim() || null,
+    jdText: input.jdText.trim(),
+    status: "queued",
+    currentStage: "queued",
+    currentAgent: "coordinator",
+    currentActivity: "Creating session...",
+    progressPercent: 2,
+    progressEvents: [
+      {
+        timestamp: nowIso,
+        stage: "queued",
+        agent: "coordinator",
+        message: "Creating workflow session...",
+        kind: "stage",
+      },
+    ],
+    isEligible: null,
+    eligibilityReasoning: null,
+    matchTier: null,
+    roleCategory: null,
+    selectedProfile: null,
+    secondaryProfile: null,
+    selectionReasoning: null,
+    suitableResumeFound: null,
+    requiresApproval: false,
+    approvalReason: null,
+    userApproved: null,
+    resumePath: null,
+    matchedRole: null,
+    baselineMatchScore: null,
+    baselineSelectionProbability: null,
+    finalMatchScore: null,
+    finalSelectionProbability: null,
+    shortlistingChances: null,
+    optimizationAttempts: 0,
+    bestAttempt: 0,
+    pageCount: 0,
+    attemptHistory: [],
+    evaluationSummary: null,
+    matchedKeywords: [],
+    missingKeywords: [],
+    gapAnalysis: null,
+    jobStatus: null,
+    jobUrl: input.jobUrl?.trim() || null,
+    externalJobId: input.externalJobId?.trim() || null,
+    jobRecordId: null,
+    clientRequestId: input.clientRequestId ?? null,
+    errorMessage: null,
+    createdAt: nowIso,
+    startedAt: null,
+    pausedAt: null,
+    resumedAt: null,
+    completedAt: null,
+    activeProcessingMs: 0,
+    queueTimeMs: 0,
+    approvalWaitMs: 0,
+    totalDurationMs: 0,
+    updatedAt: nowIso,
+  };
+}
+
 function upsertWorkflow(
   list: ResumeCreationWorkflow[] | undefined,
-  incoming: ResumeCreationWorkflow
+  incoming: ResumeCreationWorkflow,
+  tempId?: string
 ): ResumeCreationWorkflow[] {
   const current = list ? [...list] : [];
-  const idx = current.findIndex((w) => w.id === incoming.id);
+  const idx = current.findIndex(
+    (w) =>
+      w.id === incoming.id ||
+      (Boolean(tempId) && w.id === tempId) ||
+      (Boolean(incoming.clientRequestId) && w.clientRequestId === incoming.clientRequestId)
+  );
   if (idx >= 0) {
     current[idx] = incoming;
     return current;
@@ -113,7 +206,19 @@ export function useResumeCreationWorkflows() {
 
   const query = useQuery<ResumeCreationWorkflow[], Error>({
     queryKey: RESUME_WORKFLOWS_QUERY_KEY,
-    queryFn: fetchResumeWorkflows,
+    queryFn: async () => {
+      const serverWorkflows = await fetchResumeWorkflows();
+      const cached =
+        queryClient.getQueryData<ResumeCreationWorkflow[]>(RESUME_WORKFLOWS_QUERY_KEY) || [];
+      const pendingOnly = cached.filter(
+        (item) =>
+          item.id.startsWith("pending-") &&
+          !serverWorkflows.some(
+            (s) => Boolean(item.clientRequestId) && s.clientRequestId === item.clientRequestId
+          )
+      );
+      return pendingOnly.length > 0 ? [...pendingOnly, ...serverWorkflows] : serverWorkflows;
+    },
     refetchInterval: (q) => {
       if (sseConnected) return false;
       const hasOngoing = (q.state.data || []).some(
@@ -202,10 +307,35 @@ export function useResumeCreationWorkflows() {
 
   const createMutation = useMutation({
     mutationFn: createResumeWorkflowRequest,
-    onSuccess: (created) => {
+    onMutate: (variables) => {
+      void queryClient.cancelQueries({ queryKey: RESUME_WORKFLOWS_QUERY_KEY });
+      const tempId = variables.clientRequestId
+        ? `pending-${variables.clientRequestId}`
+        : `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const optimistic = buildOptimisticWorkflow(variables, tempId);
       queryClient.setQueryData<ResumeCreationWorkflow[]>(
         RESUME_WORKFLOWS_QUERY_KEY,
-        (old) => upsertWorkflow(old, created)
+        (old) => upsertWorkflow(old, optimistic)
+      );
+      return { tempId };
+    },
+    onSuccess: (created, _variables, context) => {
+      queryClient.setQueryData<ResumeCreationWorkflow[]>(
+        RESUME_WORKFLOWS_QUERY_KEY,
+        (old) => upsertWorkflow(old, created, context?.tempId)
+      );
+    },
+    onError: (_err, variables, context) => {
+      queryClient.setQueryData<ResumeCreationWorkflow[]>(
+        RESUME_WORKFLOWS_QUERY_KEY,
+        (old) => {
+          if (!old) return [];
+          return old.filter(
+            (w) =>
+              w.id !== context?.tempId &&
+              !(variables.clientRequestId && w.clientRequestId === variables.clientRequestId)
+          );
+        }
       );
     },
   });

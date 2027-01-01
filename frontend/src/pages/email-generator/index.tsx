@@ -96,6 +96,20 @@ export function EmailGenerator() {
       typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
         : undefined;
+    const tempId = clientRequestId ? `pending-${clientRequestId}` : null;
+
+    if (tempId) {
+      setDraftMode(false);
+      setSelectedId(tempId);
+    }
+    if (sourceKey === NEW_DRAFT_KEY) {
+      setDrafts((prev) => {
+        if (!(NEW_DRAFT_KEY in prev)) return prev;
+        const next = { ...prev };
+        delete next[NEW_DRAFT_KEY];
+        return next;
+      });
+    }
 
     try {
       const created = await generateEmail({
@@ -105,9 +119,6 @@ export function EmailGenerator() {
 
       setDrafts((prev) => {
         const next = { ...prev };
-        if (sourceKey === NEW_DRAFT_KEY) {
-          delete next[NEW_DRAFT_KEY];
-        }
         next[created.id] = created.extraDetails || created.jdText || submittedText;
         return next;
       });
@@ -118,7 +129,14 @@ export function EmailGenerator() {
         setSelectedId(created.id);
       }
     } catch {
-      // Error displayed in composer; user's draft text stays intact.
+      // Restore draft text and return to draft view if user hasn't navigated away.
+      if (sourceKey === NEW_DRAFT_KEY && submittedText) {
+        setDrafts((prev) => (prev[NEW_DRAFT_KEY] ? prev : { ...prev, [NEW_DRAFT_KEY]: submittedText }));
+      }
+      if (viewTokenRef.current === tokenAtSubmit && tempId) {
+        setDraftMode(sourceKey === NEW_DRAFT_KEY);
+        setSelectedId(sourceKey === NEW_DRAFT_KEY ? null : sourceKey);
+      }
     } finally {
       submittingRef.current = false;
     }

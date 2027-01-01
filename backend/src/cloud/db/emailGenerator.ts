@@ -31,6 +31,7 @@ export interface EmailGenerationDTO {
   model: string | null;
   profileHash: string | null;
   groundingReport: Record<string, unknown> | null;
+  clientRequestId?: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -82,7 +83,7 @@ CREATE INDEX IF NOT EXISTS idx_email_generations_updated_at
 
 const SELECT_COLUMNS = `
   id, title, company, role, recruiter_name, extra_details, jd_text,
-  subject, body, suggested_resume, status, error_message, provider, model,
+  subject, body, suggested_resume, status, error_message, client_request_id, provider, model,
   profile_hash, grounding_report, created_at, updated_at
 `;
 
@@ -168,6 +169,7 @@ function mapEmailRow(row: Record<string, any>): EmailGenerationDTO {
     model: row.model ?? null,
     profileHash: row.profile_hash ?? null,
     groundingReport: row.grounding_report && typeof row.grounding_report === "object" ? row.grounding_report : null,
+    clientRequestId: row.client_request_id ? String(row.client_request_id) : null,
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
   };

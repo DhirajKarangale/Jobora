@@ -89,6 +89,7 @@ export interface ResumeCreationWorkflowDTO {
   jobUrl: string | null;
   externalJobId: string | null;
   jobRecordId: string | null;
+  clientRequestId?: string | null;
   errorMessage: string | null;
   createdAt: string | null;
   startedAt: string | null;
@@ -147,6 +148,7 @@ CREATE TABLE IF NOT EXISTS resume_creation_workflows (
   job_url TEXT,
   external_job_id TEXT,
   job_record_id UUID,
+  client_request_id UUID,
   error_message TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   started_at TIMESTAMPTZ,
@@ -170,6 +172,10 @@ ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS score_explanation
 ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS jd_match_version TEXT;
 ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS probability_model_version TEXT;
 ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS probability_calibration_status TEXT;
+ALTER TABLE resume_creation_workflows ADD COLUMN IF NOT EXISTS client_request_id UUID;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rcw_client_request_id
+  ON resume_creation_workflows (client_request_id)
+  WHERE client_request_id IS NOT NULL;
 `;
 
 let tableEnsurePromise: Promise<void> | null = null;
@@ -253,6 +259,7 @@ export function mapWorkflowRow(row: Record<string, any>): ResumeCreationWorkflow
     jobUrl: row.job_url ?? null,
     externalJobId: row.external_job_id ?? null,
     jobRecordId: row.job_record_id ? String(row.job_record_id) : null,
+    clientRequestId: row.client_request_id ? String(row.client_request_id) : null,
     errorMessage: row.error_message ?? null,
     createdAt: toIso(row.created_at),
     startedAt: toIso(row.started_at),
@@ -271,12 +278,32 @@ export async function createResumeWorkflow(input: {
   jdText: string;
   company?: string | null;
   role?: string | null;
-}): Promise<ResumeCreationWorkflowDTO> {
+  jobUrl?: string | null;
+  externalJobId?: string | null;
+  clientRequestId?: string | null;
+}): Promise<{ workflow: ResumeCreationWorkflowDTO; created: boolean }> {
   await ensureResumeCreationTable();
+
+  const cleanReqId =
+    input.clientRequestId && isUuid(input.clientRequestId.trim())
+      ? input.clientRequestId.trim()
+      : null;
+
+  if (cleanReqId) {
+    const existing = await pool.query(
+      `SELECT * FROM resume_creation_workflows WHERE client_request_id = $1::uuid LIMIT 1;`,
+      [cleanReqId]
+    );
+    if (existing.rows.length > 0) {
+      return { workflow: mapWorkflowRow(existing.rows[0]), created: false };
+    }
+  }
 
   const id = crypto.randomUUID();
   const cleanCompany = input.company?.trim() || null;
   const cleanRole = input.role?.trim() || null;
+  const cleanJobUrl = input.jobUrl?.trim() || null;
+  const cleanExternalJobId = input.externalJobId?.trim() || null;
   const initialTitle = cleanRole
     ? cleanCompany
       ? `${cleanRole} — ${cleanCompany}`
@@ -296,10 +323,11 @@ export async function createResumeWorkflow(input: {
   const { rows } = await pool.query(
     `
     INSERT INTO resume_creation_workflows (
-      id, title, company, role, jd_text, status, current_stage,
-      current_agent, current_activity, progress_percent, progress_events
+      id, title, company, role, jd_text, job_url, external_job_id, client_request_id,
+      status, current_stage, current_agent, current_activity, progress_percent, progress_events
     )
-    VALUES ($1::uuid, $2, $3, $4, $5, 'queued', 'queued', 'coordinator', $6, 2, $7::jsonb)
+    VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8::uuid, 'queued', 'queued', 'coordinator', $9, 2, $10::jsonb)
+    ON CONFLICT (client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING
     RETURNING *;
     `,
     [
@@ -308,12 +336,73 @@ export async function createResumeWorkflow(input: {
       cleanCompany,
       cleanRole,
       input.jdText,
-      "Queued for AI eligibility & resume analysis...",
+      cleanJobUrl,
+      cleanExternalJobId,
+      cleanReqId,
+      "Queued for validation & AI eligibility analysis...",
       JSON.stringify([initialEvent]),
     ]
   );
 
-  return mapWorkflowRow(rows[0]);
+  if (rows.length > 0) {
+    return { workflow: mapWorkflowRow(rows[0]), created: true };
+  }
+
+  const winner = await pool.query(
+    `SELECT * FROM resume_creation_workflows WHERE client_request_id = $1::uuid LIMIT 1;`,
+    [cleanReqId]
+  );
+  return { workflow: mapWorkflowRow(winner.rows[0]), created: false };
+}
+
+export async function updateWorkflowValidationProgress(
+  id: string,
+  input: {
+    status?: WorkflowStatus;
+    currentStage: string;
+    currentAgent: string;
+    currentActivity: string;
+    progressPercent: number;
+    event: WorkflowProgressEvent;
+    requiresApproval?: boolean;
+    approvalReason?: string | null;
+    paused?: boolean;
+  }
+): Promise<ResumeCreationWorkflowDTO | null> {
+  if (!id || !isUuid(id)) return null;
+  await ensureResumeCreationTable();
+
+  const { rows } = await pool.query(
+    `
+    UPDATE resume_creation_workflows
+    SET status = COALESCE($2, status),
+        current_stage = $3,
+        current_agent = $4,
+        current_activity = $5,
+        progress_percent = $6,
+        requires_approval = COALESCE($7, requires_approval),
+        approval_reason = CASE WHEN $8::text IS NOT NULL THEN $8::text ELSE approval_reason END,
+        paused_at = CASE WHEN $9::boolean THEN NOW() ELSE paused_at END,
+        progress_events = COALESCE(progress_events, '[]'::jsonb) || $10::jsonb,
+        updated_at = NOW()
+    WHERE id = $1::uuid AND status NOT IN ('cancelled', 'completed', 'failed')
+    RETURNING *;
+    `,
+    [
+      id,
+      input.status ?? null,
+      input.currentStage,
+      input.currentAgent,
+      input.currentActivity,
+      input.progressPercent,
+      input.requiresApproval ?? null,
+      input.approvalReason ?? null,
+      Boolean(input.paused),
+      JSON.stringify([input.event]),
+    ]
+  );
+
+  return rows[0] ? mapWorkflowRow(rows[0]) : null;
 }
 
 export async function listResumeWorkflows(): Promise<ResumeCreationWorkflowDTO[]> {

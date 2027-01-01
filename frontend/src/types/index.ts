@@ -196,6 +196,7 @@ export interface ResumeCreationWorkflow {
   jobUrl: string | null;
   externalJobId: string | null;
   jobRecordId: string | null;
+  clientRequestId?: string | null;
   errorMessage: string | null;
   createdAt: string | null;
   startedAt: string | null;
@@ -277,6 +278,7 @@ export interface EmailGeneration {
   errorMessage: string | null;
   provider: string | null;
   model: string | null;
+  clientRequestId?: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
