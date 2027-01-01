@@ -30,22 +30,27 @@ import { invalidateRedisQueueCache, resetInFlightJobTracking } from "../utils/jo
 
 const GLOBAL_STREAM_KEY = process.env.REDIS_CONSUMER_PROCESS;
 const GLOBAL_CONSUMER_GROUP = GLOBAL_STREAM_KEY ? `${GLOBAL_STREAM_KEY}_group` : "";
+const EMBEDDING_CONSUMER_GROUP = `${EMBEDDING_STREAM_KEY}_group`;
 const EMBEDDING_ACTIVE_KEY = "ai:embeddings:active";
 const EMBEDDING_STATUS_KEY = "ai:embeddings:status";
 const EMBEDDING_ACTIVE_STALE_SECONDS = 60;
 
-async function ackAndDeleteStreamEntry(streamKey: string, messageId: string): Promise<void> {
-  if (GLOBAL_CONSUMER_GROUP) {
+async function ackAndDeleteStreamEntry(
+  streamKey: string,
+  messageId: string,
+  consumerGroup: string = GLOBAL_CONSUMER_GROUP
+): Promise<number> {
+  if (consumerGroup) {
     try {
-      await redis.xack(streamKey, GLOBAL_CONSUMER_GROUP, messageId);
+      await redis.xack(streamKey, consumerGroup, messageId);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!msg.includes("NOGROUP")) {
-        console.warn(`[Queue] Failed XACK for ${messageId}: ${msg}`);
+        console.warn(`[Queue] Failed XACK for ${messageId} (${streamKey}): ${msg}`);
       }
     }
   }
-  await redis.xdel(streamKey, messageId);
+  return Number((await redis.xdel(streamKey, messageId)) || 0);
 }
 const AUTO_STOP_CHECK_INTERVAL_MS = 3000;
 const AUTO_STOP_GRACE_MS = 3000;
@@ -696,6 +701,72 @@ export async function updateEmbeddingWorkerConfig(req: Request, res: Response): 
           ? error.message
           : `maxWorkers must be an integer between ${MIN_EMBEDDING_WORKERS} and ${MAX_EMBEDDING_WORKERS}.`,
       ...getEmbeddingWorkerState(),
+    });
+  }
+}
+
+export async function removeEmbeddingQueueItem(req: Request, res: Response): Promise<void> {
+  try {
+    const messageId = String(req.params.messageId || "").trim();
+    if (!messageId) {
+      res.status(400).json({ success: false, error: "Missing messageId parameter" });
+      return;
+    }
+
+    await connectRedis();
+    const deleted = await ackAndDeleteStreamEntry(
+      EMBEDDING_STREAM_KEY,
+      messageId,
+      EMBEDDING_CONSUMER_GROUP
+    );
+    res.json({ success: true, messageId, removed: deleted > 0 });
+  } catch (error) {
+    console.error("Error in removeEmbeddingQueueItem:", error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : "Failed to remove item from embedding queue",
+    });
+  }
+}
+
+export async function clearEmbeddingQueue(_req: Request, res: Response): Promise<void> {
+  try {
+    await connectRedis();
+    const clearedCount = Number((await redis.xlen(EMBEDDING_STREAM_KEY)) || 0);
+
+    // Acknowledge any in-flight PEL entries before trimming so no orphaned pending IDs remain.
+    try {
+      while (true) {
+        const pending = (await redis.xpending(
+          EMBEDDING_STREAM_KEY,
+          EMBEDDING_CONSUMER_GROUP,
+          "-",
+          "+",
+          1000
+        )) as any[];
+        const ids = (pending || []).map((entry) => String(entry?.[0] || "")).filter(Boolean);
+        if (ids.length === 0) break;
+        await redis.xack(EMBEDDING_STREAM_KEY, EMBEDDING_CONSUMER_GROUP, ...ids);
+        if (ids.length < 1000) break;
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes("NOGROUP")) {
+        console.warn(`[EmbeddingQueue] Failed PEL cleanup during clear: ${msg}`);
+      }
+    }
+
+    await Promise.all([
+      redis.xtrim(EMBEDDING_STREAM_KEY, "MAXLEN", 0),
+      redis.del(`${EMBEDDING_STREAM_KEY}:retries`),
+    ]);
+
+    res.json({ success: true, clearedCount });
+  } catch (error) {
+    console.error("Error in clearEmbeddingQueue:", error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : "Failed to clear embedding queue",
     });
   }
 }

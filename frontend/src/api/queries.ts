@@ -300,6 +300,22 @@ export async function updateEmbeddingWorkerConfig(maxWorkers: number): Promise<E
   return response.data;
 }
 
+export async function removeEmbeddingQueueItem(
+  messageId: string
+): Promise<{ success: boolean; messageId: string; removed: boolean }> {
+  const response = await api.delete<{ success: boolean; messageId: string; removed: boolean }>(
+    ENDPOINTS.EMBEDDING_QUEUE_ITEM(messageId)
+  );
+  return response.data;
+}
+
+export async function clearEmbeddingQueue(): Promise<{ success: boolean; clearedCount: number }> {
+  const response = await api.delete<{ success: boolean; clearedCount: number }>(
+    ENDPOINTS.EMBEDDING_QUEUE_CLEAR
+  );
+  return response.data;
+}
+
 export interface PendingJob {
   messageId: string;
   dbId: string;
@@ -1005,6 +1021,7 @@ export function useEmbeddingWorkerStatus(keepPolling = false) {
 }
 
 export function useEmbeddingIndexStatus(fastPoll = false) {
+  const queryClient = useQueryClient();
   const { data, isLoading, isError } = useQuery({
     queryKey: ["embeddingIndexStatus"],
     queryFn: fetchEmbeddingIndexStatus,
@@ -1020,10 +1037,52 @@ export function useEmbeddingIndexStatus(fastPoll = false) {
     placeholderData: keepPreviousData,
   });
 
+  const removeItemMutation = useMutation({
+    mutationFn: (messageId: string) => removeEmbeddingQueueItem(messageId),
+    onSuccess: (_res, messageId) => {
+      queryClient.setQueryData<EmbeddingIndexStatus>(["embeddingIndexStatus"], (prev) => {
+        if (!prev) return prev;
+        const nextJobs = prev.pendingJobs.filter((item) => item.messageId !== messageId);
+        const removedFromList = nextJobs.length < prev.pendingJobs.length;
+        return {
+          ...prev,
+          pendingJobs: nextJobs,
+          pendingCount: removedFromList ? Math.max(0, prev.pendingCount - 1) : prev.pendingCount,
+        };
+      });
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["embeddingIndexStatus"] });
+    },
+  });
+
+  const clearQueueMutation = useMutation({
+    mutationFn: clearEmbeddingQueue,
+    onSuccess: () => {
+      queryClient.setQueryData<EmbeddingIndexStatus>(["embeddingIndexStatus"], (prev) =>
+        prev
+          ? {
+              ...prev,
+              pendingCount: 0,
+              pendingJobs: [],
+            }
+          : prev
+      );
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["embeddingIndexStatus"] });
+    },
+  });
+
   return {
     status: isError ? DEFAULT_EMBEDDING_INDEX_STATUS : (data || DEFAULT_EMBEDDING_INDEX_STATUS),
     isLoading,
     isError,
+    removeQueueItemAsync: removeItemMutation.mutateAsync,
+    isRemovingQueueItem: removeItemMutation.isPending,
+    removingQueueMessageId: removeItemMutation.isPending ? removeItemMutation.variables : undefined,
+    clearQueueAsync: clearQueueMutation.mutateAsync,
+    isClearingQueue: clearQueueMutation.isPending,
   };
 }
 

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getAutomationStatus, streamAutomationStatus, startAutomationProcess, stopAutomationProcess, getAiWorkerStatus, startAiWorkerProcess, stopAiWorkerProcess, getEmbeddingIndexStatus, getEmbeddingWorkerStatus, startEmbeddingWorkerProcess, stopEmbeddingWorkerProcess, updateEmbeddingWorkerConfig, getPendingJobs, removePendingJob, clearAllPendingJobs, markPendingJobApplied, undoPendingJob } from "./automation.ts";
+import { getAutomationStatus, streamAutomationStatus, startAutomationProcess, stopAutomationProcess, getAiWorkerStatus, startAiWorkerProcess, stopAiWorkerProcess, getEmbeddingIndexStatus, getEmbeddingWorkerStatus, startEmbeddingWorkerProcess, stopEmbeddingWorkerProcess, updateEmbeddingWorkerConfig, removeEmbeddingQueueItem, clearEmbeddingQueue, getPendingJobs, removePendingJob, clearAllPendingJobs, markPendingJobApplied, undoPendingJob } from "./automation.ts";
 import { getEligibleJobs, getJobByIdHandler, updateJobStatusHandler } from "./eligibleJobs.ts";
 import { validateJobHandler } from "./jobValidation.ts";
 import { getAnalytics, getFilterOptionsHandler } from "./analytics.ts";
@@ -109,6 +109,8 @@ router.get("/automation/embeddings/worker/status", getEmbeddingWorkerStatus);
 router.post("/automation/embeddings/worker/start", startEmbeddingWorkerProcess);
 router.post("/automation/embeddings/worker/stop", stopEmbeddingWorkerProcess);
 router.put("/automation/embeddings/worker/config", updateEmbeddingWorkerConfig);
+router.delete("/automation/embeddings/queue/clear", clearEmbeddingQueue);
+router.delete("/automation/embeddings/queue/:messageId", removeEmbeddingQueueItem);
 router.get("/automation/pending-jobs", getPendingJobs);
 router.delete("/automation/pending-jobs/clear", clearAllPendingJobs);
 router.delete("/automation/pending-jobs/:messageId", removePendingJob);

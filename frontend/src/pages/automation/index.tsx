@@ -97,6 +97,9 @@ export function Automation() {
   const {
     status: embeddingStatus,
     isLoading: isEmbeddingLoading,
+    removeQueueItemAsync,
+    clearQueueAsync,
+    isClearingQueue,
   } = useEmbeddingIndexStatus(
     aiWorkerStatus.processingWorkers > 0 ||
       embeddingWorkerStatus.isRunning ||
@@ -104,6 +107,9 @@ export function Automation() {
   );
 
   const [maxEmbWorkersInput, setMaxEmbWorkersInput] = useState<string | null>(null);
+  const [confirmClearEmbeddingOpen, setConfirmClearEmbeddingOpen] = useState(false);
+  const [embeddingQueueActionError, setEmbeddingQueueActionError] = useState<string | null>(null);
+  const [removingEmbeddingIds, setRemovingEmbeddingIds] = useState<Record<string, boolean>>({});
   const effectiveMaxEmbWorkers =
     maxEmbWorkersInput !== null ? maxEmbWorkersInput : String(embeddingWorkerStatus.maxWorkers || 1);
 
@@ -210,6 +216,36 @@ export function Automation() {
     if (!Number.isInteger(parsed) || parsed < 1 || parsed > 8 || isUpdatingEmbeddingConfig) return;
     updateMaxWorkers(parsed);
     setMaxEmbWorkersInput(null);
+  };
+
+  const handleClearEmbeddingQueue = () => {
+    if (embeddingStatus.pendingCount === 0 || isClearingQueue) return;
+    setConfirmClearEmbeddingOpen(true);
+  };
+
+  const confirmClearEmbeddingQueue = async () => {
+    setEmbeddingQueueActionError(null);
+    await clearQueueAsync();
+    setRemovingEmbeddingIds({});
+  };
+
+  const handleRemoveEmbeddingItem = async (messageId: string) => {
+    if (isClearingQueue || removingEmbeddingIds[messageId]) return;
+    setEmbeddingQueueActionError(null);
+    setRemovingEmbeddingIds((prev) => ({ ...prev, [messageId]: true }));
+    try {
+      await removeQueueItemAsync(messageId);
+    } catch (err) {
+      setEmbeddingQueueActionError(
+        err instanceof Error ? err.message : "Failed to remove item from embedding queue"
+      );
+    } finally {
+      setRemovingEmbeddingIds((prev) => {
+        const next = { ...prev };
+        delete next[messageId];
+        return next;
+      });
+    }
   };
 
   const handleStart = () => {
@@ -1196,57 +1232,99 @@ export function Automation() {
             </div>
           </div>
 
-          {embeddingStatus.pendingJobs.length > 0 && (
+          {(embeddingStatus.pendingCount > 0 || embeddingStatus.pendingJobs.length > 0) && (
             <div className="pt-4 border-t border-border/50 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Pending Resumes for Embedding ({embeddingStatus.pendingCount})
-                </span>
-                {embeddingStatus.streamName && (
-                  <span className="text-[11px] font-mono text-muted-foreground">
-                    {embeddingStatus.streamName}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    Pending Resumes for Embedding ({embeddingStatus.pendingCount})
                   </span>
-                )}
-              </div>
-              <div className="max-h-64 overflow-y-auto rounded-xl border border-border/60 divide-y divide-border/50">
-                {embeddingStatus.pendingJobs.map((item) => (
-                  <div
-                    key={item.messageId}
-                    role={item.jobId ? "button" : undefined}
-                    tabIndex={item.jobId ? 0 : undefined}
-                    onClick={() => {
-                      if (item.jobId) setSelectedJobId(item.jobId);
-                    }}
-                    onKeyDown={(e) => {
-                      if (item.jobId && (e.key === "Enter" || e.key === " ")) {
-                        e.preventDefault();
-                        setSelectedJobId(item.jobId);
-                      }
-                    }}
-                    className={`px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-muted/20 ${
-                      item.jobId ? "cursor-pointer focus-visible:outline-none focus-visible:bg-muted/40" : ""
-                    }`}
-                    title={item.jobId ? "Click to view linked job details" : item.resumePath}
-                  >
-                    <div className="min-w-0 flex items-center gap-2">
-                      <span className="font-medium text-foreground truncate">{item.filename}</span>
-                      {item.profileName && (
-                        <span className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 text-[10px] font-semibold border border-indigo-500/20 shrink-0">
-                          {item.profileName}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
-                      {item.queuedAt
-                        ? new Date(item.queuedAt).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })
-                        : "Queued"}
+                  {embeddingStatus.streamName && (
+                    <span className="text-[11px] font-mono text-muted-foreground hidden sm:inline">
+                      {embeddingStatus.streamName}
                     </span>
-                  </div>
-                ))}
+                  )}
+                </div>
+                <DeleteAllButton
+                  label="Clear Queue"
+                  count={embeddingStatus.pendingCount}
+                  isLoading={isClearingQueue}
+                  loadingLabel="Clearing..."
+                  disabled={embeddingStatus.pendingCount === 0 || isClearingQueue}
+                  title={
+                    embeddingStatus.pendingCount === 0
+                      ? "No pending resumes to clear"
+                      : `Remove all ${embeddingStatus.pendingCount} pending resume(s) from the embedding queue`
+                  }
+                  onClick={handleClearEmbeddingQueue}
+                />
               </div>
+              {embeddingQueueActionError && (
+                <ErrorBanner variant="inline" message={embeddingQueueActionError} />
+              )}
+              {embeddingStatus.pendingJobs.length > 0 && (
+                <div className="max-h-64 overflow-y-auto rounded-xl border border-border/60 divide-y divide-border/50">
+                  {embeddingStatus.pendingJobs.map((item) => {
+                    const isRemovingThis = Boolean(removingEmbeddingIds[item.messageId]);
+                    return (
+                      <div
+                        key={item.messageId}
+                        role={item.jobId ? "button" : undefined}
+                        tabIndex={item.jobId ? 0 : undefined}
+                        onClick={() => {
+                          if (item.jobId) setSelectedJobId(item.jobId);
+                        }}
+                        onKeyDown={(e) => {
+                          if (item.jobId && (e.key === "Enter" || e.key === " ")) {
+                            e.preventDefault();
+                            setSelectedJobId(item.jobId);
+                          }
+                        }}
+                        className={`px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-muted/20 ${
+                          item.jobId ? "cursor-pointer focus-visible:outline-none focus-visible:bg-muted/40" : ""
+                        }`}
+                        title={item.jobId ? "Click to view linked job details" : item.resumePath}
+                      >
+                        <div className="min-w-0 flex items-center gap-2">
+                          <span className="font-medium text-foreground truncate">{item.filename}</span>
+                          {item.profileName && (
+                            <span className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 text-[10px] font-semibold border border-indigo-500/20 shrink-0">
+                              {item.profileName}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[11px] text-muted-foreground tabular-nums">
+                            {item.queuedAt
+                              ? new Date(item.queuedAt).toLocaleTimeString([], {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })
+                              : "Queued"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleRemoveEmbeddingItem(item.messageId);
+                            }}
+                            disabled={isRemovingThis || isClearingQueue}
+                            aria-label={`Remove ${item.filename} from embedding queue`}
+                            title="Remove from embedding queue"
+                            className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            {isRemovingThis ? (
+                              <Spinner size="xs" label="Removing item" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               {embeddingStatus.pendingCount > embeddingStatus.pendingJobs.length && (
                 <p className="text-[11px] text-muted-foreground">
                   Showing first {embeddingStatus.pendingJobs.length} of{" "}
@@ -1274,6 +1352,24 @@ export function Automation() {
         loadingLabel="Removing..."
         isLoading={isClearingAll}
         onConfirm={confirmRemoveAll}
+      />
+
+      <ConfirmDialog
+        open={confirmClearEmbeddingOpen}
+        onOpenChange={setConfirmClearEmbeddingOpen}
+        variant="destructive"
+        title="Clear embedding queue?"
+        description="All pending resumes waiting in the Redis embedding queue will be removed. Already-indexed resumes in pgvector will not be affected. This action cannot be undone."
+        details={
+          <p className="font-semibold text-foreground">
+            {embeddingStatus.pendingCount}{" "}
+            {embeddingStatus.pendingCount === 1 ? "pending resume" : "pending resumes"} in the queue
+          </p>
+        }
+        confirmLabel="Clear Queue"
+        loadingLabel="Clearing..."
+        isLoading={isClearingQueue}
+        onConfirm={confirmClearEmbeddingQueue}
       />
 
       <JobDetailModal

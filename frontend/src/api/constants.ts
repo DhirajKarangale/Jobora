@@ -13,6 +13,9 @@ export const ENDPOINTS = {
   EMBEDDING_WORKER_START: "/api/automation/embeddings/worker/start",
   EMBEDDING_WORKER_STOP: "/api/automation/embeddings/worker/stop",
   EMBEDDING_WORKER_CONFIG: "/api/automation/embeddings/worker/config",
+  EMBEDDING_QUEUE_CLEAR: "/api/automation/embeddings/queue/clear",
+  EMBEDDING_QUEUE_ITEM: (messageId: string) =>
+    `/api/automation/embeddings/queue/${encodeURIComponent(messageId)}`,
   JOBS_ELIGIBLE: "/api/jobs/eligible",
   JOB_VALIDATE: "/api/jobs/validate",
   JOB_DETAIL: (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}`,
