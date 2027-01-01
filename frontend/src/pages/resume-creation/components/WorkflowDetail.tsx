@@ -171,6 +171,25 @@ export function WorkflowDetail({
     }
   };
 
+  const cancelledFlaggedReason =
+    workflow.status === "cancelled"
+      ? workflow.approvalReason ||
+        workflow.eligibilityReasoning ||
+        [...(workflow.progressEvents || [])]
+          .reverse()
+          .find(
+            (evt) =>
+              evt.stage === "validation_awaiting_approval" ||
+              evt.stage === "awaiting_user_approval"
+          )?.message ||
+        null
+      : null;
+
+  const cancelledDueToValidation =
+    workflow.status === "cancelled" &&
+    (workflow.progressEvents || []).some((evt) => evt.stage === "validation_awaiting_approval") &&
+    workflow.isEligible === null;
+
   const isWorkflowActive = workflow.status === "running" || workflow.status === "queued";
 
   const meta = getWorkflowStatusMeta(workflow.status);
@@ -559,6 +578,29 @@ export function WorkflowDetail({
                       </>
                     )}
                   </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Cancelled Issues Banner */}
+          {workflow.status === "cancelled" && cancelledFlaggedReason && (
+            <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/5">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div className="space-y-1 min-w-0">
+                  <h4 className="text-sm font-bold text-amber-800 dark:text-amber-200">
+                    {cancelledDueToValidation
+                      ? "Cancelled — Job Validation Flagged Issues"
+                      : workflow.isEligible === false
+                        ? "Cancelled — Candidate Marked Ineligible"
+                        : workflow.suitableResumeFound === false
+                          ? "Cancelled — No Suitable Primary Resume Matched"
+                          : "Cancelled — Issues Flagged"}
+                  </h4>
+                  <p className="text-xs leading-relaxed text-foreground/90 whitespace-pre-wrap break-words">
+                    {cancelledFlaggedReason}
+                  </p>
                 </div>
               </div>
             </div>
