@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
+  AlertCircle,
   Briefcase,
   Building2,
   Check,
@@ -24,7 +25,7 @@ import { LoadingBar, ThinkingDots } from "@/components/LoadingState";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DeleteAllButton } from "@/components/DeleteAllButton";
 import { ErrorBanner } from "@/components/FeedbackStates";
-import { getApiErrorMessage } from "@/lib/utils";
+import { cn, getApiErrorMessage } from "@/lib/utils";
 import type { QAMessage, QASession, QASessionDetail } from "@/types";
 
 const DRAFT_SESSION_KEY = "__draft__";
@@ -169,15 +170,17 @@ export function SessionWorkspace({
   const [roleDraftByKey, setRoleDraftByKey] = useState<Record<string, string>>({});
   const [companyDraftByKey, setCompanyDraftByKey] = useState<Record<string, string>>({});
   const [jdSubmittingByKey, setJdSubmittingByKey] = useState<Record<string, boolean>>({});
+  const [jdClearingByKey, setJdClearingByKey] = useState<Record<string, boolean>>({});
+  const [jdErrorByKey, setJdErrorByKey] = useState<Record<string, string>>({});
   const [errorBySession, setErrorBySession] = useState<Record<string, string>>({});
   const [isSavingTitle, setIsSavingTitle] = useState(false);
-  const [isClearingJd, setIsClearingJd] = useState(false);
 
   const askingKeysRef = useRef<Set<string>>(new Set());
   const submittingJdKeysRef = useRef<Set<string>>(new Set());
+  const clearingJdKeysRef = useRef<Set<string>>(new Set());
   const savingTitleRef = useRef(false);
-  const clearingJdRef = useRef(false);
   const deletingMessageIdsRef = useRef<Set<string>>(new Set());
+  const jdPanelId = useId();
   const activeKeyRef = useRef(activeKey);
   useEffect(() => {
     activeKeyRef.current = activeKey;
@@ -195,8 +198,10 @@ export function SessionWorkspace({
   const question = questionBySession[activeKey] ?? "";
   const pendingQuestion = pendingBySession[activeKey] ?? null;
   const activeError = errorBySession[activeKey] ?? null;
+  const jdError = jdErrorByKey[activeKey] ?? null;
   const isAskingActive = Boolean(pendingQuestion);
   const isSubmittingJD = Boolean(jdSubmittingByKey[activeKey]);
+  const isClearingJd = Boolean(jdClearingByKey[activeKey]);
 
   const jdDraft =
     activeKey in jdDraftByKey ? jdDraftByKey[activeKey] : session?.jdText || "";
@@ -205,14 +210,29 @@ export function SessionWorkspace({
   const companyDraft =
     activeKey in companyDraftByKey ? companyDraftByKey[activeKey] : session?.company || "";
 
+  const setJdErrorForKey = (key: string, value: string | null) => {
+    setJdErrorByKey((prev) => {
+      if (!value) {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return { ...prev, [key]: value };
+    });
+  };
+
   const setJdDraftForKey = (key: string, value: string) => {
     setJdDraftByKey((prev) => ({ ...prev, [key]: value }));
+    setJdErrorForKey(key, null);
   };
   const setRoleDraftForKey = (key: string, value: string) => {
     setRoleDraftByKey((prev) => ({ ...prev, [key]: value }));
+    setJdErrorForKey(key, null);
   };
   const setCompanyDraftForKey = (key: string, value: string) => {
     setCompanyDraftByKey((prev) => ({ ...prev, [key]: value }));
+    setJdErrorForKey(key, null);
   };
 
   const setQuestionForKey = (key: string, value: string) => {
@@ -252,7 +272,6 @@ export function SessionWorkspace({
   };
 
   const [jdExpanded, setJdExpanded] = useState(false);
-  const [jdFlashLabel, setJdFlashLabel] = useState<string | null>(null);
 
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
@@ -270,8 +289,7 @@ export function SessionWorkspace({
       prevSessionIdRef.current = nextId;
       setTitleDraft(session?.title || "");
       setEditingTitle(false);
-      setJdExpanded(!session);
-      setJdFlashLabel(null);
+      setJdExpanded(!session && !submittingJdKeysRef.current.has(DRAFT_SESSION_KEY));
       prevMsgCountRef.current = session?.messages.length ?? 0;
     }
   }, [session, isLoadingSession]);
@@ -294,13 +312,6 @@ export function SessionWorkspace({
       companyDraft.trim() !== (session?.company || "").trim()
     : jdDraft.trim().length > 0;
 
-  const showFlash = (label: string) => {
-    setJdFlashLabel(label);
-    setTimeout(() => {
-      setJdFlashLabel((cur) => (cur === label ? null : cur));
-    }, 2200);
-  };
-
   const handleSubmitOrUpdateJD = async () => {
     const cleanJd = jdDraft.trim();
     const targetKey = activeKey;
@@ -308,8 +319,8 @@ export function SessionWorkspace({
 
     submittingJdKeysRef.current.add(targetKey);
     setJdSubmittingByKey((prev) => ({ ...prev, [targetKey]: true }));
-    const wasUpdate = hasSubmittedJd;
-    setErrorForKey(targetKey, null);
+    setJdErrorForKey(targetKey, null);
+    setJdExpanded(false);
     try {
       const saved = await onSubmitJD({
         sessionId: session?.id ?? null,
@@ -337,13 +348,14 @@ export function SessionWorkspace({
         delete next[saved.id];
         return next;
       });
+      setJdErrorForKey(targetKey, null);
+      setJdErrorForKey(saved.id, null);
       if (activeKeyRef.current === targetKey || activeKeyRef.current === saved.id) {
         setTitleDraft(saved.title || "");
         prevSessionIdRef.current = saved.id;
-        showFlash(wasUpdate ? "JD Updated" : "JD Submitted");
       }
     } catch (err) {
-      setErrorForKey(
+      setJdErrorForKey(
         targetKey,
         getApiErrorMessage(err, "Failed to process job description.")
       );
@@ -359,16 +371,16 @@ export function SessionWorkspace({
   };
 
   const handleClearJd = async () => {
-    if (clearingJdRef.current || isSubmittingJD) return;
+    const targetKey = session?.id ?? activeKey;
+    if (clearingJdKeysRef.current.has(targetKey) || isSubmittingJD) return;
     if (!session) {
       setJdDraftForKey(activeKey, "");
-      setJdFlashLabel(null);
+      setJdErrorForKey(activeKey, null);
       return;
     }
-    const targetKey = session.id;
-    clearingJdRef.current = true;
-    setIsClearingJd(true);
-    setErrorForKey(targetKey, null);
+    clearingJdKeysRef.current.add(targetKey);
+    setJdClearingByKey((prev) => ({ ...prev, [targetKey]: true }));
+    setJdErrorForKey(targetKey, null);
     try {
       await onUpdateSession({
         sessionId: targetKey,
@@ -380,17 +392,20 @@ export function SessionWorkspace({
         delete next[targetKey];
         return next;
       });
-      if (activeKeyRef.current === targetKey) {
-        setJdFlashLabel(null);
-      }
+      setJdErrorForKey(targetKey, null);
     } catch (err) {
-      setErrorForKey(
+      setJdErrorForKey(
         targetKey,
         getApiErrorMessage(err, "Failed to clear job description.")
       );
     } finally {
-      clearingJdRef.current = false;
-      setIsClearingJd(false);
+      clearingJdKeysRef.current.delete(targetKey);
+      setJdClearingByKey((prev) => {
+        if (!(targetKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[targetKey];
+        return next;
+      });
     }
   };
 
@@ -551,7 +566,116 @@ export function SessionWorkspace({
   const jdButtonDisabled =
     isSubmittingJD ||
     !jdDraft.trim() ||
-    (hasSubmittedJd && !hasUnsavedJdChanges && !jdFlashLabel);
+    (hasSubmittedJd && Boolean(processedJd) && !hasUnsavedJdChanges);
+
+  const processedSummaryDetail = processedJd
+    ? [
+        processedJd.domain,
+        processedJd.experience,
+        processedJd.requiredSkills.length > 0
+          ? `${processedJd.requiredSkills.length} ${processedJd.requiredSkills.length === 1 ? "skill" : "skills"}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" · ") || "Ready for tailored answers"
+    : "";
+
+  const jdStatus = (() => {
+    if (isSubmittingJD) {
+      return {
+        label: "Processing...",
+        detail: "Cleaning and extracting key requirements...",
+        actionLabel: jdExpanded ? "Hide" : "View",
+        boxClass: "border-indigo-500/35 bg-indigo-500/5",
+        headerHoverClass: "hover:bg-indigo-500/10",
+        badgeClass:
+          "border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
+        icon: <Spinner size="xs" className="size-2.5" label="Processing JD" />,
+      };
+    }
+    if (isClearingJd) {
+      return {
+        label: "Clearing...",
+        detail: "Removing job description...",
+        actionLabel: jdExpanded ? "Hide" : "View",
+        boxClass: "border-border/80 bg-muted/30",
+        headerHoverClass: "hover:bg-muted/50",
+        badgeClass: "border-border bg-background text-muted-foreground",
+        icon: <Spinner size="xs" className="size-2.5" label="Clearing JD" />,
+      };
+    }
+    if (jdError) {
+      return {
+        label: "JD Failed",
+        detail: hasSubmittedJd
+          ? "Update failed · Previous JD still active"
+          : "Processing failed · Open to retry",
+        actionLabel: jdExpanded ? "Hide" : "Retry",
+        boxClass: "border-red-500/35 bg-red-500/5",
+        headerHoverClass: "hover:bg-red-500/10",
+        badgeClass: "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300",
+        icon: <AlertCircle className="w-3 h-3" />,
+      };
+    }
+    if (hasSubmittedJd && hasUnsavedJdChanges) {
+      return {
+        label: "Unsaved updates",
+        detail: "Saved JD active · Submit to apply edits",
+        actionLabel: jdExpanded ? "Hide" : "Edit JD",
+        boxClass: "border-amber-500/35 bg-amber-500/5",
+        headerHoverClass: "hover:bg-amber-500/10",
+        badgeClass:
+          "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+        icon: <AlertCircle className="w-3 h-3" />,
+      };
+    }
+    if (!hasSubmittedJd && jdDraft.trim().length > 0) {
+      return {
+        label: "Not submitted",
+        detail: `${jdDraft.trim().length.toLocaleString()} chars · Submit to process & save`,
+        actionLabel: jdExpanded ? "Hide" : "Submit JD",
+        boxClass: "border-amber-500/35 bg-amber-500/5",
+        headerHoverClass: "hover:bg-amber-500/10",
+        badgeClass:
+          "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+        icon: <FileText className="w-3 h-3" />,
+      };
+    }
+    if (hasSubmittedJd && processedJd) {
+      return {
+        label: "JD Processed",
+        detail: processedSummaryDetail,
+        actionLabel: jdExpanded ? "Hide" : "Edit JD",
+        boxClass: "border-emerald-500/30 bg-emerald-500/5",
+        headerHoverClass: "hover:bg-emerald-500/10",
+        badgeClass:
+          "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+        icon: <Sparkles className="w-3 h-3" />,
+      };
+    }
+    if (hasSubmittedJd) {
+      return {
+        label: "JD Available",
+        detail: "Saved (not processed) · Update to process",
+        actionLabel: jdExpanded ? "Hide" : "Edit JD",
+        boxClass: "border-blue-500/30 bg-blue-500/5",
+        headerHoverClass: "hover:bg-blue-500/10",
+        badgeClass:
+          "border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300",
+        icon: <Check className="w-3 h-3" />,
+      };
+    }
+    return {
+      label: "Not available",
+      detail: "Optional · Using profile only",
+      actionLabel: jdExpanded ? "Hide" : "Add JD",
+      boxClass: "border-border/80 bg-muted/25",
+      headerHoverClass: "hover:bg-muted/50",
+      badgeClass:
+        "border-slate-500/25 bg-slate-500/10 text-slate-600 dark:text-slate-400",
+      icon: <FileText className="w-3 h-3" />,
+    };
+  })();
 
   return (
     <div className="bg-card border border-border rounded-xl shadow-sm flex flex-col h-full min-h-[420px] overflow-hidden">
@@ -642,184 +766,218 @@ export function SessionWorkspace({
                 onClick={() => setClearAllOpen(true)}
               />
             )}
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setJdExpanded((prev) => !prev)}
-              className="h-8 px-3 text-xs font-semibold cursor-pointer shrink-0"
-            >
-              <FileText className="w-3.5 h-3.5 mr-1.5 text-indigo-500" />
-              {hasSubmittedJd ? "Job Description" : "Add JD (Optional)"}
-              {hasSubmittedJd && (
-                <span className="ml-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              )}
-              {jdExpanded ? (
-                <ChevronUp className="w-3.5 h-3.5 ml-1" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5 ml-1" />
-              )}
-            </Button>
           </div>
         </div>
 
-        {/* Collapsible Optional JD Editor */}
-        {jdExpanded && (
-          <div className="relative rounded-lg border border-border/80 bg-muted/25 p-3 space-y-2.5 overflow-hidden">
-            {isSubmittingJD && (
-              <LoadingBar className="absolute top-0 left-0 right-0 rounded-none" />
+        {/* JD Status Box & Collapsible Editor */}
+        <div
+          className={cn(
+            "relative rounded-lg border overflow-hidden transition-colors",
+            jdStatus.boxClass
+          )}
+        >
+          {(isSubmittingJD || isClearingJd) && (
+            <LoadingBar className="absolute top-0 left-0 right-0 rounded-none" />
+          )}
+
+          <button
+            type="button"
+            onClick={() => setJdExpanded((prev) => !prev)}
+            aria-expanded={jdExpanded}
+            aria-controls={jdPanelId}
+            className={cn(
+              "w-full flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-left transition-colors cursor-pointer",
+              jdStatus.headerHoverClass
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="relative">
-                <Briefcase className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <Input
-                  value={roleDraft}
-                  onChange={(e) => setRoleDraftForKey(activeKey, e.target.value)}
-                  placeholder="Role title (auto-extracted if empty)"
-                  className="pl-8 h-8 text-xs bg-background"
-                  disabled={isSubmittingJD || isClearingJd}
-                />
-              </div>
-              <div className="relative">
-                <Building2 className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <Input
-                  value={companyDraft}
-                  onChange={(e) => setCompanyDraftForKey(activeKey, e.target.value)}
-                  placeholder="Company name (auto-extracted if empty)"
-                  className="pl-8 h-8 text-xs bg-background"
-                  disabled={isSubmittingJD || isClearingJd}
-                />
-              </div>
+          >
+            <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground shrink-0">
+                <FileText className="w-3.5 h-3.5 text-indigo-500" />
+                Job Description
+              </span>
+              <Badge
+                variant="outline"
+                aria-live="polite"
+                className={cn(
+                  "text-[10px] h-5 px-2 font-semibold gap-1 shrink-0",
+                  jdStatus.badgeClass
+                )}
+              >
+                {jdStatus.icon}
+                {jdStatus.label}
+              </Badge>
+              <span
+                className="text-[11px] text-muted-foreground truncate min-w-0"
+                title={jdStatus.detail}
+              >
+                {jdStatus.detail}
+              </span>
             </div>
 
-            <Textarea
-              value={jdDraft}
-              onChange={(e) => {
-                setJdDraftForKey(activeKey, e.target.value);
-                if (jdFlashLabel) setJdFlashLabel(null);
-              }}
-              placeholder="Paste the Job Description here, then click Submit JD to clean, process, and save it for all questions in this session."
-              className="min-h-[110px] max-h-[240px] resize-y text-xs leading-relaxed bg-background"
-              disabled={isSubmittingJD || isClearingJd}
-            />
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground shrink-0">
+              {jdStatus.actionLabel}
+              {jdExpanded ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </span>
+          </button>
 
-            {isSubmittingJD && (
-              <p className="text-[11px] text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5 font-medium">
-                <Spinner size="xs" label="Processing job description" />
-                <span>Cleaning and extracting key requirements from the job description...</span>
-              </p>
-            )}
+          {jdError && !isSubmittingJD && (
+            <div className="px-3 py-2 border-t border-red-500/20">
+              <ErrorBanner variant="inline" message={jdError} />
+            </div>
+          )}
 
-            {hasUnsavedJdChanges && jdDraft.trim().length > 0 && !isSubmittingJD && (
-              <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                {hasSubmittedJd
-                  ? "Unsaved JD changes. Click Update JD to process and apply them to future answers."
-                  : "Click Submit JD to process and save this JD for reuse across all questions in this session."}
-              </p>
-            )}
-
-            {/* Processed JD Metadata Summary */}
-            {processedJd && (
-              <div className="rounded-md border border-emerald-500/25 bg-emerald-500/5 p-2.5 space-y-1.5">
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
-                    <Sparkles className="w-3 h-3" />
-                    JD Processed
-                  </span>
-                  {processedJd.domain && (
-                    <Badge variant="outline" className="text-[10px] h-4.5 px-1.5 bg-background">
-                      {processedJd.domain}
-                    </Badge>
-                  )}
-                  {processedJd.experience && (
-                    <Badge variant="outline" className="text-[10px] h-4.5 px-1.5 bg-background">
-                      {processedJd.experience}
-                    </Badge>
-                  )}
+          {jdExpanded && (
+            <div
+              id={jdPanelId}
+              className="border-t border-border/60 p-3 space-y-2.5 bg-background/40"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="relative">
+                  <Briefcase className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    value={roleDraft}
+                    onChange={(e) => setRoleDraftForKey(activeKey, e.target.value)}
+                    placeholder="Role title (auto-extracted if empty)"
+                    className="pl-8 h-8 text-xs bg-background"
+                    disabled={isSubmittingJD || isClearingJd}
+                  />
                 </div>
-                {processedJd.requiredSkills.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {processedJd.requiredSkills.slice(0, 12).map((skill) => (
-                      <Badge
-                        key={skill}
-                        variant="secondary"
-                        className="text-[10px] font-medium h-4.5 px-1.5"
-                      >
-                        {skill}
+                <div className="relative">
+                  <Building2 className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    value={companyDraft}
+                    onChange={(e) => setCompanyDraftForKey(activeKey, e.target.value)}
+                    placeholder="Company name (auto-extracted if empty)"
+                    className="pl-8 h-8 text-xs bg-background"
+                    disabled={isSubmittingJD || isClearingJd}
+                  />
+                </div>
+              </div>
+
+              <Textarea
+                value={jdDraft}
+                onChange={(e) => setJdDraftForKey(activeKey, e.target.value)}
+                placeholder="Paste the Job Description here, then click Submit JD to clean, process, and save it for all questions in this session."
+                className="min-h-[110px] max-h-[240px] resize-y text-xs leading-relaxed bg-background"
+                disabled={isSubmittingJD || isClearingJd}
+              />
+
+              {isSubmittingJD && (
+                <p className="text-[11px] text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5 font-medium">
+                  <Spinner size="xs" label="Processing job description" />
+                  <span>Cleaning and extracting key requirements from the job description...</span>
+                </p>
+              )}
+
+              {hasUnsavedJdChanges && jdDraft.trim().length > 0 && !isSubmittingJD && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                  {hasSubmittedJd
+                    ? "Unsaved JD changes. Click Update JD to process and apply them to future answers."
+                    : "Click Submit JD to process and save this JD for reuse across all questions in this session."}
+                </p>
+              )}
+
+              {/* Processed JD Metadata Summary */}
+              {processedJd && (
+                <div className="rounded-md border border-emerald-500/25 bg-emerald-500/5 p-2.5 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
+                      <Sparkles className="w-3 h-3" />
+                      JD Processed
+                    </span>
+                    {processedJd.domain && (
+                      <Badge variant="outline" className="text-[10px] h-4.5 px-1.5 bg-background">
+                        {processedJd.domain}
                       </Badge>
-                    ))}
-                    {processedJd.requiredSkills.length > 12 && (
-                      <span className="text-[10px] text-muted-foreground self-center">
-                        +{processedJd.requiredSkills.length - 12} more
-                      </span>
+                    )}
+                    {processedJd.experience && (
+                      <Badge variant="outline" className="text-[10px] h-4.5 px-1.5 bg-background">
+                        {processedJd.experience}
+                      </Badge>
                     )}
                   </div>
-                )}
-              </div>
-            )}
+                  {processedJd.requiredSkills.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {processedJd.requiredSkills.slice(0, 12).map((skill) => (
+                        <Badge
+                          key={skill}
+                          variant="secondary"
+                          className="text-[10px] font-medium h-4.5 px-1.5"
+                        >
+                          {skill}
+                        </Badge>
+                      ))}
+                      {processedJd.requiredSkills.length > 12 && (
+                        <span className="text-[10px] text-muted-foreground self-center">
+                          +{processedJd.requiredSkills.length - 12} more
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-muted-foreground tabular-nums">
-                {jdDraft.trim().length > 0
-                  ? `${jdDraft.trim().length.toLocaleString()} chars`
-                  : "No JD added (using profile only)"}
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-muted-foreground tabular-nums">
+                  {jdDraft.trim().length > 0
+                    ? `${jdDraft.trim().length.toLocaleString()} chars`
+                    : "No JD added (using profile only)"}
+                </span>
 
-              <div className="flex items-center gap-2">
-                {(jdDraft.trim().length > 0 || hasSubmittedJd) && (
+                <div className="flex items-center gap-2">
+                  {(jdDraft.trim().length > 0 || hasSubmittedJd) && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void handleClearJd()}
+                      disabled={isUpdatingSession || isSubmittingJD || isClearingJd}
+                      className="h-7 px-2.5 text-xs text-muted-foreground hover:text-destructive cursor-pointer"
+                    >
+                      {isClearingJd ? (
+                        <>
+                          <Spinner size="xs" className="mr-1" label="Clearing JD" />
+                          Clearing...
+                        </>
+                      ) : (
+                        "Clear JD"
+                      )}
+                    </Button>
+                  )}
+
                   <Button
                     type="button"
-                    variant="ghost"
                     size="sm"
-                    onClick={() => void handleClearJd()}
-                    disabled={isUpdatingSession || isSubmittingJD || isClearingJd}
-                    className="h-7 px-2.5 text-xs text-muted-foreground hover:text-destructive cursor-pointer"
+                    onClick={() => void handleSubmitOrUpdateJD()}
+                    disabled={jdButtonDisabled || isClearingJd}
+                    className="h-7 px-3 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer"
                   >
-                    {isClearingJd ? (
+                    {isSubmittingJD ? (
                       <>
-                        <Spinner size="xs" className="mr-1" label="Clearing JD" />
-                        Clearing...
+                        <Spinner size="xs" className="mr-1" label="Processing JD" />
+                        {hasSubmittedJd ? "Updating JD..." : "Processing JD..."}
+                      </>
+                    ) : hasSubmittedJd ? (
+                      <>
+                        <RefreshCw className="w-3 h-3 mr-1" />
+                        Update JD
                       </>
                     ) : (
-                      "Clear JD"
+                      <>
+                        <Check className="w-3 h-3 mr-1" />
+                        Submit JD
+                      </>
                     )}
                   </Button>
-                )}
-
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => void handleSubmitOrUpdateJD()}
-                  disabled={jdButtonDisabled || isClearingJd}
-                  className="h-7 px-3 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer"
-                >
-                  {isSubmittingJD ? (
-                    <>
-                      <Spinner size="xs" className="mr-1" label="Processing JD" />
-                      {hasSubmittedJd ? "Updating JD..." : "Processing JD..."}
-                    </>
-                  ) : jdFlashLabel ? (
-                    <>
-                      <Check className="w-3 h-3 mr-1" />
-                      {jdFlashLabel}
-                    </>
-                  ) : hasSubmittedJd ? (
-                    <>
-                      <RefreshCw className="w-3 h-3 mr-1" />
-                      Update JD
-                    </>
-                  ) : (
-                    <>
-                      <Check className="w-3 h-3 mr-1" />
-                      Submit JD
-                    </>
-                  )}
-                </Button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Scrollable Q&A History */}
@@ -939,11 +1097,17 @@ export function SessionWorkspace({
             variant="outline"
             className="text-[10px] font-medium h-5 px-2"
           >
-            {hasSubmittedJd
-              ? hasUnsavedJdChanges
-                ? "Profile + Saved JD (updates pending)"
-                : "Profile + JD"
-              : "Profile only"}
+            {isSubmittingJD
+              ? "Profile + Processing JD..."
+              : jdError
+                ? hasSubmittedJd
+                  ? "Profile + Saved JD (update failed)"
+                  : "Profile only (JD failed)"
+                : hasSubmittedJd
+                  ? hasUnsavedJdChanges
+                    ? "Profile + Saved JD (updates pending)"
+                    : "Profile + JD"
+                  : "Profile only"}
           </Badge>
         </div>
       </form>
